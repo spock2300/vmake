@@ -83,7 +83,7 @@ func TestWorkbenchEvaluatorPreservesHostPackagePlatform(t *testing.T) {
 	ctx.facts().hostFlags = map[string]bool{"//dep": true}
 	d := api.NewConfigContext("//dep")
 	d.Option("flag").SetDefault(false)
-	ctx.facts().options = map[string]map[string]*api.Option{"//dep": d.GetOptions()}
+	ctx.facts().options = map[string]map[string]*api.Option{"//dep": api.BindConfigOptions(d)}
 	ctx.Config.Global = &config.GlobalConfig{Options: map[string]any{"target_os": "none"}}
 	sess := ctx.Workspace().InteractiveSession()
 	if sess == nil {
@@ -104,7 +104,7 @@ func TestSetAndSessionEditCommitTheSameLeaf(t *testing.T) {
 	if ctx.facts().options == nil {
 		ctx.facts().options = map[string]map[string]*api.Option{}
 	}
-	ctx.facts().options["//app"] = optCtx.GetOptions()
+	ctx.facts().options["//app"] = api.BindConfigOptions(optCtx)
 
 	fromSession := ctx.Workspace().InteractiveSession()
 	fromSession.Active().Set("//app", "mode", "fast")
@@ -131,7 +131,7 @@ func TestSetAndWorkbenchSessionAgreeOnStateAndDiff(t *testing.T) {
 	if ctx.facts().options == nil {
 		ctx.facts().options = map[string]map[string]*api.Option{}
 	}
-	ctx.facts().options["//app"] = optCtx.GetOptions()
+	ctx.facts().options["//app"] = api.BindConfigOptions(optCtx)
 
 	session := ctx.Workspace().InteractiveSession()
 	session.Active().Set("//app", "mode", "fast")

@@ -18,9 +18,9 @@ func TestPostLinkOutputPaths(t *testing.T) {
 	abs := filepath.Join(t.TempDir(), "absolute.bin")
 	target := api.NewTargetRegistry().Target("app").
 		AddPostLink("objcopy", "--add-gnu-debuglink={output}.input", "{output}").
-		AddPostLinkOutputs("{output}", "{output}.debug", "extra/relative.bin", abs, "{output}.debug", "./{output}.prefixed")
+		AddOutputs("{output}", "{output}.debug", "extra/relative.bin", abs, "{output}.debug", "./{output}.prefixed")
 	got := postLinkOutputPaths(target, dir, filepath.Join("build space", "app"))
-	want := []string{filepath.Join(dir, "build space", "app.debug"), filepath.Join(dir, "extra", "relative.bin"), abs, filepath.Join(dir, "build space", "app.prefixed")}
+	want := []string{filepath.Join(dir, "build space", "app.debug"), filepath.Join(dir, "build space", "extra", "relative.bin"), abs, filepath.Join(dir, "build space", "app.prefixed")}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("output paths=%v, want %v", got, want)
 	}
@@ -52,7 +52,7 @@ func TestPostLinkDebuglinkIncrementalAndInstall(t *testing.T) {
 	}
 	target := api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).SetDefault(true).AddFiles("main.c").
 		AddPostLink("objcopy", "--only-keep-debug", "{output}", "{output}.debug").
-		AddPostLinkOutputs("{output}.debug").
+		AddOutputs("{output}.debug").
 		AddPostLink("objcopy", "--add-gnu-debuglink={output}.debug", "{output}").
 		AddPostLink("size", "{output}.input").
 		AddPostLinkHex().AddPostLinkBin().AddPostLinkStrip()
@@ -116,11 +116,11 @@ func TestPostLinkDebuglinkIncrementalAndInstall(t *testing.T) {
 		}
 	}
 	abs := filepath.Join(t.TempDir(), "absolute.bin")
-	writeAssemblyFixture(t, dir, "extra/relative.bin", "relative")
+	writeAssemblyFixture(t, buildDir, "extra/relative.bin", "relative")
 	if err := os.WriteFile(abs, []byte("absolute"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	target.AddPostLinkOutputs("extra/relative.bin", abs)
+	target.AddOutputs("extra/relative.bin", abs)
 	prefix := filepath.Join(dir, "install")
 	installer := NewArtifactInstaller(graph, dirs, prefix)
 	installer.SetPackageInfo("p", installInfoFor(t, "p", graph, dirs["p"], buildDir, "linux"))

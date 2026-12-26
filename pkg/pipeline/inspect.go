@@ -223,7 +223,7 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 				remoteMetadata(ctx, name, node, &facts)
 			}
 			if node.Pkg != nil {
-				facts.Description = node.Pkg.Description()
+				facts.Description = api.BindPackageDescription(node.Pkg)
 			}
 			facts.Host = isHostPackage(ctx, name)
 			packageFacts[name] = facts
@@ -300,6 +300,12 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			continue
 		}
 		node := ctx.DepGraph.Packages[name]
+		if node != nil && node.IsRegistry() {
+			if tree := packageSourceTree(ctx, name, node); tree != "" {
+				packageSourceDirs[name] = tree
+				continue
+			}
+		}
 		if dirs := pkgDirs[name]; dirs != nil && dirs.SourceDir != "" {
 			packageSourceDirs[name] = dirs.SourceDir
 		} else if node != nil && node.Source != nil {
@@ -422,6 +428,10 @@ func inspectLayoutSource(ctx *RuntimeContext, name string, node *resolver.Packag
 			}
 		}
 	} else {
+		srcTree := packageSourceTree(ctx, name, node)
+		if info, err := os.Stat(srcTree); err != nil || !info.IsDir() {
+			return notReady, nil
+		}
 		version, commit, ok = sourceVersionKey(ctx, name, node)
 		if !ok || commit == "" {
 			return notReady, nil
@@ -436,7 +446,7 @@ func inspectLayoutSource(ctx *RuntimeContext, name string, node *resolver.Packag
 		sourceLink = node.Source.Link.Path
 	}
 	activeSourceDir := ""
-	if node.IsNative() && node.HasOwnGit() {
+	if (node.IsNative() && node.HasOwnGit()) || node.IsRegistry() {
 		activeSourceDir = packageSourceTree(ctx, name, node)
 	}
 	outputBase := ""

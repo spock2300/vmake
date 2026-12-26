@@ -157,7 +157,7 @@ func TestMenuconfigFailureIsNotAnEdit(t *testing.T) {
 			t.Fatal("failed read exited the editor")
 		}
 	}
-	path := filepath.Join(m.ed().KConfigs()["//sdk"][0].SrcDir(), ".config")
+	path := filepath.Join(api.BindKConfigSpec(m.ed().KConfigs()["//sdk"][0]).SrcDir, ".config")
 	if err := os.WriteFile(path, []byte("CONFIG_RETRY=y\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

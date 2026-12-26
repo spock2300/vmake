@@ -333,15 +333,15 @@ func TestLoadPackageSource(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	localRoot, err := LoadPackageSource(dir, api.LocalContainerID, "", api.SourceLocal)
+	localRoot, err := LoadPackageSource(dir, api.LocalContainerID, "", false)
 	if err != nil || localRoot.Name != "//" || localRoot.Container != "//" || localRoot.RelPath != "" {
 		t.Fatalf("local root = %+v, err=%v", localRoot, err)
 	}
-	localSub, err := LoadPackageSource(dir, api.LocalContainerID, "system/uniface", api.SourceLocal)
+	localSub, err := LoadPackageSource(dir, api.LocalContainerID, "system/uniface", false)
 	if err != nil || localSub.Name != "//system/uniface" || localSub.Container != "//" || localSub.RelPath != "system/uniface" {
 		t.Fatalf("local sub = %+v, err=%v", localSub, err)
 	}
-	remoteSub, err := LoadPackageSource(dir, "hl/hl-mcu-sdk", "system/uniface", api.SourceRemote)
+	remoteSub, err := LoadPackageSource(dir, "hl/hl-mcu-sdk", "system/uniface", true)
 	if err != nil || remoteSub.Name != "hl/hl-mcu-sdk/system/uniface" || remoteSub.Container != "hl/hl-mcu-sdk" || remoteSub.RelPath != "system/uniface" {
 		t.Fatalf("remote sub = %+v, err=%v", remoteSub, err)
 	}

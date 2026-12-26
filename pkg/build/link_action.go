@@ -39,7 +39,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 		action.Inputs = append(action.Inputs, source)
 		operation := "copy"
 		if runtime.GOOS != "windows" {
-			if len(target.PostLinkSteps()) == 0 {
+			if len(api.BindTargetPostLinkSteps(target)) == 0 {
 				operation = "symlink"
 			}
 			if buildProductPath(info, workDir, source) {
@@ -98,7 +98,17 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 		}
 	}
 	action.Inputs = append(action.Inputs, resolved.VersionScript, resolved.LinkerScript)
-	for _, dep := range target.PostLinkDeps() {
+	for _, consumed := range api.BindTargetConsumedOutputs(target) {
+		resolvedConsumed, inErr := s.expandTargetInput(info.EffectiveBuildDir(), consumed)
+		if inErr != nil {
+			return nil, inErr
+		}
+		action.Inputs = append(action.Inputs, resolvedConsumed)
+		if s.isAnyBuildProductPath(workDir, resolvedConsumed) {
+			action.StatInputs = append(action.StatInputs, resolvedConsumed)
+		}
+	}
+	for _, dep := range api.BindTargetPostLinkDeps(target) {
 		action.Inputs = append(action.Inputs, expandBuildDirToken(info.EffectiveBuildDir(), dep))
 	}
 	action.Outputs = append(action.Outputs, postLinkOutputPaths(target, workDir, resolved.OutputPath)...)

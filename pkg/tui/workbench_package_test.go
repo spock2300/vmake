@@ -4,15 +4,14 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
 )
 
 func TestWorkbenchPackageLocalRemoteClassification(t *testing.T) {
 	packages := []config.CatalogPackage{
-		{Name: "//app", Origin: api.SourceLocal},
-		{Name: "hl/sdk/sub", Origin: api.SourceRemote},
-		{Name: "", Origin: api.SourceLocal},
+		{Name: "//app", Remote: false},
+		{Name: "hl/sdk/sub", Remote: true},
+		{Name: "", Remote: false},
 	}
 	localOrder, localSet := config.ExtractLocalPackages(packages)
 	if !slices.Equal(localOrder, []string{"//app"}) {

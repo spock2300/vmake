@@ -71,7 +71,7 @@ func TestRebaseKeepsAlreadyBoundKConfig(t *testing.T) {
 	if err := rebaseKConfigSourceDirs(ctx, "//app", old, next); err != nil {
 		t.Fatal(err)
 	}
-	if got := ctx.facts().kconfigs["//app"][0].SrcDir(); got != want {
+	if got := api.BindKConfigSpec(ctx.facts().kconfigs["//app"][0]).SrcDir; got != want {
 		t.Fatal(got)
 	}
 }
@@ -79,15 +79,17 @@ func TestRebaseKeepsAlreadyBoundKConfig(t *testing.T) {
 func TestKConfigPresetSourceAndIdentity(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	ctx.DepGraph.Packages["//app"].Pkg.OnConfig(func(c *api.ConfigContext) {
-		c.KConfig("cfg").SetBuildConfigPath(".config").SetDefaultPreset("A").SelectPreset("B")
+		c.KConfig("cfg").SetBuildConfigPath(".config").SetDefaultPreset("A")
 	})
+	config.SetEntry(ctx.Config, "//app", &config.EntryConfig{SelectedPreset: "B"})
 	if err := CollectStaticConfig(ctx); err != nil {
 		t.Fatal(err)
 	}
 	computeUnitKConfigPresets(ctx)
 	e := ctx.facts().kconfigs["//app"][0]
-	fallback := filepath.Join(e.SrcDir(), "subdir")
-	claim, err := newKConfigClaim("u", ctx, "//app", e, e.SrcDir(), t.TempDir())
+	eSrcDir := api.BindKConfigSpec(e).SrcDir
+	fallback := filepath.Join(eSrcDir, "subdir")
+	claim, err := newKConfigClaim("u", ctx, "//app", e, eSrcDir, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +123,7 @@ func TestLocalGitEditorUsesSourceTree(t *testing.T) {
 	}
 	sess := ctx.Workspace().InteractiveSession()
 	want := filepath.Join(ExpectedPackageSourceDir(ctx, "//app", node), "sub")
-	if got := sess.Catalog().KConfigs["//app"][0].SrcDir(); got != want || got == filepath.Join(node.Source.Dir, "sub") {
+	if got := api.BindKConfigSpec(sess.Catalog().KConfigs["//app"][0]).SrcDir; got != want || got == filepath.Join(node.Source.Dir, "sub") {
 		t.Fatalf("editor directory %s want %s", got, want)
 	}
 }

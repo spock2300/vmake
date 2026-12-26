@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -11,54 +10,42 @@ import (
 func TestBuildContextConfigPropagationFlags(t *testing.T) {
 	ctx := NewBuildContext("app", nil)
 
-	ctx.GenerateConfigHeader()
-	if !ctx.GenConfigHeader() {
+	ctx.GenerateConfigHeader("foo", "", "bar")
+	if !BindBuildContextGenConfigHeader(ctx) {
 		t.Error("GenConfigHeader should be true")
+	}
+	if !reflect.DeepEqual(BindBuildContextImportConfigs(ctx), []string{"foo", "bar"}) {
+		t.Errorf("ImportConfigs = %v, want [foo bar]", BindBuildContextImportConfigs(ctx))
 	}
 
 	ctx.GenerateConfigDefines()
-	if !ctx.GenConfigDefines() {
+	if !BindBuildContextGenConfigDefines(ctx) {
 		t.Error("GenConfigDefines should be true")
 	}
-
-	ctx.ImportConfig("foo", "bar")
-	if !reflect.DeepEqual(ctx.ImportConfigs(), []string{"foo", "bar"}) {
-		t.Errorf("ImportConfigs = %v", ctx.ImportConfigs())
-	}
 }
 
-func TestBuildContextImportConfigAppends(t *testing.T) {
+func TestBuildContextGenerateConfigImportsAppend(t *testing.T) {
 	ctx := NewBuildContext("app", nil)
-	ctx.ImportConfig("a").ImportConfig("b").ImportConfig("c")
-	if !reflect.DeepEqual(ctx.ImportConfigs(), []string{"a", "b", "c"}) {
-		t.Errorf("ImportConfig not appending: %v", ctx.ImportConfigs())
+	ctx.GenerateConfigHeader("a").GenerateConfigDefines("b", "c")
+	if !BindBuildContextGenConfigHeader(ctx) || !BindBuildContextGenConfigDefines(ctx) {
+		t.Error("expected both GenConfigHeader and GenConfigDefines enabled")
+	}
+	if !reflect.DeepEqual(BindBuildContextImportConfigs(ctx), []string{"a", "b", "c"}) {
+		t.Errorf("ImportConfigs not appending: %v", BindBuildContextImportConfigs(ctx))
 	}
 }
 
-func TestBuildContextSyncConfigDefinesCombined(t *testing.T) {
-	ctx := NewBuildContext("app", nil)
-	ctx.SyncConfigDefines("dep1", "dep2")
+func TestBuildContextDepSourceDir(t *testing.T) {
+	ctx := NewBuildContext("strictpkg", nil)
+	expectBuildScriptError(t, func() { ctx.DepSourceDir("//dep") }, "DepSourceDir")
 
-	if !ctx.GenConfigDefines() {
-		t.Error("SyncConfigDefines should enable GenConfigDefines")
-	}
-	if !reflect.DeepEqual(ctx.ImportConfigs(), []string{"dep1", "dep2"}) {
-		t.Errorf("ImportConfigs = %v, want [dep1 dep2]", ctx.ImportConfigs())
+	ctx.depSourceDirFunc = func(ref string) string { return "/src/" + ref }
+	if got := ctx.DepSourceDir("official/zlib"); got != "/src/official/zlib" {
+		t.Errorf("DepSourceDir = %q, want /src/official/zlib", got)
 	}
 }
 
-func TestBuildContextDepBuildDir(t *testing.T) {
-	ctx := NewBuildContext("app", nil)
-	ctx.setDepOutputFunc(func(ref string) string {
-		return "/build/dir/libfoo.a"
-	})
-	got := ctx.DepBuildDir("foo:bar")
-	if want := filepath.FromSlash("/build/dir"); got != want {
-		t.Errorf("DepBuildDir = %q, want %q", got, want)
-	}
-}
-
-func TestBuildContextTargetOutputAndUseTargetOutput(t *testing.T) {
+func TestTargetUseTargetOutput(t *testing.T) {
 	if BindTargetOutputTokenPrefix() != "$target_output(" {
 		t.Fatalf("target output token prefix = %q, want $target_output(", BindTargetOutputTokenPrefix())
 	}
@@ -70,13 +57,6 @@ func TestBuildContextTargetOutputAndUseTargetOutput(t *testing.T) {
 		}
 		return "/abs/out/" + ref, nil
 	})
-
-	if got := ctx.TargetOutput("//lib:foo"); got != "/abs/out///lib:foo" {
-		t.Errorf("TargetOutput unnamed = %q", got)
-	}
-	if got := ctx.TargetOutput("//lib:foo", "bin"); got != "/abs/out///lib:foo#bin" {
-		t.Errorf("TargetOutput named = %q", got)
-	}
 
 	pack := ctx.Target("pack").SetKind(TargetVoid)
 	got1 := pack.UseTargetOutput(":app")
@@ -103,7 +83,7 @@ func TestBuildContextTargetOutputAndUseTargetOutput(t *testing.T) {
 	}
 }
 
-func TestBuildContextTargetOutputTooManyNamesPanics(t *testing.T) {
+func TestTargetUseTargetOutputTooManyNamesPanics(t *testing.T) {
 	defer func() {
 		r := recover()
 		if _, ok := r.(*BuildScriptError); !ok {
@@ -112,7 +92,7 @@ func TestBuildContextTargetOutputTooManyNamesPanics(t *testing.T) {
 	}()
 	ctx := NewBuildContext("//app", nil)
 	ctx.setTargetOutputResolver(func(_ *Target, ref, name string) (string, error) { return "/x", nil })
-	ctx.TargetOutput(":app", "a", "b")
+	ctx.Target("pack").UseTargetOutput(":app", "a", "b")
 	t.Fatal("expected *BuildScriptError")
 }
 
@@ -126,15 +106,6 @@ func TestTargetUseTargetOutputWithoutResolverPanics(t *testing.T) {
 	tgt := NewTargetRegistry().Target("pack")
 	tgt.UseTargetOutput(":app")
 	t.Fatal("expected *BuildScriptError")
-}
-
-func TestBuildContextSetProvidedLinkerScriptDelegates(t *testing.T) {
-	pkg := NewPackage()
-	ctx := NewBuildContext("chip", nil).setPackage(pkg)
-	ctx.SetProvidedLinkerScript("linker/flash.ld")
-	if BindBuildContextProvidedLinkerScript(ctx) != "linker/flash.ld" {
-		t.Errorf("ProvidedLinkerScript = %q, want linker/flash.ld", BindBuildContextProvidedLinkerScript(ctx))
-	}
 }
 
 func TestConfigContextGlobalFlagsBuffered(t *testing.T) {
@@ -212,28 +183,11 @@ func TestConfigContextKConfigDelegatesToPackage(t *testing.T) {
 	if entry == nil {
 		t.Fatal("KConfig returned nil")
 	}
-	if entry.Name() != "linux" {
-		t.Errorf("name = %q", entry.Name())
+	if got := BindKConfigSpec(entry).Name; got != "linux" {
+		t.Errorf("name = %q", got)
 	}
 	if len(ctx.kconfigEntries) != 1 {
 		t.Errorf("ctx should have 1 kconfig entry, got %d", len(ctx.kconfigEntries))
-	}
-}
-
-func TestConfigContextSetProvidedLinkerScriptDelegates(t *testing.T) {
-	pkg := NewPackage()
-	ctx := NewConfigContextWithPackage("app", pkg)
-	ctx.SetProvidedLinkerScript("linker.ld")
-	if ctx.providedLinkerScript != "linker.ld" {
-		t.Errorf("ProvidedLinkerScript = %q", ctx.providedLinkerScript)
-	}
-}
-
-func TestConfigContextSetConfigValue(t *testing.T) {
-	ctx := NewConfigContext("app")
-	ctx.SetConfigValue("foo", "bar")
-	if got := ctx.String("foo"); got != "bar" {
-		t.Errorf("String(foo) = %q", got)
 	}
 }
 
@@ -245,6 +199,9 @@ func TestConfigContextGlobalOption(t *testing.T) {
 	}
 	if !opt.IsGlobal() {
 		t.Error("option should be marked global")
+	}
+	if opt.Group() != "" {
+		t.Errorf("GlobalOption Group() = %q, want empty", opt.Group())
 	}
 }
 
@@ -263,7 +220,7 @@ func TestConfigContextToolchainOption(t *testing.T) {
 }
 
 func TestConfigContextSetHostPackage(t *testing.T) {
-	pkg := NewPackage().SetName("tool")
+	pkg := NewPackage().setName("tool")
 	ctx := NewConfigContextWithPackage("tool", pkg)
 	if ctx.hostPackage {
 		t.Fatal("hostPackage should default to false")
@@ -280,7 +237,7 @@ func TestConfigContextSetHostPackage(t *testing.T) {
 
 func TestConfigContextSetHostPackageAndChipProfileMutuallyExclusive(t *testing.T) {
 	t.Run("host then chip", func(t *testing.T) {
-		pkg := NewPackage().SetName("tool")
+		pkg := NewPackage().setName("tool")
 		ctx := NewConfigContextWithPackage("tool", pkg)
 		ctx.SetHostPackage(true)
 		defer func() {
@@ -298,7 +255,7 @@ func TestConfigContextSetHostPackageAndChipProfileMutuallyExclusive(t *testing.T
 	})
 
 	t.Run("chip then host", func(t *testing.T) {
-		pkg := NewPackage().SetName("chip")
+		pkg := NewPackage().setName("chip")
 		ctx := NewConfigContextWithPackage("chip", pkg)
 		ctx.SetChipProfile(ChipProfile{Name: "stm32"})
 		defer func() {
@@ -317,7 +274,7 @@ func TestConfigContextSetHostPackageAndChipProfileMutuallyExclusive(t *testing.T
 }
 
 func TestConfigContextHostPackageForbidsGlobalOption(t *testing.T) {
-	pkg := NewPackage().SetName("tool")
+	pkg := NewPackage().setName("tool")
 	ctx := NewConfigContextWithPackage("tool", pkg)
 	ctx.SetHostPackage(true)
 	defer func() {
@@ -335,7 +292,7 @@ func TestConfigContextHostPackageForbidsGlobalOption(t *testing.T) {
 }
 
 func TestConfigContextGlobalOptionThenHostPackagePanics(t *testing.T) {
-	pkg := NewPackage().SetName("tool")
+	pkg := NewPackage().setName("tool")
 	ctx := NewConfigContextWithPackage("tool", pkg)
 	ctx.GlobalOption("foo")
 	defer func() {
@@ -352,29 +309,22 @@ func TestConfigContextGlobalOptionThenHostPackagePanics(t *testing.T) {
 	t.Fatal("expected SetHostPackage(true) to panic after GlobalOption")
 }
 
-func TestInstallContextPrefix(t *testing.T) {
-	ctx := NewInstallContext("app", nil)
-	if ctx.PrefixSet() {
-		t.Error("PrefixSet should be false initially")
-	}
-	ctx.SetPrefix("/usr/local")
-	if !ctx.PrefixSet() {
-		t.Error("PrefixSet should be true after SetPrefix")
-	}
-	if got := ctx.Prefix(); got != "/usr/local" {
-		t.Errorf("Prefix = %q", got)
-	}
-}
-
-func TestInstallContextAddInstalls(t *testing.T) {
-	ctx := NewInstallContext("app", nil)
+func TestBuildContextAddInstallsAndFilter(t *testing.T) {
+	ctx := NewBuildContext("app", nil)
 	ctx.AddInstalls("src/bin", "bin/mybin")
-	items := ctx.GetInstallItems()
+	ctx.SetInstallFilter(func(path string, isTargetOutput bool) bool {
+		return isTargetOutput
+	})
+	items := BindBuildContextInstallItems(ctx)
 	if len(items) != 1 {
 		t.Fatalf("got %d items, want 1", len(items))
 	}
 	if items[0].Src != "src/bin" || items[0].Dest != "bin/mybin" {
 		t.Errorf("item = %+v", items[0])
+	}
+	filter := BindBuildContextInstallFilter(ctx)
+	if filter == nil || !filter("bin/mybin", true) || filter("share/doc", false) {
+		t.Error("SetInstallFilter callback did not round-trip")
 	}
 }
 
@@ -386,8 +336,8 @@ func TestNewBuildContextDefaults(t *testing.T) {
 	if ctx.String("k") != "v" {
 		t.Errorf("String(k) = %q", ctx.String("k"))
 	}
-	if ctx.GetTargets() == nil {
-		t.Error("GetTargets should not be nil")
+	if BindBuildContextTargets(ctx) == nil {
+		t.Error("BindBuildContextTargets should not be nil")
 	}
 }
 
@@ -526,17 +476,14 @@ func TestBuildContextTargetMetaQueries(t *testing.T) {
 			return nil, false, nil
 		}
 	})
-	if !ctx.TargetMetaBool("@app://app:app", "diagnostics") {
-		t.Fatalf("expected diagnostics=true")
+	if v, ok := ctx.TargetMeta("@app://app:app", "diagnostics"); !ok || v != true {
+		t.Fatalf("expected (true, true), got (%v, %v)", v, ok)
 	}
-	if got := ctx.TargetMetaString("@app://app:app", "board"); got != "k137" {
-		t.Fatalf("expected board=k137, got %q", got)
+	if v, ok := ctx.TargetMeta("@app://app:app", "board"); !ok || v != "k137" {
+		t.Fatalf("expected (k137, true), got (%v, %v)", v, ok)
 	}
-	if got := ctx.TargetMetaInt("@app://app:app", "slot"); got != 2 {
-		t.Fatalf("expected slot=2, got %d", got)
-	}
-	if ctx.TargetMetaBool("@app://app:app", "unset") {
-		t.Fatalf("expected unset bool=false")
+	if v, ok := ctx.TargetMeta("@app://app:app", "slot"); !ok || v != 2 {
+		t.Fatalf("expected (2, true), got (%v, %v)", v, ok)
 	}
 	if v, ok := ctx.TargetMeta("@app://app:app", "unset"); ok || v != nil {
 		t.Fatalf("expected (nil, false), got (%v, %v)", v, ok)

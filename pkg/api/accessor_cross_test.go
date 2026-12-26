@@ -2,12 +2,11 @@ package api
 
 import (
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 )
 
-func crossOptionAccessor(t *testing.T) *ConfigAccessor {
+func crossOptionAccessor(t *testing.T) *configReader {
 	t.Helper()
 	a := newStrictAccessor()
 	a.setConfigLookup(func(pkg, name string) (any, *Option, error) {
@@ -23,7 +22,7 @@ func crossOptionAccessor(t *testing.T) *ConfigAccessor {
 		case "count":
 			return float64(3), (&Option{name: "count"}).SetType(OptionInt).SetDefault(0), nil
 		case "global":
-			return "x", (&Option{name: "global"}).SetType(OptionString).SetDefault("").SetGroup(GroupGlobal), nil
+			return "x", (&Option{name: "global", isGlobal: true}).SetType(OptionString).SetDefault(""), nil
 		}
 		return nil, nil, nil
 	})
@@ -39,9 +38,6 @@ func TestCrossPackageReads(t *testing.T) {
 	if !a.Bool("//:graphics_accel") {
 		t.Error("Bool root cross read = false, want true")
 	}
-	if got := a.BoolStr("//firmware:graphics_accel"); got != "ON" {
-		t.Errorf("BoolStr cross read = %q, want ON", got)
-	}
 	if got := a.String("//firmware:graphics_test"); got != "none" {
 		t.Errorf("String cross read = %q, want none", got)
 	}
@@ -50,21 +46,6 @@ func TestCrossPackageReads(t *testing.T) {
 	}
 	if got := a.String("//firmware:global"); got != "x" {
 		t.Errorf("global cross read = %q, want x", got)
-	}
-	if !a.When("//firmware:graphics_accel", true) {
-		t.Error("When cross read should match true")
-	}
-	if a.When("//firmware:graphics_accel", false) {
-		t.Error("When cross read should not match false")
-	}
-	if !a.WhenNot("//firmware:graphics_accel", false) {
-		t.Error("WhenNot cross read should be true for false")
-	}
-	if got := a.If("//firmware:graphics_accel", "enabled"); !reflect.DeepEqual(got, []string{"enabled"}) {
-		t.Errorf("If cross read = %v, want [enabled]", got)
-	}
-	if got := a.Select("//firmware:graphics_test", map[string]string{"none": "N"}); !reflect.DeepEqual(got, []string{"N"}) {
-		t.Errorf("Select cross read = %v, want [N]", got)
 	}
 }
 
@@ -83,9 +64,18 @@ func TestCrossPackageRemotePackageName(t *testing.T) {
 
 func TestCrossPackageReadErrors(t *testing.T) {
 	t.Run("lookup phases", func(t *testing.T) {
-		pkg := NewPackage().SetName("//app")
-		pkg.OnConfig(func(ctx *ConfigContext) { ctx.Bool("//firmware:x") })
-		_, err := BindEvalConfig(pkg, "", t.TempDir())
+		dir := t.TempDir()
+		pkg := NewPackage().setName("//app")
+		pkg.OnClean(func(ctx *CleanContext) { ctx.Bool("//firmware:x") })
+		err := BindEvalClean(BindLifecycleInput{
+			Facts: BindPhaseFacts{
+				Phase:    BindPhaseClean,
+				Name:     "//app",
+				Package:  pkg,
+				Dirs:     PkgDirs{SourceDir: dir, BuildDir: dir},
+				Platform: Platform{OS: "none"},
+			},
+		})
 		if err == nil || !strings.Contains(err.Error(), "OnConfigureDeps") || !strings.Contains(err.Error(), "OnBuild") {
 			t.Fatalf("expected both cross-package read phases, got %v", err)
 		}
@@ -125,38 +115,30 @@ func TestCrossPackageReadErrors(t *testing.T) {
 	})
 }
 
-func TestCrossPackageLenientContext(t *testing.T) {
-	ctx := NewConfigContext("strictpkg").setLenient()
-	if ctx.Bool("//firmware:graphics_accel") {
+func TestCrossPackageLenientAccessor(t *testing.T) {
+	a := newConfigReader(nil, nil)
+	a.lenientCross = true
+	if a.Bool("//firmware:graphics_accel") {
 		t.Error("lenient cross Bool = true, want false")
 	}
-	if got := ctx.String("//firmware:graphics_test"); got != "" {
+	if got := a.String("//firmware:graphics_test"); got != "" {
 		t.Errorf("lenient cross String = %q, want empty", got)
 	}
-	if got := ctx.Int("//firmware:count"); got != 0 {
+	if got := a.Int("//firmware:count"); got != 0 {
 		t.Errorf("lenient cross Int = %d, want 0", got)
-	}
-	if ctx.When("//firmware:graphics_accel", true) {
-		t.Error("lenient cross When = true, want false")
-	}
-	if got := ctx.If("//firmware:graphics_accel", "v"); got != nil {
-		t.Errorf("lenient cross If = %v, want nil", got)
-	}
-	if got := ctx.Select("//firmware:graphics_test", map[string]string{"none": "N"}); got != nil {
-		t.Errorf("lenient cross Select = %v, want nil", got)
 	}
 }
 
 func TestCrossPackageSeparatorNameRejected(t *testing.T) {
 	a := newStrictAccessor()
-	expectBuildScriptError(t, func() { a.Option("a/b") }, "Option")
-	expectBuildScriptError(t, func() { a.Option("a:b") }, "Option")
+	expectBuildScriptError(t, func() { a.declareOption("a/b") }, "Option")
+	expectBuildScriptError(t, func() { a.declareOption("a:b") }, "Option")
 
 	ctx := NewConfigContext("strictpkg")
+	expectBuildScriptError(t, func() { ctx.Option("a/b") }, "Option")
+	expectBuildScriptError(t, func() { ctx.Option("a:b") }, "Option")
 	expectBuildScriptError(t, func() { ctx.GlobalOption("a/b") }, "Option")
 	expectBuildScriptError(t, func() { ctx.GlobalOption("a:b") }, "Option")
-	expectBuildScriptError(t, func() { ctx.SetConfigValue("a/b", 1) }, "SetConfigValue")
-	expectBuildScriptError(t, func() { ctx.SetConfigValue("a:b", 1) }, "SetConfigValue")
 }
 
 func TestValidateOptionRejectsSeparators(t *testing.T) {

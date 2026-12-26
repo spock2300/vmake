@@ -19,7 +19,7 @@ func TestVoidCallbackRunsEachSessionWithoutInvalidatingUnchangedNativeInputs(t *
 	writeAssemblyFixture(t, dir, "main.c", "#include <stdio.h>\n#include <generated.h>\nint main(void) { printf(\"%d\\n\", GENERATED_VALUE); return 0; }\n")
 	value, callbacks := 1, 0
 	header := filepath.Join(dir, "include", "generated.h")
-	generate := makeTargetWithDeps("generate").SetKind(api.TargetVoid).AddPublicIncludes("include").SetBuildFunc(func(*api.Package) error {
+	generate := makeTargetWithDeps("generate").SetKind(api.TargetVoid).AddPublicIncludes("include").SetBuildFunc(func(*api.ActionContext) error {
 		callbacks++
 		content := fmt.Sprintf("#define GENERATED_VALUE %d\n", value)
 		previous, err := os.ReadFile(header)

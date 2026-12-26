@@ -374,7 +374,7 @@ func (s *sourceStage) containerTreeIdentity(containerID string) (string, bool, e
 			continue
 		}
 		names = append(names, name)
-		if node.Pkg != nil && node.Pkg.Submodules() {
+		if node.Pkg != nil && api.BindPackageSubmodules(node.Pkg) {
 			submodules = true
 		}
 	}
@@ -428,7 +428,7 @@ func (s *sourceStage) applyPatchesToNeeded() error {
 	var keys []string
 	for _, name := range s.rc.ctx.Resolver.GetOrder() {
 		node := s.rc.ctx.DepGraph.Packages[name]
-		if !s.conf.needed[name] || node == nil || node.Pkg == nil || node.Source == nil || len(node.Pkg.GetPatches()) == 0 {
+		if !s.conf.needed[name] || node == nil || node.Pkg == nil || node.Source == nil || len(node.Pkg.Patches()) == 0 {
 			continue
 		}
 		treeKey := packageTreeKey(s.rc.ctx, name, node)
@@ -468,11 +468,11 @@ func (s *sourceStage) applyPatchesToNeeded() error {
 	return nil
 }
 
-func (s *sourceStage) installedPkgs() map[string]*api.InstalledPackage {
+func (s *sourceStage) installedVersions() map[string]string {
 	if len(s.pkgDirs) == 0 {
 		return nil
 	}
-	result := make(map[string]*api.InstalledPackage)
+	result := make(map[string]string)
 	for name, d := range s.pkgDirs {
 		inSourceOnly := s.conf != nil && s.conf.sourceNeeded[name]
 		if d.InstallDir == "" && !inSourceOnly {
@@ -486,7 +486,7 @@ func (s *sourceStage) installedPkgs() map[string]*api.InstalledPackage {
 		if node.IsNative() {
 			version = s.containerVersions[node.Container]
 		}
-		result[name] = api.NewInstalledPackage(name, version, d.InstallDir, nil)
+		result[name] = version
 	}
 	return result
 }

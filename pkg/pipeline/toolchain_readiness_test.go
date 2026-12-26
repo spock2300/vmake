@@ -70,7 +70,7 @@ func TestResolveUnitToolchainBindingSharedLogic(t *testing.T) {
 		r.Graph().Packages[name] = node
 		cc := api.NewConfigContextWithPackage(name, node.Pkg)
 		cc.ToolchainOption()
-		facts.options[name] = cc.GetOptions()
+		facts.options[name] = api.BindConfigOptions(cc)
 	}
 	r.Graph().Order = []string{"//chip", "//image", "//host"}
 	r.Graph().Roots = []string{"//chip"}

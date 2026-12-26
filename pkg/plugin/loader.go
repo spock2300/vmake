@@ -22,7 +22,7 @@ type LoadedPlugin struct {
 func pluginExports() interp.Exports {
 	return interp.Exports{
 		"github.com/spock2300/vmake/pkg/plugin/plugin":       YaegiSymbols(),
-		"github.com/spock2300/vmake/pkg/toolchain/toolchain": toolchain.YaegiSymbols(),
+		"github.com/spock2300/vmake/pkg/toolchain/toolchain": toolchain.PluginYaegiSymbols(),
 		"github.com/spf13/cobra/cobra":                       yaegisym.Symbols["github.com/spf13/cobra/cobra"],
 		"github.com/spf13/pflag/pflag":                       yaegisym.Symbols["github.com/spf13/pflag/pflag"],
 	}

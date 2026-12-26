@@ -81,58 +81,61 @@ func Main(p *api.Package) {
 		prefix := ctx.String("custom_prefix")
 		sslVersion := ctx.String("ssl_version")
 
-		ctx.Target("core_obj").
+		coreObj := ctx.Target("core_obj").
 			SetKind(api.TargetObject).
 			AddFiles("src/core.cpp").
-			AddIncludes("include").
-			AddDefines(ctx.Select("product", map[string]string{
-				"lite":         "PRODUCT_LITE",
-				"standard":     "PRODUCT_STANDARD",
-				"professional": "PRODUCT_PROFESSIONAL",
-				"enterprise":   "PRODUCT_ENTERPRISE",
-			})).
-			AddCxxFlags(ctx.If("debug", "-g", "-DDEBUG"))
+			AddIncludes("include")
+		switch ctx.String("product") {
+		case "lite":
+			coreObj.AddDefines("PRODUCT_LITE")
+		case "standard":
+			coreObj.AddDefines("PRODUCT_STANDARD")
+		case "professional":
+			coreObj.AddDefines("PRODUCT_PROFESSIONAL")
+		case "enterprise":
+			coreObj.AddDefines("PRODUCT_ENTERPRISE")
+		}
+		if ctx.Bool("debug") {
+			coreObj.AddCxxFlags("-g", "-DDEBUG")
+		}
 
 		ctx.Target("utils_obj").
 			SetKind(api.TargetObject).
 			AddFiles("src/utils.cpp").
 			AddIncludes("include")
 
-		if ctx.When("shared_lib", true) {
-			ctx.Target("mylib").
-				SetKind(api.TargetShared).
-				AddFiles("src/library.cpp").
-				AddIncludes("src/internal").
-				AddPublicIncludes("include").
-				AddDeps("core_obj", "utils_obj").
-				AddDefines(ctx.If("ssl", "USE_SSL")).
-				AddDefines(ctx.If("ssl", "SSL_VERSION=\""+sslVersion+"\"")).
-				AddDefines("THREAD_COUNT=" + strconv.Itoa(threads)).
-				AddDefines("PREFIX=\"" + prefix + "\"")
-		} else {
-			ctx.Target("mylib").
-				SetKind(api.TargetStatic).
-				AddFiles("src/library.cpp").
-				AddIncludes("src/internal").
-				AddPublicIncludes("include").
-				AddDeps("core_obj", "utils_obj").
-				AddDefines(ctx.If("ssl", "USE_SSL")).
-				AddDefines(ctx.If("ssl", "SSL_VERSION=\""+sslVersion+"\"")).
-				AddDefines("THREAD_COUNT=" + strconv.Itoa(threads)).
-				AddDefines("PREFIX=\"" + prefix + "\"")
+		libKind := api.TargetStatic
+		if ctx.Matches(api.Enabled("shared_lib")) {
+			libKind = api.TargetShared
+		}
+		mylib := ctx.Target("mylib").
+			SetKind(libKind).
+			AddFiles("src/library.cpp").
+			AddIncludes("src/internal").
+			AddPublicIncludes("include").
+			AddDeps("core_obj", "utils_obj").
+			AddDefines("THREAD_COUNT=" + strconv.Itoa(threads)).
+			AddDefines("PREFIX=\"" + prefix + "\"")
+		if ctx.Bool("ssl") {
+			mylib.AddDefines("USE_SSL", "SSL_VERSION=\""+sslVersion+"\"")
 		}
 
-		ctx.Target("myapp").
+		myapp := ctx.Target("myapp").
 			SetKind(api.TargetBinary).
 			AddFiles("src/main.cpp").
 			AddDeps("mylib").
-			AddDefines("PREFIX=\"" + prefix + "\"").
-			AddDefines(ctx.If("ssl", "USE_SSL")).
-			AddDefines(ctx.If("ssl", "SSL_VERSION=\""+sslVersion+"\"")).
-			AddCxxFlags(ctx.If("debug", "-g", "-fsanitize=address")).
-			AddCxxFlags(ctx.If("verbose", "-v")).
-			AddLinks(ctx.If("ssl", "ssl", "crypto")).
-			AddLdFlags(ctx.If("debug", "-fsanitize=address"))
+			AddDefines("PREFIX=\"" + prefix + "\"")
+		if ctx.Bool("ssl") {
+			myapp.AddDefines("USE_SSL", "SSL_VERSION=\""+sslVersion+"\"").
+				AddLinks("ssl", "crypto")
+		}
+		if ctx.Bool("debug") {
+			myapp.AddCxxFlags("-g", "-fsanitize=address").
+				AddLdFlags("-fsanitize=address")
+		}
+		if ctx.Bool("verbose") {
+			myapp.AddCxxFlags("-v")
+		}
 
 		ctx.Target("benchmark").
 			SetKind(api.TargetBinary).
@@ -196,8 +199,8 @@ vmake test
 - **`SetShowIf(api.Condition)`** - Declarative conditional option visibility
 - **`api.TargetObject`** - Intermediate object file target
 - **`api.TargetShared`** - Shared library (`.so` on Linux, `.dylib` on macOS, `.dll` on Windows)
-- **`ctx.When(option, value)`** - Returns bool for imperative conditionals
-- **`ctx.Select(option, map)`** - Map a choice value to a define
+- **`ctx.Matches(api.Condition)`** - Evaluate declarative conditions against resolved option values
+- **Go `if` / `switch`** - Imperative conditionals over `ctx.Bool`, `ctx.String`, and `ctx.Int`
 - **Dynamic target creation** - Targets inside `if` blocks
 - **`AddPublicIncludes`** - Propagates to dependents
 - **`SetTest(true)`** - Test target: built and run by `vmake test`, skipped by ordinary builds
@@ -207,7 +210,7 @@ vmake test
 | Category | Methods Used |
 |----------|-------------|
 | Options | Bool, String, Int, Choice, Range, ShowIf, RejectIf, Option/GlobalOption |
-| Conditionals | If, Select, When, Bool, String, Int |
+| Conditionals | Bool, String, Int, Matches |
 | Targets | Object, Static, Shared, Binary, SetTest(true), Default(false) |
 | Flags | CxxFlags, LdFlags, Defines |
 | Dependencies | AddDeps, AddLinks |
@@ -215,7 +218,7 @@ vmake test
 
 ## Key Points
 
-- Choose static vs shared based on option: `if ctx.When("shared_lib", true)`
+- Choose static vs shared based on option: `if ctx.Matches(api.Enabled("shared_lib"))` (or `if ctx.Bool("shared_lib")`)
 - Global options apply across packages
 - Integer options need `strconv.Itoa()` for defines
 - Object targets useful for multi-stage builds

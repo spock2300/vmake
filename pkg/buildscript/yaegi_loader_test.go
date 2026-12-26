@@ -15,7 +15,7 @@ func TestLoadBuildScript_Simple(t *testing.T) {
 		Name:   "01_simple_c",
 		Path:   filepath.Join(dir, "build.go"),
 		Dir:    dir,
-		Origin: api.SourceLocal,
+		Remote: false,
 	}
 
 	pkg, err := LoadBuildScript(src)
@@ -72,7 +72,7 @@ func Main(p *api.Package) {
 	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	src := Source{Name: "chip", Path: path, Dir: dir, Origin: api.SourceLocal}
+	src := Source{Name: "chip", Path: path, Dir: dir, Remote: false}
 	pkg, err := LoadBuildScript(src)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func Main(p *api.Package) {
 	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	src := NewSource("native/sample", path, seed, api.SourceRemote)
+	src := NewSource("native/sample", path, seed, true)
 	src.Repo = "native/sample"
 	src.URL = "https://example.invalid/sample.git"
 	src.Commit = strings.Repeat("0", 40)
@@ -116,6 +116,7 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	api.BindSetPackageIdentity(pkg, "native", "sample", workspace)
 	if _, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: workspace, Facts: testBuildFacts(t, pkg, "native/sample", workspace)}); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ func Main(p *api.Package) {
 		ctx.Target("app").
 			SetKind(api.TargetBinary).
 			AddFiles("src/*.c").
-			AddCFlags(getFlags())
+			AddCFlags(getFlags()...)
 	})
 }
 `), 0644)
@@ -163,7 +164,7 @@ func getFlags() []string {
 		Name:   "multifile_test",
 		Path:   filepath.Join(dir, "build.go"),
 		Dir:    dir,
-		Origin: api.SourceLocal,
+		Remote: false,
 	}
 
 	pkg, err := LoadBuildScript(src)
@@ -205,7 +206,7 @@ func TestLoadBuildScript_CompleteAPI(t *testing.T) {
 		Name:   "06_complete_api",
 		Path:   filepath.Join(dir, "build.go"),
 		Dir:    dir,
-		Origin: api.SourceLocal,
+		Remote: false,
 	}
 
 	pkg, err := LoadBuildScript(src)
@@ -248,7 +249,7 @@ func Main(p *api.Package) {}
 	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	src := NewSource("remote", path, dir, api.SourceRemote)
+	src := NewSource("remote", path, dir, true)
 	if _, err := LoadBuildScript(*src); err == nil {
 		t.Fatal("remote script without repository identity was loaded")
 	}

@@ -234,7 +234,7 @@ func (in *Inspection) AttachGraph(ctx *RuntimeContext, graph *UnifiedGraph, err 
 			return factsErr
 		}
 		in.packageTargets[name] = facts
-		in.packageInstalls[name] = append([]api.InstallItem(nil), buildCtx.GetInstallItems()...)
+		in.packageInstalls[name] = api.BindBuildContextInstallItems(buildCtx)
 	}
 	return nil
 }
@@ -270,7 +270,7 @@ func (in *Inspection) sourcePresent(ctx *RuntimeContext, name string) bool {
 }
 
 func targetFactsOf(ctx *RuntimeContext, name string, view PackageView, buildCtx *api.BuildContext, activeClosure build.TargetClosure) ([]TargetFacts, error) {
-	registered := buildCtx.GetTargets()
+	registered := api.BindBuildContextTargets(buildCtx)
 	if len(registered) == 0 {
 		return nil, nil
 	}
@@ -361,7 +361,7 @@ func targetDepsOf(ctx *RuntimeContext, fromPkg string, target *api.Target, node 
 		deps = []string{}
 	}
 	pkgDeps := ctx.packageDeps(fromPkg)
-	if !target.UsesRequires() || node == nil || len(pkgDeps) == 0 {
+	if !api.BindTargetUsesRequires(target) || node == nil || len(pkgDeps) == 0 {
 		return deps
 	}
 	combined := make([]string, 0, len(pkgDeps)+len(deps))
@@ -511,7 +511,7 @@ func applyLinkFacts(facts *PackageFacts, link *buildscript.SourceLink) {
 
 func applyOwnGitMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode, facts *PackageFacts, overwriteEmptyCommit bool) {
 	if node.Pkg != nil {
-		if urls := node.Pkg.GitURLs(); len(urls) > 0 {
+		if urls := api.BindPackageGitURLs(node.Pkg); len(urls) > 0 {
 			facts.URL = repo.RedactURL(urls[0])
 		}
 	}
@@ -519,8 +519,7 @@ func applyOwnGitMetadata(ctx *RuntimeContext, name string, node *resolver.Packag
 		applyLinkFacts(facts, node.Source.Link)
 		return
 	}
-	query := resolver.LockQuery{Pins: ctx.Pins, Lock: ctx.Lock, Section: resolver.LockSectionSource}
-	decision := query.Decide(name, "", "")
+	decision := ctx.lockQuery().Sources().Decide(name, "", "")
 	facts.Version = decision.Version
 	if overwriteEmptyCommit || decision.Commit != "" {
 		facts.Commit = decision.Commit
@@ -549,8 +548,7 @@ func remoteMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode
 		if c != nil {
 			cVer, cCommit = c.Version, c.Commit
 		}
-		query := resolver.LockQuery{Pins: ctx.Pins, Lock: ctx.Lock, Section: resolver.LockSectionContainer}
-		decision := query.Decide(node.Container, cVer, cCommit)
+		decision := ctx.lockQuery().Containers().Decide(node.Container, cVer, cCommit)
 		facts.Version = decision.Version
 		if facts.Commit == "" {
 			facts.Commit = decision.Commit
@@ -563,23 +561,22 @@ func remoteMetadata(ctx *RuntimeContext, name string, node *resolver.PackageNode
 
 func sourceReference(ctx *RuntimeContext, name string, node *resolver.PackageNode, facts PackageFacts) (string, string) {
 	url, version := facts.URL, facts.Version
-	if node.Pkg == nil {
+	if node == nil || node.Pkg == nil {
 		return url, version
 	}
-	if urls := node.Pkg.GitURLs(); url == "" && len(urls) > 0 {
+	if urls := api.BindPackageGitURLs(node.Pkg); url == "" && len(urls) > 0 {
 		url = urls[0]
 	}
 	if version != "" {
 		return url, version
 	}
-	if node.IsLocal() || len(node.Constraints) > 0 {
-		if selected, err := node.Pkg.SelectVersionMulti(node.Constraints); err == nil {
-			version = selected
+	if resolvedVer, resolvedRef, _, err := resolvePackageSourceVersion(ctx, name, node); err == nil {
+		if resolvedVer != "" {
+			return url, resolvedVer
 		}
-		return url, version
-	}
-	if selected, err := node.Pkg.SelectVersion(""); err == nil {
-		version = selected
+		if resolvedRef != "" {
+			return url, resolvedRef
+		}
 	}
 	return url, version
 }

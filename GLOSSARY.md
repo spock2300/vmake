@@ -113,8 +113,12 @@ _Avoid_: 磁盘现状, 上次生成结果
 _Avoid_: 构建单元名, 动作签名
 
 **阶段运行时** (phase runtime):
-`pkg/api` 内承载某个生命周期阶段（`OnConfig` / `OnConfigureDeps` / `OnBuild` / `OnInstall` / `OnClean`）所需事实的不可变值：输入为 `BindPhaseFacts`，校验后为 `BindPhaseState`，缺失必需事实在声明期返回 `*BindPhaseError`，绝不把 nil 交给脚本；同一事实只实现一次，五个上下文只留一语句转发。
+`pkg/api` 内承载某个生命周期阶段（`OnConfig` / `OnConfigureDeps` / `OnBuild` / `SetBuildFunc`（`ActionContext`） / `OnClean`）所需事实的不可变值：输入为 `BindPhaseFacts`，校验后为 `BindPhaseState`，缺失必需事实在声明期返回 `*BindPhaseError`，绝不把 nil 交给脚本；同一事实只实现一次，各阶段上下文只留一语句转发。
 _Avoid_: runtimeEnv, 上下文状态, 可选字段袋, BindRuntimeConfig
+
+**动作上下文** (`ActionContext` / action context):
+`TargetVoid` 自定义构建回调 `SetBuildFunc(func(act *api.ActionContext) error)` 的执行期上下文，承载具体构建目录 `BuildDir()`、已解析的工具链可执行文件绝对路径以及外部命令、Make、CMake 与 `EnsureConfig` 执行能力，与纯声明且返回即冻结的 `BuildContext` 严格分离。
+_Avoid_: 在 `OnBuild` 直接执行命令, 保存冻结后的 `BuildContext` 执行副作用
 
 **源码存储** (`SourceStore` / source store):
 `pkg/repo` 内唯一负责外部与独立 Git 源码物化、共享对象缓存、树级锁、`state.json` 身份校验、清理与 `.vmake_deps/{src,out}/<canonical-key>/` 布局的深模块；对外仅暴露 `Materialize(SourceSpec)`、`WouldMaterialize(SourceSpec)` 与 `Release(key, mode)`，将本地包、本地路径模块与 `pkg link` 统一建模为 `InPlace` 来源（详见 ADR-0008）。
@@ -193,12 +197,20 @@ _Avoid_: 已删除单元, 废弃单元
 _Avoid_: 可变包对象, 克隆包, 运行时包实例
 
 **配方目录** (`RecipeDir` / recipe directory):
-构建包 `build.go` 所在的目录，用于定位包装脚本、补丁文件、链接脚本与同目录静态资源；在生命周期上下文通过 `ctx.RecipeDir()` 访问（顶层 `Main` 通过 `p.RecipeDir()` 访问）。
-_Avoid_: ScriptDir, 旧语义的 SourceDir
+构建包 `build.go` 所在的目录（对 `local`、`native` 为包目录，对 `registry` 为仓库下的包装目录），用于定位包装脚本、补丁文件、链接脚本与同目录静态资源；它是全部脚本回调的固定当前工作目录及裸相对声明路径（`AddFiles`、`RemoveFiles`、`AddIncludes`、`AddInputs`、`AddPatches`、`AddInstalls` `src` 等）的唯一基准，在 `Main` 通过 `p.RecipeDir()` / `p.RecipePath(...)`、在各阶段上下文通过 `ctx.RecipeDir()` / `ctx.RecipePath(...)` / `act.RecipeDir()` / `act.RecipePath(...)` 访问。
+_Avoid_: ScriptDir, 旧语义的 SourceDir, package build source root, 构建源根
 
 **源码目录** (`SourceDir` / source directory):
-构建包实际参与编译或构建的源码根目录——原地包等同于配方目录，`SetGit` 独立上游源码包指向物化后的上游源码树；在构建、安装、清理与依赖配置上下文通过 `ctx.SourceDir()` 访问。
+构建包实际参与编译或构建的物化上游源码根目录——原地包等同于**配方目录**，`SetGit` 独立上游源码包与 `registry` 包指向物化（或 `pkg link` 链接）后的上游源码树；在依赖配置、构建声明、动作执行与清理上下文通过 `ctx.SourceDir()` / `ctx.SourcePath(...)` / `act.SourceDir()` / `act.SourcePath(...)` 访问。
 _Avoid_: SrcDir, 源码工作区根
+
+**构建目录** (`BuildDir` / `BuildPath` / build directory):
+构建包按**构建键**隔离的编译与中间产物目录；声明期（`BuildContext`）仅暴露可延迟解析的 `BuildPath(elem...)`，执行期（`ActionContext` / `CleanContext`）暴露具体的 `BuildDir()` 与 `BuildPath(elem...)`，也是 `AddOutputs` / `AddNamedOutput` 相对输出路径的锚定基准。
+_Avoid_: 在 `OnBuild` 读取具体 `BuildDir()`, 与**安装前缀**或**暂存目录**混用
+
+**暂存目录** (`StagingDir` / `StagingPath` / staging directory):
+构建包面向外部构建系统（CMake `--install`、Make/Configure `--prefix=` 等）的包级暂存安装前缀（承载 `include/` 与 `lib/`，供 `AddProvidedLibs` 与 `SetPrebuilt` 消费）；远程包默认为其包级 `install/` 目录，本地包默认为 `BuildDir()/staging`，可在 `OnBuild` 中通过 `ctx.SetStagingDir(dir)` 覆盖并在 `BuildContext` / `ActionContext` 上经 `StagingDir()` / `StagingPath(elem...)` 读取（CMake 专用的 `-B` 构建树保持为 `CMakeBuildDir()` / `SetCMakeBuildDir(dir)`）。
+_Avoid_: CMakeInstallDir, SetCMakeInstallDir, 全局**安装前缀**
 
 **聚合目标** (grouping target / umbrella target):
 不执行自定义构建动作且不自产构建产物的 `TargetVoid` 目标，仅用于组合和转发依赖的公共属性与链接产物；未声明自身公共头文件时，同时向直接消费方透出成员的直接头文件边界。

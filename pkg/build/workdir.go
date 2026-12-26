@@ -40,6 +40,20 @@ func resolvePkgPath(sourceDir, buildDir, path string) string {
 	return resolveWorkPath(sourceDir, expandBuildDirToken(buildDir, path))
 }
 
+func resolveOutputPath(sourceDir, buildDir, path string) string {
+	if path == "" || strings.HasPrefix(path, api.BindTargetOutputTokenPrefix()) {
+		return path
+	}
+	expanded := expandBuildDirToken(buildDir, path)
+	if filepath.IsAbs(expanded) || strings.HasPrefix(filepath.ToSlash(expanded), api.BindBuildDirToken()) {
+		return expanded
+	}
+	if buildDir != "" {
+		return filepath.Join(buildDir, filepath.FromSlash(expanded))
+	}
+	return resolveWorkPath(sourceDir, expanded)
+}
+
 func FormatTargetOutputToken(canonicalPkg, targetName, outputName string) string {
 	if outputName != "" {
 		return api.BindTargetOutputTokenPrefix() + canonicalPkg + ":" + targetName + "#" + outputName + ")"
@@ -101,7 +115,7 @@ func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir
 	if err != nil {
 		return "", err
 	}
-	if target.Kind() != api.TargetVoid || postLink && strings.Contains(rawPath, "{output}") {
+	if target.Kind() != api.TargetVoid || (postLink && strings.Contains(rawPath, "{output}")) {
 		if buildDir == "" {
 			return "", fmt.Errorf("build directory is not available for target %q", target.Name())
 		}
@@ -113,10 +127,10 @@ func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir
 		if outputName == "" {
 			return primary, nil
 		}
-		rawPath = expandPostLinkArgs([]string{rawPath}, sourceDir, primary)[0]
+		return resolvePostLinkOutputPath(rawPath, sourceDir, buildDir, primary), nil
 	}
 	if buildDir == api.BindBuildDirToken() && strings.HasPrefix(filepath.ToSlash(rawPath), buildDir+"/") {
 		return filepath.Clean(rawPath), nil
 	}
-	return filepath.Clean(resolvePkgPath(sourceDir, buildDir, rawPath)), nil
+	return filepath.Clean(resolveOutputPath(sourceDir, buildDir, rawPath)), nil
 }

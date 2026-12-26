@@ -111,12 +111,12 @@ func TestScanPackagesAndCollectCleanEntries(t *testing.T) {
 	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
 	local := &resolver.PackageNode{
 		ID: "//pkgA", Container: api.LocalContainerID, RelPath: "pkgA", Kind: resolver.SourceKindLocal,
-		Source: buildscript.NewSource("//pkgA", filepath.Join(root, "pkgA", "build.go"), filepath.Join(root, "pkgA"), api.SourceLocal),
+		Source: buildscript.NewSource("//pkgA", filepath.Join(root, "pkgA", "build.go"), filepath.Join(root, "pkgA"), false),
 		Pkg:    api.NewPackage(),
 	}
 	remote := &resolver.PackageNode{
 		ID: "repo/mod", Container: "repo", RelPath: "mod", Kind: resolver.SourceKindNative,
-		Source: buildscript.NewSource("repo/mod", filepath.Join(root, "remote", "build.go"), filepath.Join(root, "remote"), api.SourceRemote),
+		Source: buildscript.NewSource("repo/mod", filepath.Join(root, "remote", "build.go"), filepath.Join(root, "remote"), true),
 		Pkg:    api.NewPackage(),
 	}
 	r.Graph().Order = []string{"//pkgA", "repo/mod"}
@@ -145,12 +145,12 @@ func TestRemainingBuildDirectoriesAndStaleDatabase(t *testing.T) {
 
 	local := &resolver.PackageNode{
 		ID: "//pkgA", Container: api.LocalContainerID, RelPath: "pkgA", Kind: resolver.SourceKindLocal,
-		Source: buildscript.NewSource("//pkgA", filepath.Join(localDir, "build.go"), localDir, api.SourceLocal),
+		Source: buildscript.NewSource("//pkgA", filepath.Join(localDir, "build.go"), localDir, false),
 		Pkg:    api.NewPackage(),
 	}
 	remote := &resolver.PackageNode{
 		ID: "repo/mod", Container: "repo", Kind: resolver.SourceKindNative,
-		Source: buildscript.NewSource("repo/mod", filepath.Join(root, "remote", "build.go"), filepath.Join(root, "remote"), api.SourceRemote),
+		Source: buildscript.NewSource("repo/mod", filepath.Join(root, "remote", "build.go"), filepath.Join(root, "remote"), true),
 		Pkg:    api.NewPackage(),
 	}
 	src := &resolver.PackageNode{ID: "//nosource", Container: api.LocalContainerID, RelPath: "nosource", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage()}

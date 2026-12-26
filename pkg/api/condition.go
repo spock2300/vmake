@@ -36,6 +36,25 @@ type BindUnitRequire struct {
 	Units     []string
 }
 
+type BindGlobalFlagKind uint8
+
+const (
+	BindGlobalFlagC BindGlobalFlagKind = iota + 1
+	BindGlobalFlagCxx
+	BindGlobalFlagLd
+	BindGlobalFlagLinks
+)
+
+type BindGlobalFlagRule struct {
+	Condition Condition
+	Kind      BindGlobalFlagKind
+	Values    []string
+}
+
+type BindVisibilityRule struct {
+	Condition Condition
+}
+
 func cloneCondition(c Condition) Condition {
 	out := c
 	out.values = slices.Clone(c.values)
@@ -73,6 +92,89 @@ func BindCloneUnitRequires(rules []BindUnitRequire) []BindUnitRequire {
 	return out
 }
 
+func BindCloneGlobalFlagRules(rules []BindGlobalFlagRule) []BindGlobalFlagRule {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]BindGlobalFlagRule, len(rules))
+	for i, r := range rules {
+		out[i] = BindGlobalFlagRule{
+			Condition: cloneCondition(r.Condition),
+			Kind:      r.Kind,
+			Values:    slices.Clone(r.Values),
+		}
+	}
+	return out
+}
+
+func BindCloneVisibilityRules(rules []BindVisibilityRule) []BindVisibilityRule {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]BindVisibilityRule, len(rules))
+	for i, r := range rules {
+		out[i] = BindVisibilityRule{Condition: cloneCondition(r.Condition)}
+	}
+	return out
+}
+
+func BindValidateExtraConfigRules(opts map[string]*Option, flagRules []BindGlobalFlagRule, visRules []BindVisibilityRule) error {
+	for _, r := range flagRules {
+		if r.Condition.op == "" {
+			continue
+		}
+		if err := r.Condition.validateWithContext("When(AddGlobal*)", opts); err != nil {
+			return err
+		}
+	}
+	for _, r := range visRules {
+		if r.Condition.op == "" {
+			continue
+		}
+		if err := r.Condition.validateWithContext("When(SetDefaultVisibilityHidden)", opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func BindEvalGlobalFlagRules(rules []BindGlobalFlagRule, values map[string]any, opts map[string]*Option) (BindGlobalFlags, error) {
+	var out BindGlobalFlags
+	for _, r := range rules {
+		ok, err := r.Condition.matches(values, opts)
+		if err != nil {
+			return BindGlobalFlags{}, err
+		}
+		if !ok {
+			continue
+		}
+		switch r.Kind {
+		case BindGlobalFlagC:
+			out.CFlags = append(out.CFlags, r.Values...)
+		case BindGlobalFlagCxx:
+			out.CxxFlags = append(out.CxxFlags, r.Values...)
+		case BindGlobalFlagLd:
+			out.LdFlags = append(out.LdFlags, r.Values...)
+		case BindGlobalFlagLinks:
+			out.Links = append(out.Links, r.Values...)
+		}
+	}
+	return out, nil
+}
+
+func BindEvalVisibilityRules(rules []BindVisibilityRule, values map[string]any, opts map[string]*Option) (bool, error) {
+	for _, r := range rules {
+		ok, err := r.Condition.matches(values, opts)
+		if err != nil {
+			return false, err
+		}
+		if ok {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func BindValidateConfigConditions(opts map[string]*Option, rules []BindRejectRule, unitReqs ...BindUnitRequire) error {
 	for _, name := range slices.Sorted(maps.Keys(opts)) {
 		opt := opts[name]
@@ -96,7 +198,7 @@ func BindValidateConfigConditions(opts map[string]*Option, rules []BindRejectRul
 		if req.Condition.op == "" {
 			continue
 		}
-		if err := req.Condition.validateWithContext("RequireUnitIf", opts); err != nil {
+		if err := req.Condition.validateWithContext("When(RequireUnit)", opts); err != nil {
 			return err
 		}
 	}
@@ -105,6 +207,9 @@ func BindValidateConfigConditions(opts map[string]*Option, rules []BindRejectRul
 
 func (c Condition) validateWithContext(where string, opts map[string]*Option) error {
 	if c.option != "" {
+		if strings.Contains(c.option, ":") {
+			return fmt.Errorf("cross-package option %q is not allowed in %s", c.option, where)
+		}
 		opt := opts[c.option]
 		if opt == nil {
 			return fmt.Errorf("unknown option %q in %s", c.option, where)
@@ -123,6 +228,15 @@ func (c Condition) validateWithContext(where string, opts map[string]*Option) er
 	return nil
 }
 
+func (c Condition) requireLocalOptions(owner, op string) {
+	if c.option != "" && strings.Contains(c.option, ":") {
+		fatalScript(owner, op, "expected a local or declared global option, got cross-package %q", c.option)
+	}
+	for _, child := range c.children {
+		child.requireLocalOptions(owner, op)
+	}
+}
+
 func Enabled(option string) Condition         { return Eq(option, true) }
 func Eq(option string, v any) Condition       { return predicate(opEq, option, []any{v}) }
 func Ne(option string, v any) Condition       { return predicate(opNe, option, []any{v}) }
@@ -133,8 +247,11 @@ func Any(cs ...Condition) Condition           { return combination(opAny, cs) }
 func Not(c Condition) Condition               { return combination(opNot, []Condition{c}) }
 
 func predicate(op conditionOp, option string, values []any) Condition {
-	if strings.TrimSpace(option) == "" || strings.Contains(option, ":") || len(values) == 0 {
-		fatalScript("", string(op), "expected a local or declared global option and at least one value, got %q", option)
+	if strings.TrimSpace(option) == "" || len(values) == 0 {
+		fatalScript("", string(op), "expected an option reference and at least one value, got %q", option)
+	}
+	if _, _, cross, err := configRef(option); cross && err != nil {
+		fatalScript("", string(op), "%v", err)
 	}
 	for _, v := range values {
 		switch v.(type) {
@@ -158,6 +275,9 @@ func combination(op conditionOp, cs []Condition) Condition {
 }
 func (c Condition) validate(opts map[string]*Option) error {
 	if c.option != "" {
+		if strings.Contains(c.option, ":") {
+			return fmt.Errorf("cross-package option %q is not allowed in conditional dependency", c.option)
+		}
 		opt := opts[c.option]
 		if opt == nil {
 			return fmt.Errorf("unknown option %q in conditional dependency", c.option)
@@ -219,11 +339,11 @@ type RequireCase struct {
 	deps     []string
 }
 
-func Case(key string, deps ...any) RequireCase {
-	return RequireCase{key: &key, deps: slices.Clone(flattenAny(deps))}
+func Case(key string, deps ...string) RequireCase {
+	return RequireCase{key: &key, deps: slices.Clone(filterNonEmpty(deps))}
 }
-func Default(deps ...any) RequireCase {
-	return RequireCase{fallback: true, deps: slices.Clone(flattenAny(deps))}
+func Default(deps ...string) RequireCase {
+	return RequireCase{fallback: true, deps: slices.Clone(filterNonEmpty(deps))}
 }
 func Cases(mapping map[string]string) []RequireCase {
 	var cases []RequireCase
@@ -232,39 +352,41 @@ func Cases(mapping map[string]string) []RequireCase {
 	}
 	return cases
 }
-func (p *Package) AddRequiresIf(c Condition, deps ...any) *Package {
+func (p *Package) AddRequiresIf(c Condition, deps ...string) *Package {
 	if c.op == "" {
-		fatalScript(p.FullName(), "AddRequiresIf", "uninitialized condition")
+		fatalScript(p.fullName(), "AddRequiresIf", "uninitialized condition")
 	}
-	p.GetRequires().declare(p.FullName(), "AddRequiresIf", c, "", deps...)
+	c.requireLocalOptions(p.fullName(), "AddRequiresIf")
+	p.getRequires().declare(p.fullName(), "AddRequiresIf", c, "", deps...)
 	return p
 }
-func (p *Package) AddSourceRequiresIf(c Condition, deps ...any) *Package {
+func (p *Package) AddSourceRequiresIf(c Condition, deps ...string) *Package {
 	if c.op == "" {
-		fatalScript(p.FullName(), "AddSourceRequiresIf", "uninitialized condition")
+		fatalScript(p.fullName(), "AddSourceRequiresIf", "uninitialized condition")
 	}
-	p.GetSourceRequires().declare(p.FullName(), "AddSourceRequiresIf", c, "", deps...)
+	c.requireLocalOptions(p.fullName(), "AddSourceRequiresIf")
+	p.getSourceRequires().declare(p.fullName(), "AddSourceRequiresIf", c, "", deps...)
 	return p
 }
 func (p *Package) AddRequiresBy(option string, cases ...RequireCase) *Package {
 	if len(cases) == 0 || strings.TrimSpace(option) == "" || strings.Contains(option, ":") {
-		fatalScript(p.FullName(), "AddRequiresBy", "expected an option and at least one branch")
+		fatalScript(p.fullName(), "AddRequiresBy", "expected an option and at least one branch")
 	}
 	var keys []any
 	fallback := false
 	for _, b := range cases {
 		if b.fallback {
 			if fallback {
-				fatalScript(p.FullName(), "AddRequiresBy", "duplicate default for %q", option)
+				fatalScript(p.fullName(), "AddRequiresBy", "duplicate default for %q", option)
 			}
 			fallback = true
 			continue
 		}
 		if b.key == nil {
-			fatalScript(p.FullName(), "AddRequiresBy", "uninitialized case for %q", option)
+			fatalScript(p.fullName(), "AddRequiresBy", "uninitialized case for %q", option)
 		}
 		if slices.Contains(keys, any(*b.key)) {
-			fatalScript(p.FullName(), "AddRequiresBy", "duplicate key %q for %q", *b.key, option)
+			fatalScript(p.fullName(), "AddRequiresBy", "duplicate key %q for %q", *b.key, option)
 		}
 		keys = append(keys, *b.key)
 	}
@@ -275,7 +397,7 @@ func (p *Package) AddRequiresBy(option string, cases ...RequireCase) *Package {
 		} else if len(keys) > 0 {
 			c = NotIn(option, keys...)
 		}
-		p.GetRequires().declare(p.FullName(), "AddRequiresBy", c, option, b.deps)
+		p.getRequires().declare(p.fullName(), "AddRequiresBy", c, option, b.deps...)
 	}
 	return p
 }

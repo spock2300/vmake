@@ -8,32 +8,23 @@ import (
 	"testing"
 )
 
-func TestMultiUnitInstallPackagePrefix(t *testing.T) {
+func TestMultiUnitInstallPrefix(t *testing.T) {
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
 	project := filepath.Join(root, "project")
 	unified := filepath.Join(project, "install")
-	other, cli := filepath.Join(root, "other"), filepath.Join(root, "cli")
+	cli := filepath.Join(root, "cli")
 	writeCLIFiles(t, project, map[string]string{
 		"vmake.json":           `{"roots":["//a","//b"]}`,
 		"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
-		"a/build.go":           installPrefixScript("", "a.txt"),
+		"a/build.go":           installScript("a.txt"),
 		"a/data.txt":           "A",
-		"b/build.go":           installPrefixScript(other, "b.txt"),
+		"b/build.go":           installScript("b.txt"),
 		"b/data.txt":           "B",
-		"install/old":          "old",
 	})
-	runInstallCLI(t, project, state, "", "multi-unit")
-	if files, err := os.ReadDir(unified); err != nil || len(files) != 1 || files[0].Name() != "old" {
-		t.Errorf("changed previous delivery: %v, %v", files, err)
-	}
-	if staged, err := filepath.Glob(filepath.Join(project, ".vmake-unit-install-*")); err != nil || len(staged) != 0 {
-		t.Errorf("staging after rollback: %v, %v", staged, err)
-	}
-	for _, tc := range []struct{ pkg, flag, want string }{
-		{other, cli, cli},
-		{unified, "", unified},
+	for _, tc := range []struct{ flag, want string }{
+		{cli, cli},
+		{"", unified},
 	} {
-		writeCLIFiles(t, project, map[string]string{"b/build.go": installPrefixScript(tc.pkg, "b.txt")})
 		runInstallCLI(t, project, state, tc.flag, "")
 		for name, want := range map[string]string{"a.txt": "A", "b.txt": "B"} {
 			if data, err := os.ReadFile(filepath.Join(tc.want, name)); err != nil || string(data) != want {
@@ -49,9 +40,6 @@ func TestMultiUnitInstallPackagePrefix(t *testing.T) {
 				}
 			}
 		}
-	}
-	if _, err := os.Lstat(other); !os.IsNotExist(err) {
-		t.Errorf("unexpected package prefix: %v", err)
 	}
 }
 
@@ -75,7 +63,7 @@ func Main(p *api.Package) {
 			AddInputs("build.go").
 			AddOutputs(out).
 			SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
@@ -92,24 +80,23 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		bootBin := ctx.TargetOutput("@boot://boot:boot")
 		out := ctx.BuildPath("app.bin")
 		t := ctx.Target("app").
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").
 			AddOutputs(out).
-			SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error {
-				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
-					return err
-				}
-				b, err := os.ReadFile(bootBin)
-				if err != nil {
-					return err
-				}
-				return os.WriteFile(out, append(b, []byte("+APP")...), 0644)
-			})
-		t.UseTargetOutput("@boot://boot:boot")
+			SetInstall(true)
+		bootBin := t.UseTargetOutput("@boot://boot:boot")
+		t.SetBuildFunc(func(act *api.ActionContext) error {
+			if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
+				return err
+			}
+			b, err := os.ReadFile(bootBin)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(out, append(b, []byte("+APP")...), 0644)
+		})
 	})
 }
 `,
@@ -153,7 +140,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		out := ctx.BuildPath("shared.txt")
 		ctx.Target("t1").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true).SetInstallDir("share").
-			SetBuildFunc(func(p *api.Package) error { return os.WriteFile(out, []byte("ONE"), 0644) })
+			SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(out, []byte("ONE"), 0644) })
 	})
 }
 `,
@@ -166,7 +153,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		out := ctx.BuildPath("shared.txt")
 		ctx.Target("t2").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true).SetInstallDir("share").
-			SetBuildFunc(func(p *api.Package) error { return os.WriteFile(out, []byte("TWO"), 0644) })
+			SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(out, []byte("TWO"), 0644) })
 	})
 }
 `,

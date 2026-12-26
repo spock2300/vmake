@@ -262,8 +262,6 @@ func (s *sourceStage) liveLayoutSource(ctx *RuntimeContext, name string, node *r
 		} else {
 			recipeDir = base
 		}
-	} else if node.IsRegistry() && s.sourceSeeds[name] != "" {
-		recipeDir = s.sourceSeeds[name]
 	}
 	return packageLayoutSource{
 		Ready:      true,

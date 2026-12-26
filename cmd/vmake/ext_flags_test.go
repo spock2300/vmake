@@ -21,6 +21,7 @@ func TestExtensionGlobalFlagCallbacks(t *testing.T) {
 		{"c", "AddGlobalCFlags", "GetGlobalCFlags"},
 		{"cxx", "AddGlobalCxxFlags", "GetGlobalCxxFlags"},
 		{"ld", "AddGlobalLdFlags", "GetGlobalLdFlags"},
+		{"links", "AddGlobalLinks", "GetGlobalLinks"},
 	} {
 		for _, callback := range []string{"command", "missing"} {
 			t.Run(flags.name+"/"+callback, func(t *testing.T) {
@@ -67,10 +68,14 @@ func Main(ctx *plugin.Context) {
 				if err != nil {
 					t.Fatalf("plugin flags: %v\n%s", err, out)
 				}
+				wantAfter := `AFTER=["first" "repeat" "repeat" "last" "late" "repeat" "repeat" "tail"]`
+				if flags.name == "links" {
+					wantAfter = `AFTER=["first" "repeat" "repeat" "last" "late" "tail"]`
+				}
 				for _, want := range []string{
 					"INITIALIZING=[]",
 					`COMMITTED=["first" "repeat" "repeat" "last"]`,
-					`AFTER=["first" "repeat" "repeat" "last" "late" "repeat" "repeat" "tail"]`,
+					wantAfter,
 				} {
 					if !strings.Contains(out, want+"\n") {
 						t.Fatalf("missing %s:\n%s", want, out)
@@ -93,14 +98,17 @@ func Main(ctx *plugin.Context) {
     cflags := ctx.AddGlobalCFlags
     cxxflags := ctx.AddGlobalCxxFlags
     ldflags := ctx.AddGlobalLdFlags
+    links := ctx.AddGlobalLinks
     cflags("initial-c")
     cxxflags("initial-cxx")
     ldflags("initial-ld")
+    links("initial-link")
     if err := ctx.RegisterToolchain("failed-tool", &toolchain.Toolchain{Name:"failed-tool"}); err != nil { panic(err) }
     ctx.SetOnMissing("failed", func(name string) (*toolchain.Toolchain, error) {
         cflags("late-c")
         cxxflags("late-cxx")
         ldflags("late-ld")
+        links("late-link")
         executable, err := os.Executable()
         if err != nil { return nil, err }
         return &toolchain.Toolchain{Name:name, Tools:toolchain.Tools{CC:executable, CXX:executable, AR:executable, LD:executable}}, nil
@@ -118,10 +126,10 @@ import (
 func Main(ctx *plugin.Context) {
     ctx.AddSubCommand(&cobra.Command{Use:"show", Run:func(cmd *cobra.Command, args []string) {
         manager := toolchain.GetManager()
-        fmt.Printf("BEFORE=%q/%q/%q\n", manager.GetGlobalCFlags(), manager.GetGlobalCxxFlags(), manager.GetGlobalLdFlags())
+        fmt.Printf("BEFORE=%q/%q/%q/%q\n", manager.GetGlobalCFlags(), manager.GetGlobalCxxFlags(), manager.GetGlobalLdFlags(), manager.GetGlobalLinks())
         if _, err := manager.SelectToolchain("failed"); err == nil { panic("failed plugin retained its missing handler") }
         if _, err := manager.GetToolchain("failed-tool"); err == nil { panic("failed plugin retained its toolchain") }
-        fmt.Printf("AFTER=%q/%q/%q\n", manager.GetGlobalCFlags(), manager.GetGlobalCxxFlags(), manager.GetGlobalLdFlags())
+        fmt.Printf("AFTER=%q/%q/%q/%q\n", manager.GetGlobalCFlags(), manager.GetGlobalCxxFlags(), manager.GetGlobalLdFlags(), manager.GetGlobalLinks())
     }})
 }
 `)
@@ -129,7 +137,7 @@ func Main(ctx *plugin.Context) {
 	if err != nil {
 		t.Fatalf("observe failed plugin: %v\n%s", err, out)
 	}
-	for _, want := range []string{"expected initialization failure", "BEFORE=[]/[]/[]", "AFTER=[]/[]/[]"} {
+	for _, want := range []string{"expected initialization failure", "BEFORE=[]/[]/[]/[]", "AFTER=[]/[]/[]/[]"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}

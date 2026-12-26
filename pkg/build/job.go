@@ -23,7 +23,6 @@ type PackageSpec struct {
 	Host                    bool
 	CompilerIndependent     bool
 	DefaultVisibilityHidden bool
-	LinkerScript            string
 }
 
 func (p PackageSpec) sourceDir() string {
@@ -62,6 +61,11 @@ func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defa
 			spec.SrcCodeDir = srcDir
 		}
 	}
+	if spec.Info != nil && spec.BuildCtx != nil && api.BindBuildContextHasExplicitStagingDir(spec.BuildCtx) {
+		if stagingDir := spec.BuildCtx.StagingDir(); stagingDir != "" {
+			spec.Info.InstallDir = stagingDir
+		}
+	}
 	if spec.Platform.OS == "" && spec.Platform.Triple == "" {
 		switch {
 		case spec.Layout != nil && (spec.Layout.Platform.OS != "" || spec.Layout.Platform.Triple != ""):
@@ -77,9 +81,6 @@ func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defa
 	}
 	if graph != nil && graph.PkgMeta != nil && graph.PkgMeta[name].Host {
 		spec.Host = true
-	}
-	if spec.LinkerScript == "" && spec.BuildCtx != nil {
-		spec.LinkerScript = api.BindBuildContextProvidedLinkerScript(spec.BuildCtx)
 	}
 	return spec
 }

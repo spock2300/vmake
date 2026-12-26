@@ -19,7 +19,7 @@ func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 			t.Fatal(err)
 		}
 		dirs := map[string]*api.PkgDirs{"//p": {SourceDir: srcDir, BuildDir: buildDir}}
-		pkg := api.NewPackage().SetName("//p")
+		pkg := api.BindNewTestPackage("//p", "")
 		tc := &toolchain.Toolchain{Name: "host"}
 		env := testBuildEnv(dirs, map[string]*api.Package{"//p": pkg}, map[string]*toolchain.Toolchain{"//p": tc}, NewSession(nil), srcDir)
 		spec := env.Packages["//p"]
@@ -44,7 +44,7 @@ func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 			SetKind(api.TargetVoid).
 			AddInputs("**/*.go").
 			AddOutputs(outFile).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(*api.ActionContext) error {
 				runs++
 				if err := os.MkdirAll(filepath.Dir(outFile), 0755); err != nil {
 					return err
@@ -97,7 +97,7 @@ func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 			SetKind(api.TargetVoid).
 			AddInputs("**/*.go").
 			AddOutputs(filepath.Join(buildDir, "out.bin")).
-			SetBuildFunc(func(p *api.Package) error { return nil })
+			SetBuildFunc(func(*api.ActionContext) error { return nil })
 
 		err := runVoid(t, srcDir, buildDir, tgt)
 		if err == nil || !strings.Contains(err.Error(), "matched no files") {
@@ -117,7 +117,7 @@ func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 			SetKind(api.TargetVoid).
 			AddInputs("../*.go").
 			AddOutputs(filepath.Join(buildDir, "out.bin")).
-			SetBuildFunc(func(p *api.Package) error { return nil })
+			SetBuildFunc(func(*api.ActionContext) error { return nil })
 
 		err := runVoid(t, srcDir, buildDir, tgt)
 		if err == nil || !strings.Contains(err.Error(), "escape") {
@@ -141,7 +141,7 @@ func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 			SetKind(api.TargetVoid).
 			AddInputs(extFile).
 			AddOutputs(outFile).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(*api.ActionContext) error {
 				runs++
 				if err := os.MkdirAll(filepath.Dir(outFile), 0755); err != nil {
 					return err
@@ -174,7 +174,7 @@ func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 			SetKind(api.TargetVoid).
 			AddInputs(filepath.Join(root, "assets", "*.json")).
 			AddOutputs(filepath.Join(buildDir, "bad.bin")).
-			SetBuildFunc(func(p *api.Package) error { return nil })
+			SetBuildFunc(func(*api.ActionContext) error { return nil })
 		err := runVoid(t, srcDir, buildDir, badTgt)
 		if err == nil || !strings.Contains(err.Error(), "wildcard") {
 			t.Fatalf("err = %v, want wildcard absolute path error", err)
@@ -197,7 +197,7 @@ func TestVoidAddInputsGlobAndAbsolutePaths(t *testing.T) {
 			SetKind(api.TargetVoid).
 			AddInputs(producedIn).
 			AddOutputs(outFile).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(*api.ActionContext) error {
 				runs++
 				return os.WriteFile(outFile, []byte("packed"), 0644)
 			})

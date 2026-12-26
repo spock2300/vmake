@@ -15,8 +15,8 @@ func TestRunnerFailureWithMultipleCompileWorkers(t *testing.T) {
 		errB := errors.New("err-b")
 		var startedB atomic.Bool
 		s, _ := newTestScheduler(t, makeTargets("p",
-			makeTargetWithDeps("a").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return errA }),
-			makeTargetWithDeps("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
+			makeTargetWithDeps("a").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return errA }),
+			makeTargetWithDeps("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error {
 				startedB.Store(true)
 				return errB
 			}),

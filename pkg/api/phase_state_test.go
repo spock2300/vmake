@@ -19,7 +19,7 @@ func testBuildFacts(pkg *Package, name, srcDir, buildDir string) BindPhaseFacts 
 }
 
 func TestBindNewPhaseStateRequiresFacts(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
+	pkg := NewPackage().setName("//app")
 	tc := toolchain.GetBuiltinHost()
 	full := BindPhaseFacts{
 		Name:      "//app",
@@ -40,10 +40,7 @@ func TestBindNewPhaseStateRequiresFacts(t *testing.T) {
 		{"build/name", BindPhaseBuild, func(f *BindPhaseFacts) { f.Name = "" }, "Name"},
 		{"build/package", BindPhaseBuild, func(f *BindPhaseFacts) { f.Package = nil }, "Package"},
 		{"build/source", BindPhaseBuild, func(f *BindPhaseFacts) { f.Dirs.SourceDir = "" }, "Dirs.SourceDir"},
-		{"install/build", BindPhaseInstall, func(f *BindPhaseFacts) { f.Dirs.BuildDir = "" }, "Dirs.BuildDir"},
 		{"build/platform", BindPhaseBuild, func(f *BindPhaseFacts) { f.Platform = Platform{} }, "Platform.OS"},
-		{"install/source", BindPhaseInstall, func(f *BindPhaseFacts) { f.Dirs.SourceDir = "" }, "Dirs.SourceDir"},
-		{"install/toolchain", BindPhaseInstall, func(f *BindPhaseFacts) { f.Toolchain = nil }, "Toolchain"},
 		{"clean/source", BindPhaseClean, func(f *BindPhaseFacts) { f.Dirs.SourceDir = "" }, "Dirs.SourceDir"},
 		{"clean/build", BindPhaseClean, func(f *BindPhaseFacts) { f.Dirs.BuildDir = "" }, "Dirs.BuildDir"},
 		{"clean/platform", BindPhaseClean, func(f *BindPhaseFacts) { f.Platform = Platform{} }, "Platform.OS"},
@@ -66,7 +63,7 @@ func TestBindNewPhaseStateRequiresFacts(t *testing.T) {
 }
 
 func TestBindNewPhaseStateAllowsIndependentToolchainAndCleanWithoutCompiler(t *testing.T) {
-	pkg := NewPackage().SetName("//data")
+	pkg := NewPackage().setName("//data")
 	if _, err := BindNewPhaseState(BindPhaseFacts{
 		Phase:               BindPhaseBuild,
 		Name:                "//data",
@@ -89,7 +86,7 @@ func TestBindNewPhaseStateAllowsIndependentToolchainAndCleanWithoutCompiler(t *t
 }
 
 func TestBindNewPhaseStateDefaultsBudgetAndGlobals(t *testing.T) {
-	state, err := BindNewPhaseState(testBuildFacts(NewPackage().SetName("//app"), "//app", "/src", "/build"))
+	state, err := BindNewPhaseState(testBuildFacts(NewPackage().setName("//app"), "//app", "/src", "/build"))
 	if err != nil {
 		t.Fatalf("BindNewPhaseState: %v", err)
 	}
@@ -102,74 +99,28 @@ func TestBindNewPhaseStateDefaultsBudgetAndGlobals(t *testing.T) {
 }
 
 func TestEmptyCallbacksStillRequireMatchingPhase(t *testing.T) {
-	facts := testBuildFacts(NewPackage().SetName("//app"), "//app", t.TempDir(), t.TempDir())
+	facts := testBuildFacts(NewPackage().setName("//app"), "//app", t.TempDir(), t.TempDir())
 	if err := BindEvalClean(BindLifecycleInput{Facts: facts}); err == nil {
 		t.Error("clean accepted build facts")
 	}
 	if _, err := BindEvalConfigureDeps(BindConfigureDepsInput{Facts: facts}); err == nil {
 		t.Error("configure-deps accepted build facts")
 	}
-}
-
-func TestBindEvalInstallRejectsBuildPhaseFacts(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
-	pkg.OnInstall(func(*InstallContext) { t.Error("OnInstall ran with build-phase facts") })
-	facts := testBuildFacts(pkg, "//app", t.TempDir(), "")
-	facts.Toolchain = nil
-	_, err := BindEvalInstall(BindLifecycleInput{Facts: facts})
-	if e, ok := err.(*BindPhaseError); !ok || e.Phase != BindPhaseInstall || e.Fact != "Phase" {
-		t.Fatalf("wrong-phase error = %#v", err)
-	}
-}
-
-func TestBindEvalInstallSuppliesPhaseFacts(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
-	srcDir := t.TempDir()
-	tc := toolchain.GetBuiltinHost()
-	var gotToolchain *toolchain.Toolchain
-	var gotBuildDir, gotTargetOS string
-	pkg.OnInstall(func(ctx *InstallContext) {
-		gotToolchain = ctx.Toolchain()
-		gotBuildDir = ctx.BuildDir()
-		gotTargetOS = ctx.TargetOS()
-		ctx.AddInstalls("/tmp/out.bin", "bin/out.bin")
-	})
-	res, err := BindEvalInstall(BindLifecycleInput{
-		Facts: BindPhaseFacts{
-			Phase:     BindPhaseInstall,
-			Name:      "//app",
-			Package:   pkg,
-			Dirs:      PkgDirs{SourceDir: srcDir, BuildDir: "/build", InstallDir: "/install"},
-			Platform:  Platform{OS: "none"},
-			Toolchain: tc,
-		},
-	})
-	if err != nil {
-		t.Fatalf("BindEvalInstall: %v", err)
-	}
-	if gotToolchain != tc {
-		t.Fatalf("InstallContext.Toolchain() = %v, want %v", gotToolchain, tc)
-	}
-	if gotBuildDir != "/build" {
-		t.Fatalf("InstallContext.BuildDir() = %q, want /build", gotBuildDir)
-	}
-	if gotTargetOS != "none" {
-		t.Fatalf("InstallContext.TargetOS() = %q, want none", gotTargetOS)
-	}
-	if len(res.Items) != 1 {
-		t.Fatalf("install items = %d, want 1", len(res.Items))
+	cleanFacts := facts
+	cleanFacts.Phase = BindPhaseClean
+	if _, err := BindEvalBuild(BindBuildInput{Facts: cleanFacts}); err == nil {
+		t.Error("build accepted clean facts")
 	}
 }
 
 func TestBindEvalCleanSuppliesPhaseFacts(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
+	pkg := NewPackage().setName("//app")
 	srcDir := t.TempDir()
-	var gotBuildDir, gotTargetOS string
-	var gotToolchain *toolchain.Toolchain
+	var gotBuildDir, gotTargetOS, gotToolchainName string
 	pkg.OnClean(func(ctx *CleanContext) {
 		gotBuildDir = ctx.BuildDir()
 		gotTargetOS = ctx.TargetOS()
-		gotToolchain = ctx.Toolchain()
+		gotToolchainName = ctx.ToolchainName()
 	})
 	tc := toolchain.GetBuiltinHost()
 	if err := BindEvalClean(BindLifecycleInput{
@@ -190,13 +141,13 @@ func TestBindEvalCleanSuppliesPhaseFacts(t *testing.T) {
 	if gotTargetOS != "none" {
 		t.Fatalf("CleanContext.TargetOS() = %q, want none", gotTargetOS)
 	}
-	if gotToolchain != tc {
-		t.Fatalf("CleanContext.Toolchain() = %v, want %v", gotToolchain, tc)
+	if gotToolchainName != tc.Name {
+		t.Fatalf("CleanContext.ToolchainName() = %q, want %q", gotToolchainName, tc.Name)
 	}
 }
 
 func TestBindEvalCleanWithoutToolchainFailsOnlyWhenAsked(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
+	pkg := NewPackage().setName("//app")
 	srcDir := t.TempDir()
 	pkg.OnClean(func(ctx *CleanContext) {
 		_ = ctx.BuildDir()
@@ -215,7 +166,7 @@ func TestBindEvalCleanWithoutToolchainFailsOnlyWhenAsked(t *testing.T) {
 }
 
 func TestBindEvalConfigureDepsSuppliesPlatform(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
+	pkg := NewPackage().setName("//app")
 	srcDir := t.TempDir()
 	var gotTargetOS, gotSourceDir string
 	pkg.OnConfigureDeps(func(ctx *DepConfigContext) {
@@ -242,7 +193,7 @@ func TestBindEvalConfigureDepsSuppliesPlatform(t *testing.T) {
 }
 
 func TestBindBuildHostFactsFlowFromPhaseState(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
+	pkg := NewPackage().setName("//app")
 	calls := 0
 	res, err := BindEvalBuild(BindBuildInput{
 		Facts: BindPhaseFacts{
@@ -252,8 +203,7 @@ func TestBindBuildHostFactsFlowFromPhaseState(t *testing.T) {
 			Dirs:     PkgDirs{SourceDir: t.TempDir()},
 			Platform: Platform{OS: "linux"},
 			Host: BindHostFacts{
-				ActiveProfile: "default",
-				ProjectRoot:   "/project",
+				ProjectRoot: "/project",
 				OptionSource: func(name string) string {
 					calls++
 					return "shared:" + name
@@ -264,10 +214,14 @@ func TestBindBuildHostFactsFlowFromPhaseState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BindEvalBuild: %v", err)
 	}
-	if res.Ctx.ActiveProfile() != "default" || res.Ctx.ProjectRoot() != "/project" {
-		t.Fatalf("host facts = profile %q root %q", res.Ctx.ActiveProfile(), res.Ctx.ProjectRoot())
+	if res.Ctx.ProjectRoot() != "/project" {
+		t.Fatalf("host facts = root %q", res.Ctx.ProjectRoot())
 	}
 	if got := res.Ctx.OptionSource(" flavor "); got != "shared:flavor" || calls != 1 {
 		t.Fatalf("OptionSource = %q calls=%d", got, calls)
+	}
+	act := BindNewActionContext(res.Ctx, "", "")
+	if act.ProjectRoot() != "/project" || act.OptionSource(" flavor ") != "shared:flavor" || calls != 2 {
+		t.Fatalf("ActionContext host facts = root %q calls=%d", act.ProjectRoot(), calls)
 	}
 }

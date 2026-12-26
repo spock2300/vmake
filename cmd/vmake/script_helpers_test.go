@@ -85,7 +85,7 @@ func Main(p *api.Package) {
 		ctx.Target("app").
 			SetKind(api.TargetBinary).
 			AddFiles("src/main.c").
-			AddDefines(pub.Defines())
+			AddDefines(pub.Defines()...)
 	})
 }
 `,
@@ -267,10 +267,6 @@ func Main(p *api.Package) {
 				"ROOT_PKG="+fw.RootPkg(p),
 			)
 	})
-	p.OnInstall(func(ctx *api.InstallContext) {
-		marker := filepath.Join(ctx.BuildDir(), "install_marker.txt")
-		_ = os.WriteFile(marker, []byte(fw.ToolPkg(p)+"|"+fw.SchemaContent(p)), 0644)
-	})
 	p.OnClean(func(ctx *api.CleanContext) {
 		marker := filepath.Join(ctx.RecipeDir(), ".clean_marker")
 		_ = os.WriteFile(marker, []byte(fw.ToolPkg(p)+"|"+fw.SchemaContent(p)), 0644)
@@ -354,10 +350,6 @@ func Main(p *api.Package) {
 				"OWN_PKG="+ctx.ScriptModulePackage("product-fw", "sub"),
 			)
 	})
-	p.OnInstall(func(ctx *api.InstallContext) {
-		marker := filepath.Join(ctx.RecipeDir(), ".install_marker")
-		_ = os.WriteFile(marker, []byte(fw.ToolPkg(p)+"|"+fw.SchemaContent(p)), 0644)
-	})
 	p.OnClean(func(ctx *api.CleanContext) {
 		marker := filepath.Join(ctx.RecipeDir(), ".clean_marker")
 		_ = os.WriteFile(marker, []byte(fw.ToolPkg(p)+"|"+fw.SchemaContent(p)), 0644)
@@ -397,13 +389,6 @@ func Main(p *api.Package) {
 		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "build", "--install")
 		if code != 0 {
 			t.Fatalf("consumer build --install failed (code=%d): stderr=%s stdout=%s", code, stderr, stdout)
-		}
-		installMarker, err := os.ReadFile(filepath.Join(consumerRoot, ".install_marker"))
-		if err != nil {
-			t.Fatalf("read OnInstall marker: %v", err)
-		}
-		if string(installMarker) != "altrepo/custom-sdk/tools/pack|SCHEMA_V1" {
-			t.Fatalf("OnInstall marker = %q, want altrepo/custom-sdk/tools/pack|SCHEMA_V1", string(installMarker))
 		}
 
 		stdout, stderr, code = runCLI(t, consumerRoot, vmakeDir, nil, "clean")
@@ -545,7 +530,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app_a").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+		ctx.Target("app_a").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			_ = flags.Def()
 			return nil
 		})
@@ -559,7 +544,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app_b").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+		ctx.Target("app_b").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			_ = flags.Def()
 			return nil
 		})
@@ -719,7 +704,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+		ctx.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			_ = flags.Def()
 			return nil
 		})
@@ -784,7 +769,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+		ctx.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			_ = pub.Val()
 			return nil
 		})
@@ -880,15 +865,15 @@ func Main(p *api.Package) {
 			SetKind(api.TargetVoid).
 			AddInputs("in.txt").
 			AddOutputs("$builddir" + "/pack.txt").
-			SetBuildFunc(func(p *api.Package) error {
-				out := filepath.Join(ctx.BuildDir(), "pack.txt")
+			SetBuildFunc(func(act *api.ActionContext) error {
+				out := filepath.Join(act.BuildDir(), "pack.txt")
 				return os.WriteFile(out, []byte(localhelp.Prefix()+":"+helper.Tag()), 0644)
 			})
 
 		ctx.Target("always").
 			SetKind(api.TargetVoid).
-			SetBuildFunc(func(p *api.Package) error {
-				marker := filepath.Join(ctx.BuildDir(), "always.log")
+			SetBuildFunc(func(act *api.ActionContext) error {
+				marker := filepath.Join(act.BuildDir(), "always.log")
 				f, err := os.OpenFile(marker, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 				if err != nil {
 					return err

@@ -61,7 +61,7 @@ func Main(p *api.Package) {
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").
 			AddOutputs(out).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
@@ -86,7 +86,7 @@ func Main(p *api.Package) {
 			AddInputs("build.go").
 			AddOutputs(out).
 			SetMeta("ota", ctx.String("//shared_cfg:mode") == "ota").
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
@@ -107,7 +107,8 @@ func Main(p *api.Package) {
 		ctx.SetCompilerIndependent(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ota := ctx.TargetMetaBool("@app://app:app", "ota")
+		otaVal, _ := ctx.TargetMeta("@app://app:app", "ota")
+		ota, _ := otaVal.(bool)
 		out := ctx.BuildPath("firmware.img")
 		t := ctx.Target("bundle").
 			SetKind(api.TargetVoid).
@@ -120,7 +121,7 @@ func Main(p *api.Package) {
 		if ota {
 			bootBin = t.UseTargetOutput("@boot://boot:boot")
 		}
-		t.SetBuildFunc(func(p *api.Package) error {
+		t.SetBuildFunc(func(act *api.ActionContext) error {
 			ab, err := os.ReadFile(appBin)
 			if err != nil {
 				return err
@@ -315,8 +316,8 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		out := ctx.BuildPath("boot.bin")
 		ctx.Target("boot").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).
-			SetBuildFunc(func(p *api.Package) error {
-				if err := os.MkdirAll(ctx.BuildDir(), 0755); err != nil {
+			SetBuildFunc(func(act *api.ActionContext) error {
+				if err := os.MkdirAll(act.BuildDir(), 0755); err != nil {
 					return err
 				}
 				return os.WriteFile(out, []byte("BOOT"), 0644)
@@ -357,8 +358,8 @@ func Main(p *api.Package) {
 			payload = "APP_OTA"
 		}
 		ctx.Target("app").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).
-			SetBuildFunc(func(p *api.Package) error {
-				if err := os.MkdirAll(ctx.BuildDir(), 0755); err != nil {
+			SetBuildFunc(func(act *api.ActionContext) error {
+				if err := os.MkdirAll(act.BuildDir(), 0755); err != nil {
 					return err
 				}
 				return os.WriteFile(out, []byte(payload), 0644)
@@ -376,7 +377,9 @@ func Main(p *api.Package) {
 		ctx.SetCompilerIndependent(true)
 		ctx.Option("bootloader").SetValues("none", "bundled", "prebuilt").SetDefault("none").SetDescription("Bootloader mode")
 		ctx.Option("ota").SetDefault(true).SetShowIf(api.Ne("bootloader", "none")).SetDescription("Enable OTA packaging")
-		ctx.RequireUnitIf(api.Eq("bootloader", "bundled"), "boot")
+		ctx.When(api.Eq("bootloader", "bundled"), func(ctx *api.ConfigContext) {
+			ctx.RequireUnit("boot")
+		})
 	})
 	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
 		if os.Getenv("TEST_MISSING_REQUIRE") == "1" {
@@ -407,7 +410,7 @@ func Main(p *api.Package) {
 		if ctx.String("bootloader") == "bundled" {
 			bootBin = t.UseTargetOutput("@boot://boot:boot")
 		}
-		t.SetBuildFunc(func(p *api.Package) error {
+		t.SetBuildFunc(func(act *api.ActionContext) error {
 			ab, err := os.ReadFile(appBin)
 			if err != nil {
 				return err
@@ -457,14 +460,14 @@ func Main(p *api.Package) {
 	if code == 0 || !strings.Contains(stdout+stderr, "conflicting OnConfigureDeps default") {
 		t.Fatalf("expected fail-closed cross-unit SetDefault conflict error, got code=%d out=%s err=%s", code, stdout, stderr)
 	}
-	// Lazy RequireUnitIf validation: two_unit.json (no "boot" unit) succeeds when bootloader=none, fails closed when bootloader=bundled!
+	// Lazy conditional RequireUnit validation: two_unit.json (no "boot" unit) succeeds when bootloader=none, fails closed when bootloader=bundled!
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "two_unit")
 	if code != 0 {
-		t.Fatalf("two_unit config check with unmatched RequireUnitIf should succeed: code=%d out=%s err=%s", code, stdout, stderr)
+		t.Fatalf("two_unit config check with unmatched RequireUnit should succeed: code=%d out=%s err=%s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--no-targets", "-c", "two_unit", "-s", "@firmware://firmware:bootloader=bundled")
 	if code == 0 || !strings.Contains(stdout+stderr, `unknown build unit "boot"`) {
-		t.Fatalf("two_unit with matched RequireUnitIf(boot) must fail closed: code=%d out=%s err=%s", code, stdout, stderr)
+		t.Fatalf("two_unit with matched RequireUnit(boot) must fail closed: code=%d out=%s err=%s", code, stdout, stderr)
 	}
 
 	// 2. Direct mode (--no-targets) must skip boot completely (FAIL_IF_BOOT_CONFIGURED=1), report inactiveUnits=[boot], and export unitRequires.
@@ -518,7 +521,7 @@ func Main(p *api.Package) {
 	}
 
 	// 3. Top-down Bootloader+OTA mode (--no-targets -s @firmware://firmware:bootloader=bundled -s @app://app:ota_client=true)
-	// must activate boot via declarative RequireUnitIf, derive @app //sys:ota=true, and preserve root provenance "@firmware://firmware".
+	// must activate boot via declarative When+RequireUnit, derive @app //sys:ota=true, and preserve root provenance "@firmware://firmware".
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "--no-targets",
 		"-s", "@firmware://firmware:bootloader=bundled", "-s", "@app://app:ota_client=true")
 	if code != 0 {
@@ -644,7 +647,9 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.SetCompilerIndependent(true)
 		ctx.Option("use_boot").SetDefault(false)
-		ctx.RequireUnitIf(api.Enabled("use_boot"), "boot")
+		ctx.When(api.Enabled("use_boot"), func(ctx *api.ConfigContext) {
+			ctx.RequireUnit("boot")
+		})
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("bundle").SetKind(api.TargetVoid).SetInstall(true)
@@ -662,7 +667,7 @@ func Main(p *api.Package) {
 	})
 	stdout, stderr, code = runCLI(t, pureDir, state, []string{"HOME=" + state}, "inspect", "--no-targets")
 	if code != 0 {
-		t.Fatalf("pure RequireUnitIf inspect --no-targets failed: code=%d out=%s err=%s", code, stdout, stderr)
+		t.Fatalf("pure conditional RequireUnit inspect --no-targets failed: code=%d out=%s err=%s", code, stdout, stderr)
 	}
 	insp.Data.InactiveUnits = nil
 	insp.Data.Units = nil
@@ -670,6 +675,6 @@ func Main(p *api.Package) {
 		t.Fatal(err)
 	}
 	if !slices.Equal(insp.Data.InactiveUnits, []string{"boot"}) || len(insp.Data.Units) != 1 || insp.Data.Units[0].Name != "firmware" {
-		t.Fatalf("pure unmatched RequireUnitIf inspect --no-targets: units=%v inactive=%v, want [firmware] / [boot]", insp.Data.Units, insp.Data.InactiveUnits)
+		t.Fatalf("pure unmatched RequireUnit inspect --no-targets: units=%v inactive=%v, want [firmware] / [boot]", insp.Data.Units, insp.Data.InactiveUnits)
 	}
 }

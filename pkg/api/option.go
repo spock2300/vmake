@@ -1,8 +1,9 @@
 package api
 
-import "slices"
-
-const GroupGlobal = "Global"
+import (
+	"slices"
+	"strings"
+)
 
 type Option struct {
 	recipeDir       string
@@ -17,7 +18,7 @@ type Option struct {
 	rangeSet        bool
 	showIf          Condition
 	group           string
-	onApply         func(ctx *ConfigContext, val any)
+	isGlobal        bool
 	macroName       string
 	noExportDefine  bool
 	exportDefineSet bool
@@ -80,15 +81,11 @@ func (o *Option) SetValues(vals ...string) *Option {
 	return o
 }
 
-func (o *Option) SetOnApply(fn func(ctx *ConfigContext, val any)) *Option {
-	o.onApply = fn
-	return o
-}
-
 func (o *Option) SetShowIf(c Condition) *Option {
 	if c.op == "" {
 		fatalScript("", "SetShowIf", "uninitialized condition for option %q", o.name)
 	}
+	c.requireLocalOptions("", "SetShowIf")
 	o.showIf = cloneCondition(c)
 	return o
 }
@@ -110,6 +107,9 @@ func (o *Option) SetRange(min, max int) *Option {
 }
 
 func (o *Option) SetGroup(group string) *Option {
+	if strings.EqualFold(strings.TrimSpace(group), "global") {
+		fatalScript("", "SetGroup", "group %q is reserved; use ctx.GlobalOption(%q) to declare a global option", group, o.name)
+	}
 	o.group = group
 	return o
 }
@@ -135,18 +135,17 @@ func (o *Option) SetAdvanced(advanced bool) *Option {
 	return o
 }
 
-func (o *Option) Name() string                               { return o.name }
-func (o *Option) Type() OptionType                           { return o.optType }
-func (o *Option) Default() any                               { return o.defaultVal }
-func (o *Option) Description() string                        { return o.description }
-func (o *Option) Values() []string                           { return o.values }
-func (o *Option) Range() (int, int, bool)                    { return o.minVal, o.maxVal, o.rangeSet }
-func (o *Option) ShowIf() (Condition, bool)                  { return cloneCondition(o.showIf), o.showIf.op != "" }
-func (o *Option) OnApply() func(ctx *ConfigContext, val any) { return o.onApply }
-func (o *Option) Group() string                              { return o.group }
-func (o *Option) MacroName() string                          { return o.macroName }
-func (o *Option) ExportDefine() bool                         { return !o.noExportDefine }
-func (o *Option) ExportDefineSet() bool                      { return o.exportDefineSet }
-func (o *Option) IsGlobal() bool                             { return o.group == GroupGlobal }
-func (o *Option) IsInternal() bool                           { return o.internal }
-func (o *Option) IsAdvanced() bool                           { return o.advanced }
+func (o *Option) Name() string              { return o.name }
+func (o *Option) Type() OptionType          { return o.optType }
+func (o *Option) Default() any              { return o.defaultVal }
+func (o *Option) Description() string       { return o.description }
+func (o *Option) Values() []string          { return o.values }
+func (o *Option) Range() (int, int, bool)   { return o.minVal, o.maxVal, o.rangeSet }
+func (o *Option) ShowIf() (Condition, bool) { return cloneCondition(o.showIf), o.showIf.op != "" }
+func (o *Option) Group() string             { return o.group }
+func (o *Option) MacroName() string         { return o.macroName }
+func (o *Option) ExportDefine() bool        { return !o.noExportDefine }
+func (o *Option) exportDefineIsSet() bool   { return o.exportDefineSet }
+func (o *Option) IsGlobal() bool            { return o.isGlobal }
+func (o *Option) IsInternal() bool          { return o.internal }
+func (o *Option) IsAdvanced() bool          { return o.advanced }

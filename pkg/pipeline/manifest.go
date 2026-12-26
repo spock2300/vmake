@@ -105,7 +105,8 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		if node == nil {
 			continue
 		}
-		if result.PkgDirs[name] != nil || result.InstalledPkgs[name] != nil {
+		_, hasInstalledVer := result.InstalledVersions[name]
+		if result.PkgDirs[name] != nil || hasInstalledVer {
 			builtPkgs[name] = true
 		}
 		if node.IsLocal() {
@@ -147,7 +148,7 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 
 		// Record native container once when any of its packages participated in the build.
 		if node.IsNative() {
-			if result.PkgDirs[name] == nil && result.InstalledPkgs[name] == nil {
+			if result.PkgDirs[name] == nil && !hasInstalledVer {
 				continue
 			}
 			cID := node.Container
@@ -168,7 +169,7 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 					if locked, ok := ctx.Lock.GetSource(name); ok && locked != nil {
 						entry.Version = locked.Version
 						entry.Ref = locked.Commit
-						if ref, ok := node.Pkg.Versions()[locked.Version]; ok && ref != "" {
+						if ref, ok := api.BindPackageVersions(node.Pkg)[locked.Version]; ok && ref != "" {
 							entry.Ref = ref
 						}
 					} else if bctx := result.BuildCtxs[name]; bctx != nil && bctx.SourceDir() != "" {
@@ -185,18 +186,18 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 		}
 
 		// Registry package.
-		ip, ok := result.InstalledPkgs[name]
+		ver, ok := result.InstalledVersions[name]
 		if !ok {
 			continue
 		}
 		entry := InstallManifestEntry{
 			Name:    name,
-			Version: ip.Version,
+			Version: ver,
 			Source:  resolver.SourceKindRegistry.String(),
 			URL:     firstGitURL(node),
 		}
 		if !applyManifestLocalSourceLink(&entry, node, false) && node.Pkg != nil {
-			if ref, ok := node.Pkg.Versions()[ip.Version]; ok {
+			if ref, ok := api.BindPackageVersions(node.Pkg)[ver]; ok {
 				entry.Ref = ref
 			}
 		}
@@ -330,7 +331,7 @@ func installMetadataGuard(prefix string) (func(string) error, error) {
 
 func firstGitURL(node *resolver.PackageNode) string {
 	if node != nil && node.Pkg != nil {
-		if urls := node.Pkg.GitURLs(); len(urls) > 0 {
+		if urls := api.BindPackageGitURLs(node.Pkg); len(urls) > 0 {
 			return urls[0]
 		}
 	}
@@ -507,7 +508,7 @@ func CheckoutManifestLocals(ctx *RuntimeContext, mf *InstallManifest) error {
 		if !node.IsLocal() {
 			return fmt.Errorf("manifest package %q is not a local package", entry.Name)
 		}
-		if len(node.Pkg.GitURLs()) > 0 {
+		if len(api.BindPackageGitURLs(node.Pkg)) > 0 {
 			vlog.Info("  skip checkout %s (managed git source)", entry.Name)
 			continue
 		}
@@ -605,7 +606,7 @@ func CheckoutManifestRemoteEntry(
 		if entry.URL != "" {
 			pkg.SetGit(entry.URL)
 		}
-		urls = pkg.GitURLs()
+		urls = api.BindPackageGitURLs(pkg)
 	} else if entry.URL != "" {
 		urls = []string{entry.URL}
 	}
@@ -690,7 +691,7 @@ func detectLocalManagedGit(projectDir, name, sourceDir, scriptPath string) ([]st
 	if err != nil {
 		return nil, false, fmt.Errorf("script options: %w", err)
 	}
-	src := *buildscript.NewSource(name, scriptPath, sourceDir, api.SourceLocal)
+	src := *buildscript.NewSource(name, scriptPath, sourceDir, false)
 	src.Script = opts
 	pkg, err := buildscript.LoadBuildScript(src)
 	if err != nil {
@@ -702,7 +703,7 @@ func detectLocalManagedGit(projectDir, name, sourceDir, scriptPath string) ([]st
 	if pkg == nil {
 		return nil, false, fmt.Errorf("load build.go: empty package")
 	}
-	return pkg.GitURLs(), pkg.Submodules(), nil
+	return api.BindPackageGitURLs(pkg), api.BindPackageSubmodules(pkg), nil
 }
 
 func ManifestProjectDir(ctx *RuntimeContext) (string, error) {

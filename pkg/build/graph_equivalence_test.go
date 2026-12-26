@@ -11,7 +11,7 @@ func TestStrictAndAuditAgreeOnNodes(t *testing.T) {
 	target := func(name string, kind api.TargetKind, deps ...string) *api.Target {
 		target := api.NewTargetRegistry().Target(name)
 		target.SetKind(kind)
-		target.AddDeps(deps)
+		target.AddDeps(deps...)
 		return target
 	}
 	voids := target("voids", api.TargetVoid, "//c:lib")

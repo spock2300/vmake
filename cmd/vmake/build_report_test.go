@@ -30,16 +30,15 @@ func TestBuildReportActualInstallsAndInvalidation(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(root, "build.go"), `package main
 import ("os"; "fmt"; "github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) {
- p.OnInstall(func(c *api.InstallContext) { prefix, err := os.ReadFile("install-prefix"); if err != nil { panic(err) }; c.SetPrefix(string(prefix)) })
  p.OnConfig(func(c *api.ConfigContext) { c.Option("assets").SetType(api.OptionBool).SetDefault(true) })
  p.OnBuild(func(c *api.BuildContext) {
   c.Target("bindings").SetKind(api.TargetObject).SetPrebuilt("bindings-input")
-  c.Target("runtime").SetKind(api.TargetStatic).SetPrebuilt("library-input").AddPublicIncludes("include", "@*.h")
-  c.Target("firmware").SetKind(api.TargetBinary).SetPrebuilt("firmware-input").AddPostLinkOutputs("metadata.bin")
-  c.Target("bundle").SetKind(api.TargetVoid).AddPostLinkOutputs("payload").SetBuildFunc(func(p *api.Package) error {
+  c.Target("runtime").SetKind(api.TargetStatic).SetPrebuilt("library-input").AddPublicIncludeFiles("include", "*.h")
+  c.Target("firmware").SetKind(api.TargetBinary).SetPrebuilt("firmware-input").AddOutputs(c.RecipePath("metadata.bin"))
+  c.Target("bundle").SetKind(api.TargetVoid).AddOutputs("payload").SetBuildFunc(func(act *api.ActionContext) error {
    if _, e := os.Stat("fail"); e == nil { return fmt.Errorf("fixture failure") }
    if _, e := os.Stat("change-config"); e == nil { if e := os.WriteFile("configs/default.json", []byte("{}"), 0644); e != nil { return e } }
-   return os.WriteFile("payload", []byte("built bytes"), 0644)
+   return os.WriteFile(act.BuildPath("payload"), []byte("built bytes"), 0644)
   })
   if c.Bool("assets") { c.AddInstalls("resources", "share") }
  })
@@ -56,7 +55,6 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(root, "include", "api.h"), "header bytes")
 	writeExtensionFile(t, filepath.Join(root, "include", "notes.txt"), "not a header")
 	prefix := filepath.Join(dir, "custom-install")
-	writeExtensionFile(t, filepath.Join(root, "install-prefix"), prefix)
 	writeExtensionFile(t, filepath.Join(prefix, installOwnershipMarker), "vmake\n")
 	writeExtensionFile(t, filepath.Join(prefix, "share", "stale.elf"), "old bytes")
 	run := func(ok bool, args ...string) {
@@ -74,10 +72,10 @@ func Main(p *api.Package) {
 		}
 		return report
 	}
-	run(true, "build", "-iV")
+	run(true, "build", "-iV", "--prefix", prefix)
 	first := read()
-	if _, err := os.Stat(filepath.Join(prefix, "share", "stale.elf")); err != nil {
-		t.Fatal("fixture must retain stale destination", err)
+	if _, err := os.Stat(filepath.Join(prefix, "share", "stale.elf")); !os.IsNotExist(err) {
+		t.Fatal("expected atomic prefix replacement to remove stale destination", err)
 	}
 	if first.Status != "succeeded" || len(first.Artifacts) != 3 {
 		t.Fatalf("%+v", first)
@@ -128,7 +126,7 @@ func Main(p *api.Package) {
 			t.Fatalf("%+v", item)
 		}
 	}
-	run(true, "build", "-i")
+	run(true, "build", "-i", "--prefix", prefix)
 	second := read()
 	if second.BuildID == first.BuildID || len(second.Artifacts) != 3 {
 		t.Fatalf("%+v", second)
@@ -138,11 +136,11 @@ func Main(p *api.Package) {
 	if third.Status != "succeeded" || third.Artifacts == nil || len(third.Artifacts) != 0 || len(third.Targets) == 0 {
 		t.Fatalf("%+v", third)
 	}
-	run(true, "rebuild", "-i")
+	run(true, "rebuild", "-i", "--prefix", prefix)
 	if rebuilt := read(); rebuilt.Status != "succeeded" || len(rebuilt.Artifacts) != 3 {
 		t.Fatalf("%+v", rebuilt)
 	}
-	run(true, "build", "-i", "--install-type", "sdk")
+	run(true, "build", "-i", "--install-type", "sdk", "--prefix", prefix)
 	sdk := read()
 	if sdk.Status != "succeeded" || len(sdk.Artifacts) != 5 {
 		t.Fatalf("%+v", sdk)
@@ -163,7 +161,7 @@ func Main(p *api.Package) {
 		t.Fatal("public include was not recorded")
 	}
 	run(true, "config", "use", "plain.json")
-	run(true, "build", "-i")
+	run(true, "build", "-i", "--prefix", prefix)
 	plain := read()
 	if plain.ConfigFile != "configs/plain.json" || len(plain.Artifacts) != 2 {
 		t.Fatalf("%+v", plain)
@@ -897,7 +895,7 @@ import (
 
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("task").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
+		ctx.Target("task").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			return fmt.Errorf("target callback exploded")
 		})
 	})
@@ -933,8 +931,8 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("cmake_build").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-			ctx.CMakeConfigure("-G", "Ninja")
+		ctx.Target("cmake_build").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+			act.CMakeConfigure("-G", "Ninja")
 			return nil
 		})
 	})
@@ -976,9 +974,9 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("external").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-			ctx.CMakeConfigure("-G", "Ninja")
-			ctx.CMakeBuild()
+		ctx.Target("external").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+			act.CMakeConfigure("-G", "Ninja")
+			act.CMakeBuild()
 			return nil
 		})
 	})
@@ -1236,7 +1234,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("src/main.c")
-		ctx.Target("task").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return nil })
+		ctx.Target("task").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return nil })
 	})
 }
 `)
@@ -1607,12 +1605,12 @@ func Main(p *api.Package) {
 			AddActionInput("tag", tag).
 			AddActionInput("flags", []string{"release", "signed"}).
 			SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				// Parent directory $builddir/bundle must be auto-created.
-				if err := os.WriteFile(filepath.Join(ctx.BuildDir(), "bundle", "fw.bin"), []byte("bin:"+tag), 0644); err != nil {
+				if err := os.WriteFile(filepath.Join(act.BuildDir(), "bundle", "fw.bin"), []byte("bin:"+tag), 0644); err != nil {
 					return err
 				}
-				return os.WriteFile(filepath.Join(ctx.BuildDir(), "bundle", "fw.meta"), []byte("meta:"+tag), 0644)
+				return os.WriteFile(filepath.Join(act.BuildDir(), "bundle", "fw.meta"), []byte("meta:"+tag), 0644)
 			})
 		_ = pack
 
@@ -1622,16 +1620,16 @@ func Main(p *api.Package) {
 			AddOutputs("$builddir/sub/extra.bin").
 			SetInstallDir("images").
 			SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error {
-				return os.WriteFile(filepath.Join(ctx.BuildDir(), "sub", "extra.bin"), []byte("extra"), 0644)
+			SetBuildFunc(func(act *api.ActionContext) error {
+				return os.WriteFile(filepath.Join(act.BuildDir(), "sub", "extra.bin"), []byte("extra"), 0644)
 			})
 
 		ctx.Target("scratch").
 			SetKind(api.TargetVoid).
 			AddInputs("input.txt").
 			AddOutputs("$builddir/tmp/scratch.txt").
-			SetBuildFunc(func(p *api.Package) error {
-				return os.WriteFile(filepath.Join(ctx.BuildDir(), "tmp", "scratch.txt"), []byte("tmp"), 0644)
+			SetBuildFunc(func(act *api.ActionContext) error {
+				return os.WriteFile(filepath.Join(act.BuildDir(), "tmp", "scratch.txt"), []byte("tmp"), 0644)
 			})
 	})
 }

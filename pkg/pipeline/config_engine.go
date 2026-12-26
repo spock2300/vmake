@@ -208,18 +208,14 @@ func collectNodeConfigureDeps(
 	for _, req := range unitReqs {
 		condRes, condErr := api.BindCondition(req.Condition, vals, opts)
 		if condErr != nil {
-			return nil, nil, nil, fmt.Errorf("package %s: RequireUnitIf: %w", name, condErr)
+			return nil, nil, nil, fmt.Errorf("package %s: RequireUnit: %w", name, condErr)
 		}
 		if !condRes.Matched {
 			continue
 		}
-		opName := "RequireUnit"
-		if condRes.Op != "" {
-			opName = "RequireUnitIf"
-		}
 		for _, u := range req.Units {
 			if err := validateRequiredUnit(u); err != nil {
-				return nil, nil, nil, fmt.Errorf("package %s (%s): %w", name, opName, err)
+				return nil, nil, nil, fmt.Errorf("package %s (RequireUnit): %w", name, err)
 			}
 		}
 	}
@@ -239,7 +235,7 @@ func collectNodeConfigureDeps(
 			return "", "", nil, fmt.Errorf("%s: OnConfigureDeps invalid cross-unit package reference %q (expected @<unit>:<package>)", name, dep)
 		}
 		if !reqUnitSet[targetUnit] && !declaredUnitSet[targetUnit] {
-			return "", "", nil, fmt.Errorf("%s: OnConfigureDeps cannot target unit %q without calling ctx.RequireUnit(%q) or ctx.RequireUnitIf(..., %q) first", name, targetUnit, targetUnit, targetUnit)
+			return "", "", nil, fmt.Errorf("%s: OnConfigureDeps cannot target unit %q without calling ctx.RequireUnit(%q) first", name, targetUnit, targetUnit)
 		}
 		peer := ctx.peerUnits[targetUnit]
 		if peer == nil {
@@ -282,11 +278,12 @@ func collectNodeConfigureDeps(
 	}
 	platform, _ := ec.PackagePlatformWithBase(name, globalValues)
 	phaseFacts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
-		Phase:    api.BindPhaseConfigureDeps,
-		Name:     name,
-		Node:     node,
-		Dirs:     api.PkgDirs{SourceDir: srcDir},
-		Platform: platform,
+		Phase:      api.BindPhaseConfigureDeps,
+		Name:       name,
+		Node:       node,
+		Dirs:       api.PkgDirs{SourceDir: srcDir},
+		SrcCodeDir: packageSourceTree(ctx, name, node),
+		Platform:   platform,
 	})
 	if err != nil {
 		return nil, nil, nil, err
@@ -313,11 +310,12 @@ func collectNodeConfigureDeps(
 		return targetUnit, targetPkg, true, nil
 	}
 	defs, err := api.BindEvalConfigureDeps(api.BindConfigureDepsInput{
-		Facts:     phaseFacts,
-		RecipeDir: srcDir,
-		Values:    vals,
-		Options:   opts,
-		Lookup:    newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),
+		Facts:           phaseFacts,
+		RecipeDir:       srcDir,
+		Values:          vals,
+		Options:         opts,
+		Lookup:          newConfigLookupWithEffective(ctx, ec, name, globalValues, nil),
+		CanonicalizeDep: func(dep string) string { return canonicalPkgRef(ctx, name, dep) },
 		OptionExists: func(depPkg, option string) (bool, error) {
 			_, _, ok, err := resolveVisibleDepOption(depPkg, option)
 			return ok, err

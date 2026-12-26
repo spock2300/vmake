@@ -154,7 +154,7 @@ func TestArtifactPresetOutput(t *testing.T) {
 }
 
 func TestScriptRejectsEscapingBuildConfigPath(t *testing.T) {
-	pkg := api.NewPackage().SetName("//app")
+	pkg := api.BindNewTestPackage("//app", "")
 	pkg.OnConfig(func(c *api.ConfigContext) { c.KConfig("cfg").SetBuildConfigPath("../outside.config") })
 	_, err := api.BindEvalConfig(pkg, "//app", t.TempDir())
 	if _, ok := err.(*api.BuildScriptError); !ok || !strings.Contains(err.Error(), "BuildDir") {
@@ -163,7 +163,7 @@ func TestScriptRejectsEscapingBuildConfigPath(t *testing.T) {
 }
 
 func TestScriptRejectsEscapingConfigPath(t *testing.T) {
-	pkg := api.NewPackage().SetName("//app")
+	pkg := api.BindNewTestPackage("//app", "")
 	pkg.OnConfig(func(c *api.ConfigContext) { c.KConfig("cfg").SetConfigPath("../outside.config") })
 	_, err := api.BindEvalConfig(pkg, "//app", t.TempDir())
 	if _, ok := err.(*api.BuildScriptError); !ok || !strings.Contains(err.Error(), "SrcDir") {

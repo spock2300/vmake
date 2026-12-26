@@ -7,11 +7,33 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
+func resolvePostLinkOutputPath(template, sourceDir, buildDir, outputPath string) string {
+	if buildDir == "" && outputPath != "" {
+		buildDir = filepath.Dir(resolveWorkPath(sourceDir, outputPath))
+	}
+	if strings.Contains(template, "{output}") {
+		expanded := expandPostLinkArgs([]string{template}, sourceDir, outputPath)[0]
+		if buildDir == api.BindBuildDirToken() && strings.HasPrefix(filepath.ToSlash(expanded), buildDir+"/") {
+			return filepath.Clean(expanded)
+		}
+		return filepath.Clean(resolveWorkPath(sourceDir, expanded))
+	}
+	expanded := expandBuildDirToken(buildDir, template)
+	if buildDir == api.BindBuildDirToken() && strings.HasPrefix(filepath.ToSlash(expanded), buildDir+"/") {
+		return filepath.Clean(expanded)
+	}
+	return filepath.Clean(resolveOutputPath(sourceDir, buildDir, expanded))
+}
+
 func postLinkOutputPaths(target *api.Target, sourceDir, outputPath string) []string {
 	absOutput := filepath.Clean(resolveWorkPath(sourceDir, outputPath))
+	buildDir := ""
+	if outputPath != "" {
+		buildDir = filepath.Dir(absOutput)
+	}
 	var paths []string
-	for _, expanded := range expandPostLinkArgs(target.PostLinkOutputs(), sourceDir, outputPath) {
-		path := filepath.Clean(resolveWorkPath(sourceDir, expanded))
+	for _, tmpl := range api.BindTargetPostLinkOutputs(target) {
+		path := resolvePostLinkOutputPath(tmpl, sourceDir, buildDir, outputPath)
 		if path != absOutput {
 			paths = append(paths, path)
 		}

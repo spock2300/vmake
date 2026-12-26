@@ -7,13 +7,12 @@ import (
 )
 
 func optionProjectionFixture() (OptionProjection, map[string]*api.Option) {
-	acc := api.NewConfigAccessor(nil, nil)
-	defs := map[string]*api.Option{
-		"board": acc.Option("board").SetType(api.OptionString).SetGroup(api.GroupGlobal),
-		"count": acc.Option("count").SetType(api.OptionInt),
-		"flag":  acc.Option("flag").SetType(api.OptionBool).SetDefault(true),
-		"label": acc.Option("label").SetType(api.OptionString).SetDefault("d"),
-	}
+	cfg := api.NewConfigContext("pkg")
+	cfg.GlobalOption("board").SetType(api.OptionString)
+	cfg.Option("count").SetType(api.OptionInt)
+	cfg.Option("flag").SetType(api.OptionBool).SetDefault(true)
+	cfg.Option("label").SetType(api.OptionString).SetDefault("d")
+	defs := api.BindConfigOptions(cfg)
 	projection := OptionProjection{
 		Values:       map[string]any{"board": "evb", "flag": false},
 		Defs:         defs,

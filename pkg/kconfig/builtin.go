@@ -11,32 +11,28 @@ import (
 )
 
 func builtinPrefix(e *api.KConfigEntry) string {
-	return cmp.Or(e.Prefix(), configPrefix)
+	return cmp.Or(api.BindKConfigSpec(e).Prefix, configPrefix)
 }
 
 func builtinInputs(e *api.KConfigEntry) (repo, prefix string, env map[string]string, err error) {
-	repo = e.RootDir()
+	spec := api.BindKConfigSpec(e)
+	repo = spec.RootDir
 	if repo == "" {
 		return "", "", nil, nil
 	}
 	if !filepath.IsAbs(repo) {
-		repo = filepath.Join(e.SrcDir(), repo)
+		repo = filepath.Join(spec.SrcDir, repo)
 	}
 	repo, err = filepath.Abs(repo)
 	if err != nil {
 		return "", "", nil, err
 	}
-	prefix = builtinPrefix(e)
-	env = e.Env()
+	prefix = cmp.Or(spec.Prefix, configPrefix)
+	env = spec.Env
 	if env == nil {
 		env = make(map[string]string)
 	}
 	return repo, prefix, env, nil
-}
-
-func scriptManaged(e *api.KConfigEntry) bool {
-	b := api.BindKConfigHooks(e)
-	return b.Tree != nil || b.Eval != nil || b.Load != nil
 }
 
 func loadBuiltin(e *api.KConfigEntry, seed []byte) (*Model, error) {
@@ -44,64 +40,59 @@ func loadBuiltin(e *api.KConfigEntry, seed []byte) (*Model, error) {
 	if err != nil {
 		return nil, err
 	}
+	spec := api.BindKConfigSpec(e)
 	m, err := Load(Inputs{
 		Repo:         repo,
 		Env:          env,
 		Seed:         seed,
 		Prefix:       prefix,
-		AllowShell:   e.AllowShell(),
-		ShellTimeout: e.ShellTimeout(),
+		AllowShell:   spec.AllowShell,
+		ShellTimeout: spec.ShellTimeout,
 	})
 	if err != nil {
 		return nil, err
 	}
-	m.Force(e.ForcedValues())
+	m.Force(spec.ForcedValues)
 	return m, nil
 }
 
-func BindEditor(e *api.KConfigEntry, hasText bool) (api.BindKConfig, bool) {
+func BindEditor(e *api.KConfigEntry, hasText bool) (EditorBinding, bool) {
 	if e == nil {
-		return api.BindKConfig{}, false
+		return EditorBinding{}, false
 	}
-	b := api.BindKConfigHooks(e)
-	if b.Tree != nil || b.Eval != nil || b.Load != nil {
-		if e.RootDir() != "" {
-			vlog.Info("kconfig: %s uses explicit callbacks; SetRoot is ignored", e.Name())
-		}
-		return b, b.Tree != nil && b.Tree.Root() != nil && b.Render != nil
-	}
-	if e.RootDir() == "" {
-		return api.BindKConfig{}, false
+	spec := api.BindKConfigSpec(e)
+	if spec.RootDir == "" {
+		return EditorBinding{}, false
 	}
 	var seed []byte
 	if !hasText {
-		seed = []byte(e.SeedText())
+		seed = []byte(api.BindKConfigSeedText(e))
 	}
 	m, err := loadBuiltin(e, seed)
 	if err != nil {
 		vlog.Info("kconfig: cannot show the tree: %v", err)
-		return api.BindKConfig{}, false
+		return EditorBinding{}, false
 	}
-	hidden := symbolSet(e.HiddenSymbols())
+	hidden := symbolSet(spec.HiddenSymbols)
 	names := builtinNames(m, hidden)
 	tree := builtinTree(m, hidden)
 	if tree == nil || tree.Root() == nil {
-		return api.BindKConfig{}, false
+		return EditorBinding{}, false
 	}
-	return api.BindKConfig{
+	return EditorBinding{
 		Tree: tree,
-		Load: func(text string) api.LoadResult {
+		Load: func(text string) LoadResult {
 			m.Reset()
 			m.Apply(ValuesPrefix(text, builtinPrefix(e)))
-			return api.LoadResult{Values: builtinValues(m, hidden), Diagnostics: builtinDiagnostics(m)}
+			return LoadResult{Values: builtinValues(m, hidden), Diagnostics: builtinDiagnostics(m)}
 		},
-		Eval: func(values map[string]string) api.EvalResult {
+		Eval: func(values map[string]string) EvalResult {
 			m.Apply(filterValues(values, names))
-			return api.EvalResult{States: builtinStates(m, hidden), Diagnostics: builtinDiagnostics(m)}
+			return EvalResult{States: builtinStates(m, hidden), Diagnostics: builtinDiagnostics(m)}
 		},
 		Render: func(values map[string]string) api.RenderResult {
 			m.Apply(filterValues(values, names))
-			text := b.RenderText(values, m.Config())
+			text, _ := api.BindKConfigRenderText(e, values, m.Config())
 			return api.RenderResult{Text: text.Text, Diagnostics: append(text.Diagnostics, builtinDiagnostics(m)...)}
 		},
 	}, true
@@ -112,14 +103,14 @@ func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string
 		return nil, nil
 	}
 	e := entries[0]
-	if e == nil || e.RootDir() == "" || scriptManaged(e) {
+	spec := api.BindKConfigSpec(e)
+	if e == nil || spec.RootDir == "" {
 		return nil, nil
 	}
 	text := resolveBuiltinText(e, savedText)
-	bindings := api.BindKConfigHooks(e)
-	hook := bindings.RenderText(ValuesPrefix(text, builtinPrefix(e)), text)
-	if err := bindings.HookError(); err != nil {
-		return nil, err
+	hook, hookErr := api.BindKConfigRenderText(e, ValuesPrefix(text, builtinPrefix(e)), text)
+	if hookErr != nil {
+		return nil, hookErr
 	}
 	for _, diagnostic := range hook.Diagnostics {
 		vlog.Info("kconfig %s: %s", pkgName, diagnostic.Message)
@@ -136,7 +127,7 @@ func AttachBuiltin(pkgName string, entries []*api.KConfigEntry, savedText string
 		warnings = append(warnings, diagnostic.Message)
 	}
 	return map[string]*api.KConfigResult{
-		e.Name(): {
+		spec.Name: {
 			Values:   m.Resolved(),
 			Types:    builtinTypes(m),
 			Config:   m.Config(),
@@ -156,15 +147,16 @@ func ReadFile(entry *api.KConfigEntry, fallbackSrcDir string) (string, bool) {
 }
 
 func resolveBuiltinText(e *api.KConfigEntry, savedText string) string {
+	spec := api.BindKConfigSpec(e)
 	if savedText != "" {
-		return api.BindPatchedKConfig(savedText, e.Patches())
+		return api.BindPatchedKConfig(savedText, spec.Patches)
 	}
-	if e.BuildConfigPath() == "" {
+	if spec.BuildConfigPath == "" {
 		if text, ok := ReadFile(e, ""); ok {
 			return text
 		}
 	}
-	return e.SeedText()
+	return api.BindKConfigSeedText(e)
 }
 
 func symbolSet(names []string) map[string]bool {
@@ -208,9 +200,9 @@ func filterValues(values map[string]string, names map[string]bool) map[string]st
 	return out
 }
 
-func builtinTree(m *Model, hidden map[string]bool) *api.KConfigTree {
-	tree := api.NewKConfigTree()
-	stack := []*api.KConfigNode{tree.Root()}
+func builtinTree(m *Model, hidden map[string]bool) *Tree {
+	tree := NewTree()
+	stack := []*Node{tree.Root()}
 	skipDepth := -1
 	for _, item := range m.Items() {
 		if skipDepth >= 0 {
@@ -239,7 +231,7 @@ func builtinTree(m *Model, hidden map[string]bool) *api.KConfigTree {
 				SetID(item.ID).
 				SetPrompt(item.Prompt).
 				SetHelp(item.Help).
-				SetType(apiKConfigType(item.Type)).
+				SetType(toValueType(item.Type)).
 				SetDefault(item.Value)
 		}
 	}
@@ -254,14 +246,14 @@ func builtinValues(m *Model, hidden map[string]bool) map[string]string {
 	return out
 }
 
-func builtinStates(m *Model, hidden map[string]bool) []api.NodeState {
+func builtinStates(m *Model, hidden map[string]bool) []NodeState {
 	items := m.Items()
-	states := make([]api.NodeState, 0, len(items))
+	states := make([]NodeState, 0, len(items))
 	for _, item := range items {
 		if hiddenItem(item, hidden) {
 			continue
 		}
-		state := api.NodeState{ID: item.ID, Hidden: !item.Visible}
+		state := NodeState{ID: item.ID, Hidden: !item.Visible}
 		if item.Kind == ItemConfig {
 			state.Value = item.Value
 		}
@@ -270,10 +262,12 @@ func builtinStates(m *Model, hidden map[string]bool) []api.NodeState {
 	return states
 }
 
-func builtinTypes(m *Model) map[string]api.KConfigType {
-	out := make(map[string]api.KConfigType)
-	for _, item := range builtinItems(m, nil) {
-		out[item.Name] = apiKConfigType(item.Type)
+func builtinTypes(m *Model) map[string]string {
+	out := make(map[string]string)
+	for _, item := range m.Items() {
+		if item.Kind == ItemConfig {
+			out[item.Name] = toValueType(item.Type).String()
+		}
 	}
 	return out
 }
@@ -290,16 +284,17 @@ func builtinDiagnostics(m *Model) []api.Diagnostic {
 	return out
 }
 
-func apiKConfigType(t Type) api.KConfigType {
+func toValueType(t Type) ValueType {
 	switch t {
 	case Bool:
-		return api.KConfigBool
+		return ValueBool
 	case Tristate:
-		return api.KConfigTristate
+		return ValueTristate
 	case Int:
-		return api.KConfigInt
+		return ValueInt
 	case Hex:
-		return api.KConfigHex
+		return ValueHex
+	default:
+		return ValueString
 	}
-	return api.KConfigString
 }

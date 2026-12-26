@@ -14,7 +14,7 @@ import (
 func makeTargetWithDeps(name string, deps ...string) *api.Target {
 	tr := api.NewTargetRegistry()
 	t := tr.Target(name)
-	t.AddDeps(deps)
+	t.AddDeps(deps...)
 	return t
 }
 
@@ -212,8 +212,8 @@ func TestBuildGraphActiveClosureSkipsTestsUnlessIncluded(t *testing.T) {
 }
 
 func TestPkgBuildMetaIsRemote(t *testing.T) {
-	local := PkgBuildMeta{Origin: api.SourceLocal}
-	remote := PkgBuildMeta{Origin: api.SourceRemote}
+	local := PkgBuildMeta{Remote: false}
+	remote := PkgBuildMeta{Remote: true}
 	if local.IsRemote() {
 		t.Error("local should not be remote")
 	}

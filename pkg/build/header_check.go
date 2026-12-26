@@ -200,10 +200,11 @@ func (a *headerAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
 			addEntry(name, spec.SrcCodeDir, false)
 		}
 		if bctx := spec.BuildCtx; bctx != nil {
+			bdirs := api.BindBuildContextDirs(bctx)
 			addEntry(name, bctx.RecipeDir(), false)
 			addEntry(name, bctx.SourceDir(), false)
-			addEntry(name, bctx.BuildDir(), false)
-			addEntry(name, bctx.InstallDir(), false)
+			addEntry(name, bdirs.BuildDir, false)
+			addEntry(name, bdirs.InstallDir, false)
 		}
 	}
 
@@ -348,7 +349,7 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 				addOwnCrossInclude(inc, nil)
 			}
 			for _, pubInc := range node.Target.PublicIncludes() {
-				addOwnCrossInclude(pubInc, node.Target.IncludeRule(pubInc))
+				addOwnCrossInclude(pubInc, api.BindTargetIncludeRule(node.Target, pubInc))
 			}
 		}
 	}
@@ -362,7 +363,7 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 			if strings.TrimSpace(pubInc) == "" {
 				continue
 			}
-			rules := depNode.Target.IncludeRule(pubInc)
+			rules := api.BindTargetIncludeRule(depNode.Target, pubInc)
 			resolvedInc := resolveDepNodeInclude(depNode.PkgName, pubInc)
 			if depNode.PkgName != node.PkgName && resolvedInc != "" {
 				if owner := a.crossPkgOwner(owners, depNode.PkgName, cleanAbs(resolvedInc)); owner != "" &&
@@ -573,14 +574,18 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 		}
 		if hasGlobMeta(raw) {
 			if filepath.IsAbs(raw) || strings.HasPrefix(filepath.ToSlash(raw), "/") {
-				return fmt.Errorf(
-					"target %s: AddInputs(%q): wildcards are only allowed for relative paths inside SourceDir()",
-					node.FullName, raw,
-				)
+				allowedRoots := allowedPackageInputGlobRoots(a.env.Graph, a.env.Packages, node.PkgName, resolved.DeclaredDepPkgs)
+				if matchAllowedGlobRoot(raw, allowedRoots) == "" {
+					return fmt.Errorf(
+						"target %s: AddInputs(%q): wildcards are only allowed for paths inside RecipeDir(), SourceDir(), or DepSourceDir()",
+						node.FullName, raw,
+					)
+				}
+				continue
 			}
 			if isParentRelative(raw) {
 				return fmt.Errorf(
-					"target %s: AddInputs(%q): wildcard pattern cannot escape SourceDir()",
+					"target %s: AddInputs(%q): wildcard pattern cannot escape RecipeDir()",
 					node.FullName, raw,
 				)
 			}
@@ -735,6 +740,9 @@ func parseDirectIncludes(absSrc string) []directInclude {
 
 func (a *headerAuditor) isUpstreamGitSource(pkgName, absSrc string) bool {
 	isGitTreeOf := func(p string) bool {
+		if a.env.Graph != nil && a.env.Graph.PkgMeta != nil && a.env.Graph.PkgMeta[p].Linked {
+			return false
+		}
 		spec := a.env.Packages[p]
 		upstream := cleanAbs(spec.SrcCodeDir)
 		if upstream == "" {
@@ -908,7 +916,7 @@ func (a *headerAuditor) checkStaticSourceIncludes(resolved *ResolvedTarget, src,
 		srcOwner = ""
 	}
 	bctx := a.env.Packages[node.PkgName].BuildCtx
-	hasGenerated := len(node.Target.GenRules()) > 0 || (bctx != nil && (bctx.GenConfigHeader() || api.BindBuildContextHasGenerators(bctx)))
+	hasGenerated := len(api.BindTargetGenRules(node.Target)) > 0 || (bctx != nil && (api.BindBuildContextGenConfigHeader(bctx) || api.BindBuildContextHasGenerators(bctx)))
 
 	var ownDirs []string
 	for _, raw := range append(append([]string{}, node.Target.Includes()...), node.Target.PublicIncludes()...) {
@@ -1154,7 +1162,8 @@ func CheckExistingBuildBoundaries(
 		for _, src := range resolved.SourceFiles {
 			checkedDepFile := false
 			if buildDirExists {
-				if objSub, err := objectPath(node.FullName, src, pkgInfo.SourceDir); err == nil {
+				spec := a.env.Packages[node.PkgName]
+				if objSub, err := objectPathForPackage(node.FullName, src, pkgInfo.SourceDir, spec.SrcCodeDir, effBuildDir); err == nil {
 					objRel := pkgInfo.OutputPath(objSub)
 					absDep := resolveWorkPath(pkgInfo.SourceDir, objRel+".d")
 					if deps, err := ParseDepFile(absDep); err == nil {

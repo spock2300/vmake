@@ -49,7 +49,7 @@ func Banner() string { return "META_V1" }
 	//    - exported script helper buildlib/pack (imports private buildlib/internal/layout and transitive hl-pack-meta/meta)
 	//    - static schema asset schemas/manifest-v2.schema.json (read via ScriptModuleDir)
 	//    - exported target C library hal
-	//    - exported optional target firmware binary bootloader (with AddNamedPostLinkOutput / single output)
+	//    - exported optional target firmware binary bootloader (with AddNamedOutput / single output)
 	//    - exported host package tools/mcubootpack (C host binary using SetHostPackage(true), AddInputs glob)
 	initTaggedBareHelperRepo(t, base, "hl-mcu-sdk", map[string]map[string]string{
 		"v1.4.0": {
@@ -133,9 +133,9 @@ func AddFirmwareTargets(p *api.Package, ctx *api.BuildContext, spec FirmwareSpec
 		AddActionInput("sign_key_id", spec.SignKeyID).
 		AddActionInput("build_tag", spec.BuildTag).
 		AddNamedOutput("manifest", manifestPath).
-		SetBuildFunc(func(p *api.Package) error {
+		SetBuildFunc(func(act *api.ActionContext) error {
 			return layout.RenderManifest(
-				filepath.Join(ctx.RecipeDir(), spec.PartitionFile),
+				filepath.Join(act.RecipeDir(), spec.PartitionFile),
 				schemaPath,
 				manifestPath,
 				meta.Banner(),
@@ -165,12 +165,12 @@ func AddFirmwareTargets(p *api.Package, ctx *api.BuildContext, spec FirmwareSpec
 		bootImg = packT.UseTargetOutput(BootPkg(p)+":bootloader", "img")
 	}
 
-	packT.SetBuildFunc(func(p *api.Package) error {
+	packT.SetBuildFunc(func(act *api.ActionContext) error {
 		args := []string{layoutOut, appExe, imgBin, otaPkg, spec.SignKeyID}
 		if bootImg != "" {
 			args = append(args, bootImg)
 		}
-		ctx.Run(toolExe, args...)
+		act.Run(toolExe, args...)
 		return nil
 	})
 }
@@ -216,7 +216,7 @@ func Main(p *api.Package) {
 			SetDefault(true).
 			AddNamedOutput("img", bootImg)
 		elfPath := t.UseTargetOutput(":boot_elf")
-		t.SetBuildFunc(func(p *api.Package) error {
+		t.SetBuildFunc(func(act *api.ActionContext) error {
 			return os.WriteFile(bootImg, []byte("BOOT_IMG:"+elfPath), 0644)
 		})
 	})

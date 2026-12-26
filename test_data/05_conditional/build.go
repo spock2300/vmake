@@ -34,20 +34,32 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		target := ctx.Target("conditional_app").
 			SetKind(api.TargetBinary).
-			AddFiles("src/*.c").
-			AddDefines(ctx.If("debug", "DEBUG_MODE")).
-			AddDefines(ctx.If("verbose", "VERBOSE")).
-			AddDefines(ctx.If("feature_a", "FEATURE_A")).
-			AddDefines(ctx.If("feature_b", "FEATURE_B")).
-			AddDefines("PLATFORM=\"" + ctx.String("platform") + "\"").
-			AddCFlags(ctx.If("debug", "-g", "-O0"))
-		if ctx.WhenNot("debug", true) {
+			AddFiles("src/*.c")
+		if ctx.Bool("debug") {
+			target.AddDefines("DEBUG_MODE")
+		}
+		if ctx.Bool("verbose") {
+			target.AddDefines("VERBOSE")
+		}
+		if ctx.Bool("feature_a") {
+			target.AddDefines("FEATURE_A")
+		}
+		if ctx.Bool("feature_b") {
+			target.AddDefines("FEATURE_B")
+		}
+		target.AddDefines("PLATFORM=\"" + ctx.String("platform") + "\"")
+		if ctx.Bool("debug") {
+			target.AddCFlags("-g", "-O0")
+		} else {
 			target.AddCFlags("-O2")
 		}
-		target.AddCFlags(ctx.Select("platform", map[string]string{
-			"linux":   "-DLINUX",
-			"macos":   "-DMACOS",
-			"windows": "-DWINDOWS",
-		}))
+		switch ctx.String("platform") {
+		case "linux":
+			target.AddCFlags("-DLINUX")
+		case "macos":
+			target.AddCFlags("-DMACOS")
+		case "windows":
+			target.AddCFlags("-DWINDOWS")
+		}
 	})
 }

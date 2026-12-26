@@ -12,7 +12,7 @@ func Main(p *api.Package) {
 	})
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.SyncConfigDefines("//chip")
+		ctx.GenerateConfigDefines("//chip")
 
 		ctx.Target("app").SetKind(api.TargetBinary).SetDefault(true).
 			AddFiles("src/*.c").

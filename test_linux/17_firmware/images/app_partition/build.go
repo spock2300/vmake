@@ -11,36 +11,38 @@ func Main(p *api.Package) {
 	p.AddRequires("//libs/libcore", "//libs/libnet", "//apps/webapp", "//apps/sensordaemon", "//apps/controlpanel")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		webappOut := ctx.DepOutput("//apps/webapp:webapp")
-		sensorOut := ctx.DepOutput("//apps/sensordaemon:sensordaemon")
-		panelOut := ctx.DepOutput("//apps/controlpanel:controlpanel")
-		libcoreSo := ctx.DepOutput("//libs/libcore:core")
-		libnetSo := ctx.DepOutput("//libs/libnet:net")
-
-		ctx.Target("app_partition").SetKind(api.TargetVoid).
+		t := ctx.Target("app_partition").SetKind(api.TargetVoid).
+			AddInputs("overlay").
+			AddOutputs("app_partition.sqsh").
 			AddDeps(
 				"//libs/libcore:core", "//libs/libnet:net",
 				"//apps/webapp:webapp", "//apps/sensordaemon:sensordaemon", "//apps/controlpanel:controlpanel",
-			).
-			SetBuildFunc(func(pkg *api.Package) error {
-				staging := filepath.Join(ctx.BuildDir(), "staging")
-				imageFile := filepath.Join(ctx.BuildDir(), "app_partition.sqsh")
-				os.RemoveAll(staging)
+			)
+		webappOut := t.UseTargetOutput("//apps/webapp:webapp")
+		sensorOut := t.UseTargetOutput("//apps/sensordaemon:sensordaemon")
+		panelOut := t.UseTargetOutput("//apps/controlpanel:controlpanel")
+		libcoreSo := t.UseTargetOutput("//libs/libcore:core")
+		libnetSo := t.UseTargetOutput("//libs/libnet:net")
 
-				if err := api.CopyDir(filepath.Join(ctx.RecipeDir(), "overlay"), staging); err != nil {
-					return err
-				}
+		t.SetBuildFunc(func(act *api.ActionContext) error {
+			staging := act.BuildPath("staging")
+			imageFile := act.BuildPath("app_partition.sqsh")
+			os.RemoveAll(staging)
 
-				copyOne(staging, "apps/webapp", webappOut)
-				copyOne(staging, "apps/sensordaemon", sensorOut)
-				copyOne(staging, "apps/controlpanel", panelOut)
-				copyOne(staging, "lib", libcoreSo)
-				copyOne(staging, "lib", libnetSo)
+			if err := api.CopyDir(act.RecipePath("overlay"), staging); err != nil {
+				return err
+			}
 
-				os.Remove(imageFile)
-				ctx.Run("mksquashfs", staging, imageFile, "-noappend")
-				return nil
-			})
+			copyOne(staging, "apps/webapp", webappOut)
+			copyOne(staging, "apps/sensordaemon", sensorOut)
+			copyOne(staging, "apps/controlpanel", panelOut)
+			copyOne(staging, "lib", libcoreSo)
+			copyOne(staging, "lib", libnetSo)
+
+			os.Remove(imageFile)
+			act.Run("mksquashfs", staging, imageFile, "-noappend")
+			return nil
+		})
 	})
 }
 

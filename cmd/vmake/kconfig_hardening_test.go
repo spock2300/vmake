@@ -41,10 +41,10 @@ func Main(p *api.Package) {
 		c.KConfig("cfg").SetRoot(".").SetAllowShell(true).SetShellTimeout(2*time.Second)
 	})
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("show").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-			r, ok := c.KConfigResult("cfg")
+		c.Target("show").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+			r, ok := act.KConfigResult("cfg")
 			if !ok { panic("missing KConfigResult") }
-			return os.WriteFile(c.BuildPath("report"), []byte(r.Values["SHELLVAL"]), 0644)
+			return os.WriteFile(act.BuildPath("report"), []byte(r.Values["SHELLVAL"]), 0644)
 		})
 	})
 }
@@ -78,7 +78,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnConfig(func(c *api.ConfigContext) { c.KConfig("cfg").SetRoot(".") })
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("show").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return nil })
+		c.Target("show").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return nil })
 	})
 }
 `,

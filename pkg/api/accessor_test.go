@@ -2,7 +2,6 @@ package api
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -25,8 +24,8 @@ func expectBuildScriptError(t *testing.T, fn func(), wantOp string) {
 	t.Fatal("expected fatalScript panic")
 }
 
-func newStrictAccessor() *ConfigAccessor {
-	a := NewConfigAccessor(nil, nil)
+func newStrictAccessor() *configReader {
+	a := newConfigReader(nil, nil)
 	a.setStrictOwner("strictpkg")
 	return &a
 }
@@ -43,74 +42,53 @@ func TestStrictAccessorUnknownOptionString(t *testing.T) {
 
 func TestStrictAccessorTypeMismatchOnValue(t *testing.T) {
 	a := newStrictAccessor()
-	a.Option("shared_lib").SetType(OptionBool).SetDefault(false)
+	a.declareOption("shared_lib").SetType(OptionBool).SetDefault(false)
 	a.cfgVals["shared_lib"] = true
 	expectBuildScriptError(t, func() { a.String("shared_lib") }, "String")
 }
 
 func TestStrictAccessorTypeMismatchEvenWithoutValue(t *testing.T) {
 	a := newStrictAccessor()
-	a.Option("shared_lib").SetType(OptionBool).SetDefault(false)
+	a.declareOption("shared_lib").SetType(OptionBool).SetDefault(false)
 	expectBuildScriptError(t, func() { a.String("shared_lib") }, "String")
 }
 
 func TestStrictAccessorValueTypeMismatch(t *testing.T) {
 	a := newStrictAccessor()
-	a.Option("name").SetType(OptionString).SetDefault("x")
+	a.declareOption("name").SetType(OptionString).SetDefault("x")
 	a.cfgVals["name"] = 42
 	expectBuildScriptError(t, func() { a.String("name") }, "String")
 }
 
 func TestStrictAccessorIntAcceptsFloat64(t *testing.T) {
 	a := newStrictAccessor()
-	a.Option("n").SetType(OptionInt).SetDefault(4)
+	a.declareOption("n").SetType(OptionInt).SetDefault(4)
 	a.cfgVals["n"] = float64(7)
 	if got := a.Int("n"); got != 7 {
 		t.Errorf("Int = %d, want 7", got)
 	}
 }
 
-func TestStrictAccessorWhenUnknownOption(t *testing.T) {
+func TestStrictAccessorMatchesNumericCoercion(t *testing.T) {
 	a := newStrictAccessor()
-	a.cfgVals["known"] = "v"
-	expectBuildScriptError(t, func() { a.When("typo", "v") }, "When")
-}
-
-func TestStrictAccessorWhenNumericCoercion(t *testing.T) {
-	a := newStrictAccessor()
-	a.Option("count").SetType(OptionInt).SetDefault(4)
+	a.declareOption("count").SetType(OptionInt).SetDefault(4)
 	a.cfgVals["count"] = float64(4)
-	if !a.When("count", 4) {
-		t.Error("When(float64 4, int 4) should be true after numeric normalization")
+	if !a.Matches(Eq("count", 4)) {
+		t.Error("Matches(Eq(float64 4, int 4)) should be true after numeric normalization")
 	}
-	if a.When("count", 5) {
-		t.Error("When(4, 5) should be false")
+	if a.Matches(Eq("count", 5)) {
+		t.Error("Matches(Eq(4, 5)) should be false")
 	}
 }
 
 func TestNonStrictAccessorLenient(t *testing.T) {
-	a := NewConfigAccessor(nil, nil)
+	a := newConfigReader(nil, nil)
 	if a.Bool("unknown") {
 		t.Error("non-strict Bool(unknown) should silently return false")
 	}
 	if a.String("unknown") != "" {
 		t.Error("non-strict String(unknown) should silently return empty")
 	}
-}
-
-func TestFlattenAnyPanicsOnUnsupportedType(t *testing.T) {
-	defer func() {
-		r := recover()
-		bse, ok := r.(*BuildScriptError)
-		if !ok {
-			t.Fatalf("expected *BuildScriptError, got %v", r)
-		}
-		if bse.Op != "Add*" {
-			t.Errorf("op = %q, want Add*", bse.Op)
-		}
-	}()
-	flattenAny([]any{42})
-	t.Fatal("expected fatalScript panic")
 }
 
 func TestValidateOptionDefaultTypeMismatch(t *testing.T) {
@@ -156,32 +134,6 @@ func TestOptionTypeInference(t *testing.T) {
 	}
 }
 
-func TestAccessorWhenNotAndWhenAny(t *testing.T) {
-	a := newStrictAccessor()
-	a.Option("chip").SetValues("a", "b", "c").SetDefault("b")
-	a.cfgVals["chip"] = "b"
-	if !a.When("chip", "a", "b") {
-		t.Error("When(chip=b, a, b) should be true")
-	}
-	if a.When("chip", "a", "c") {
-		t.Error("When(chip=b, a, c) should be false")
-	}
-	if !a.WhenNot("chip", "a", "c") {
-		t.Error("WhenNot(chip=b, a, c) should be true")
-	}
-	if a.WhenNot("chip", "a", "b") {
-		t.Error("WhenNot(chip=b, a, b) should be false")
-	}
-	if !a.WhenAny("chip", "a", "b") {
-		t.Error("WhenAny(chip=b, a, b) should be true")
-	}
-	if a.WhenAny("chip", "a", "c") {
-		t.Error("WhenAny(chip=b, a, c) should be false")
-	}
-	expectBuildScriptError(t, func() { a.When("chip") }, "When")
-	expectBuildScriptError(t, func() { a.WhenNot("chip") }, "WhenNot")
-}
-
 func TestNormalizeOptionValueFloat64ToInt(t *testing.T) {
 	o := &Option{name: "n"}
 	o.SetType(OptionInt)
@@ -191,41 +143,50 @@ func TestNormalizeOptionValueFloat64ToInt(t *testing.T) {
 	}
 }
 
-func TestOptionLockedOutsideConfigPhase(t *testing.T) {
-	defer func() {
-		r := recover()
-		err, ok := r.(*BuildScriptError)
-		if !ok {
-			t.Fatalf("recover = %v, want *BuildScriptError", r)
+func TestConfigContextDoesNotImplementOptionReadersAndAccessorOmitsOption(t *testing.T) {
+	var cfgAny any = NewConfigContext("p")
+	if _, ok := cfgAny.(interface{ Bool(string) bool }); ok {
+		t.Error("ConfigContext must not implement Bool")
+	}
+	if _, ok := cfgAny.(interface{ String(string) string }); ok {
+		t.Error("ConfigContext must not implement String")
+	}
+	if _, ok := cfgAny.(interface{ Int(string) int }); ok {
+		t.Error("ConfigContext must not implement Int")
+	}
+	if _, ok := cfgAny.(interface{ Matches(Condition) bool }); ok {
+		t.Error("ConfigContext must not implement Matches")
+	}
+
+	cfgType := reflect.TypeFor[*ConfigContext]()
+	for _, forbidden := range []string{
+		"Bool", "BoolStr", "String", "Int", "If", "Select",
+		"WhenAny", "WhenNot", "Matches", "SetConfigValue", "GetOptions",
+		"SetCfgVals", "SetOptions", "MergeGlobals",
+	} {
+		if _, exists := cfgType.MethodByName(forbidden); exists {
+			t.Errorf("*ConfigContext unexpectedly exposes %s", forbidden)
 		}
-		if !strings.Contains(err.Error(), "after the config phase") {
-			t.Errorf("error should mention config phase, got: %v", err)
+	}
+
+	accType := reflect.TypeFor[*configReader]()
+	for _, removed := range []string{"BoolStr", "If", "Select", "When", "WhenNot", "WhenAny"} {
+		if _, exists := accType.MethodByName(removed); exists {
+			t.Errorf("*configReader unexpectedly exposes removed helper %s", removed)
 		}
-	}()
-	ctx := NewBuildContext("p", nil)
-	ctx.Option("late_option")
-}
-
-func TestAccessorSelectResolved(t *testing.T) {
-	mapping := map[string]string{
-		"mbedtls": "official/mbedtls",
-		"openssl": "official/openssl",
-		"wolfssl": "official/wolfssl",
-		"none":    "",
 	}
 
-	a := newStrictAccessor()
-	a.Option("ssl").SetDefault("mbedtls").SetValues("mbedtls", "openssl", "wolfssl", "none")
-	a.cfgVals["ssl"] = "wolfssl"
-	if got := a.Select("ssl", mapping); !reflect.DeepEqual(got, []string{"official/wolfssl"}) {
-		t.Errorf("Select(wolfssl) = %v, want [official/wolfssl]", got)
+	for name, typ := range map[string]reflect.Type{
+		"*configReader":     accType,
+		"*BuildContext":     reflect.TypeFor[*BuildContext](),
+		"*DepConfigContext": reflect.TypeFor[*DepConfigContext](),
+		"*CleanContext":     reflect.TypeFor[*CleanContext](),
+		"*ActionContext":    reflect.TypeFor[*ActionContext](),
+	} {
+		for _, decl := range []string{"Option", "GlobalOption"} {
+			if _, exists := typ.MethodByName(decl); exists {
+				t.Errorf("%s unexpectedly exposes %s outside ConfigContext", name, decl)
+			}
+		}
 	}
-	a.cfgVals["ssl"] = "none"
-	if got := a.Select("ssl", mapping); got != nil {
-		t.Errorf("Select(none) = %v, want nil", got)
-	}
-
-	expectBuildScriptError(t, func() {
-		a.Select("ssl", map[string]string{"boringssl": "official/boringssl"})
-	}, "Select")
 }

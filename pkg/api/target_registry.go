@@ -1,6 +1,6 @@
 package api
 
-type TargetRegistry struct {
+type targetRegistry struct {
 	targets         map[string]*Target
 	ownerPkg        string
 	ownerCtx        *BuildContext
@@ -9,24 +9,39 @@ type TargetRegistry struct {
 	defaultLdFlags  []string
 }
 
-func NewTargetRegistry() *TargetRegistry {
-	return newOwnedTargetRegistry("")
+type TargetRegistry struct {
+	targetRegistry
 }
 
-func newOwnedTargetRegistry(pkgName string) *TargetRegistry {
-	return &TargetRegistry{
+func NewTargetRegistry() *TargetRegistry {
+	return &TargetRegistry{targetRegistry: *newOwnedTargetRegistry("")}
+}
+
+func newOwnedTargetRegistry(pkgName string) *targetRegistry {
+	return &targetRegistry{
 		targets:  make(map[string]*Target),
 		ownerPkg: pkgName,
 	}
 }
 
-func (r *TargetRegistry) SetDefaultFlags(cflags, cxxflags, ldflags []string) {
+func (r *targetRegistry) SetDefaultFlags(cflags, cxxflags, ldflags []string) {
+	if r.ownerCtx != nil {
+		r.ownerCtx.requireMutable("SetDefaultFlags")
+	}
 	r.defaultCFlags = append([]string{}, cflags...)
 	r.defaultCxxFlags = append([]string{}, cxxflags...)
 	r.defaultLdFlags = append([]string{}, ldflags...)
 }
 
-func (r *TargetRegistry) Target(name string) *Target {
+func (r *TargetRegistry) SetDefaultFlags(cflags, cxxflags, ldflags []string) *TargetRegistry {
+	r.targetRegistry.SetDefaultFlags(cflags, cxxflags, ldflags)
+	return r
+}
+
+func (r *targetRegistry) Target(name string) *Target {
+	if r.ownerCtx != nil {
+		r.ownerCtx.requireMutable("Target")
+	}
 	if t, ok := r.targets[name]; ok {
 		return t
 	}
@@ -44,6 +59,10 @@ func (r *TargetRegistry) Target(name string) *Target {
 	return t
 }
 
-func (r *TargetRegistry) GetTargets() map[string]*Target {
+func (r *targetRegistry) getTargets() map[string]*Target {
 	return r.targets
+}
+
+func (r *TargetRegistry) GetTargets() map[string]*Target {
+	return r.getTargets()
 }

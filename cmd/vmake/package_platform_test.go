@@ -43,9 +43,6 @@ func Main(p *api.Package) {
         fmt.Printf("PLATFORM=%s/%s;OPTIONS=%s/%s\n", ctx.TargetOS(), ctx.TargetTriple(), ctx.String("target_os"), ctx.String("target_triple"))
         ctx.Target("app_" + ctx.TargetOS()).SetKind(api.TargetBinary).SetPrebuilt(filepath.Join(ctx.RecipeDir(), "program"))`+testSetting+`
     })
-    p.OnInstall(func(ctx *api.InstallContext) {
-        fmt.Printf("PLATFORM=%s/%s;OPTIONS=%s/%s\n", ctx.TargetOS(), ctx.TargetTriple(), ctx.String("target_os"), ctx.String("target_triple"))
-    })
 }
 `)
 	writeExtensionFile(t, filepath.Join(project, "program"), "MZ"+strings.Repeat("\x00", 128))

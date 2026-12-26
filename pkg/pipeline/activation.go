@@ -54,7 +54,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 			savedKConfig = planned.Intent().Text
 			if savedKConfig != "" && planned.Entry() != entries[0] {
 				binding := *entries[0]
-				entries = []*api.KConfigEntry{binding.SetKConfigPatches(planned.Entry().Patches())}
+				entries = []*api.KConfigEntry{binding.SetKConfigPatches(api.BindKConfigSpec(planned.Entry()).Patches)}
 			}
 			ensureClaim = planned
 		}

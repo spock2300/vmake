@@ -36,8 +36,8 @@ func Main(p *api.Package) {
 			AddInputs("seed.txt").
 			AddNamedOutput("alpha", outA).
 			AddNamedOutput("beta", outB).
-			SetBuildFunc(func(p *api.Package) error {
-				data, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "seed.txt"))
+			SetBuildFunc(func(act *api.ActionContext) error {
+				data, err := os.ReadFile(filepath.Join(act.RecipeDir(), "seed.txt"))
 				if err != nil {
 					return err
 				}
@@ -55,8 +55,8 @@ func Main(p *api.Package) {
 			SetKind(api.TargetVoid).
 			AddInputs("seed.txt").
 			AddNamedOutput("only", singleOut).
-			SetBuildFunc(func(p *api.Package) error {
-				data, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "seed.txt"))
+			SetBuildFunc(func(act *api.ActionContext) error {
+				data, err := os.ReadFile(filepath.Join(act.RecipeDir(), "seed.txt"))
 				if err != nil {
 					return err
 				}
@@ -97,7 +97,7 @@ func Main(p *api.Package) {
 			AddNamedOutput("mid", stagePath)
 		singlePath := stage.UseTargetOutput("//dep:single")
 		betaPath := stage.UseTargetOutput("//dep:multi", "beta")
-		stage.SetBuildFunc(func(p *api.Package) error {
+		stage.SetBuildFunc(func(act *api.ActionContext) error {
 			sData, err := os.ReadFile(singlePath)
 			if err != nil {
 				return err
@@ -118,10 +118,8 @@ func Main(p *api.Package) {
 			AddNamedOutput("summary", finalPath)
 		appPath := pack.UseTargetOutput(":app")
 		midPath := pack.UseTargetOutput(":stage", "mid")
-		sameViaDepOutput := ctx.DepOutput(":stage")
-		missingViaDepOutput := ctx.DepOutput("//dep:does_not_exist")
 
-		pack.SetBuildFunc(func(p *api.Package) error {
+		pack.SetBuildFunc(func(act *api.ActionContext) error {
 			if _, err := os.Stat(appPath); err != nil {
 				return fmt.Errorf("missing app binary: %w", err)
 			}
@@ -132,11 +130,11 @@ func Main(p *api.Package) {
 			if err := os.MkdirAll(filepath.Dir(finalPath), 0755); err != nil {
 				return err
 			}
-			summary := fmt.Sprintf("mid=%s;dep_same=%v;dep_missing=%q", string(midData), sameViaDepOutput == midPath, missingViaDepOutput)
+			summary := fmt.Sprintf("mid=%s", string(midData))
 			if err := os.WriteFile(finalPath, []byte(summary), 0644); err != nil {
 				return err
 			}
-			return os.WriteFile(filepath.Join(ctx.RecipeDir(), "result.txt"), []byte(summary), 0644)
+			return os.WriteFile(filepath.Join(act.RecipeDir(), "result.txt"), []byte(summary), 0644)
 		})
 	})
 }
@@ -172,7 +170,7 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatalf("read result.txt: %v", err)
 	}
-	want := `mid=S:v1|B:v1;dep_same=true;dep_missing=""`
+	want := `mid=S:v1|B:v1`
 	if string(got) != want {
 		t.Fatalf("result.txt = %q, want %q", string(got), want)
 	}
@@ -187,7 +185,7 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatalf("read result.txt after edit: %v", err)
 	}
-	want2 := `mid=S:v2|B:v2;dep_same=true;dep_missing=""`
+	want2 := `mid=S:v2|B:v2`
 	if string(got) != want2 {
 		t.Fatalf("result.txt after edit = %q, want %q", string(got), want2)
 	}
@@ -208,7 +206,7 @@ func Main(p *api.Package) {
 		ctx.Target("multi").SetKind(api.TargetVoid).
 			AddNamedOutput("a", ctx.BuildPath("a.txt")).
 			AddNamedOutput("b", ctx.BuildPath("b.txt"))
-		_ = ctx.TargetOutput(":multi")
+		ctx.Target("consumer").SetKind(api.TargetVoid).UseTargetOutput(":multi")
 	})
 }`,
 			wantErr: "explicit output name",
@@ -220,7 +218,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("empty").SetKind(api.TargetVoid)
-		_ = ctx.TargetOutput(":empty")
+		ctx.Target("consumer").SetKind(api.TargetVoid).UseTargetOutput(":empty")
 	})
 }`,
 			wantErr: "declares no outputs",
@@ -231,7 +229,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput(":later")
+		ctx.Target("consumer").SetKind(api.TargetVoid).UseTargetOutput(":later")
 		ctx.Target("later").SetKind(api.TargetVoid).AddNamedOutput("x", ctx.BuildPath("x.txt"))
 	})
 }`,
@@ -244,7 +242,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).AddPostLinkBin()
-		_ = ctx.TargetOutput(":app", "hex")
+		ctx.Target("consumer").SetKind(api.TargetVoid).UseTargetOutput(":app", "hex")
 	})
 }`,
 			wantErr: "has no named output",
@@ -255,7 +253,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput("//dep:t")
+		ctx.Target("consumer").SetKind(api.TargetVoid).UseTargetOutput("//dep:t")
 	})
 }`,
 			wantErr: "not a direct dependency",
@@ -268,7 +266,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).
 			AddPostLinkBin().
-			AddNamedPostLinkOutput("bin", "{output}.bin2")
+			AddNamedOutput("bin", "{output}.bin2")
 	})
 }`,
 			wantErr: "duplicate named output",

@@ -20,7 +20,7 @@ func TestScriptDigestCommentAndFormattingStability(t *testing.T) {
 			Name:      "//",
 			Path:      filepath.Join(dir, "build.go"),
 			Dir:       dir,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 		})
 		if err != nil {
@@ -134,7 +134,7 @@ func Main(p *api.Package) {
 			Name:      "//",
 			Path:      filepath.Join(app, "build.go"),
 			Dir:       app,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script: ScriptOptions{
 				ProjectDir: app,

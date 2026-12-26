@@ -44,7 +44,7 @@ func TestRunGenRulesRegeneratesWhenInputIdentityChanges(t *testing.T) {
 		return string(data)
 	}
 
-	first := api.NewTargetRegistry().Target("app").AddBinHeader("data1/blob.bin").GenRules()
+	first := api.BindTargetGenRules(api.NewTargetRegistry().Target("app").AddBinHeader("data1/blob.bin"))
 	if err := runGenRules(first, generatedDir, workDir); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestRunGenRulesRegeneratesWhenInputIdentityChanges(t *testing.T) {
 		t.Fatalf("first header = %q, want data1 bytes", header)
 	}
 
-	second := api.NewTargetRegistry().Target("app").AddBinHeader("data2/blob.bin").GenRules()
+	second := api.BindTargetGenRules(api.NewTargetRegistry().Target("app").AddBinHeader("data2/blob.bin"))
 	if err := runGenRules(second, generatedDir, workDir); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestRunGenRulesWritesOnlyHeaders(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workDir, "blob.bin"), []byte{0x01}, 0644); err != nil {
 		t.Fatal(err)
 	}
-	rules := api.NewTargetRegistry().Target("app").AddBinHeader("blob.bin").GenRules()
+	rules := api.BindTargetGenRules(api.NewTargetRegistry().Target("app").AddBinHeader("blob.bin"))
 	if err := runGenRules(rules, generatedDir, workDir); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestBinHeaderCanceledGenerationKeepsPreviousHeader(t *testing.T) {
 	generated := filepath.Join(dir, "generated")
 	input := filepath.Join(dir, "asset.bin")
 	header := filepath.Join(generated, "asset.h")
-	rules := api.NewTargetRegistry().Target("assets").AddBinHeader("asset.bin").GenRules()
+	rules := api.BindTargetGenRules(api.NewTargetRegistry().Target("assets").AddBinHeader("asset.bin"))
 	if err := os.WriteFile(input, []byte{1}, 0644); err != nil {
 		t.Fatal(err)
 	}

@@ -15,7 +15,7 @@ import (
 
 func localSource(name string) *buildscript.Source {
 	rel := strings.TrimPrefix(name, "//")
-	src := buildscript.NewSource(name, "/p/"+rel+"/build.go", "/p/"+rel, api.SourceLocal)
+	src := buildscript.NewSource(name, "/p/"+rel+"/build.go", "/p/"+rel, false)
 	src.Container = api.LocalContainerID
 	src.RelPath = rel
 	return src
@@ -35,7 +35,7 @@ func localNode(name string, deps ...string) *resolver.PackageNode {
 }
 
 func remoteNode(name string, deps ...string) *resolver.PackageNode {
-	src := buildscript.NewSource(name, "/p/"+name+"/build.go", "/p/"+name, api.SourceRemote)
+	src := buildscript.NewSource(name, "/p/"+name+"/build.go", "/p/"+name, true)
 	container := name
 	if repoName, _, ok := api.SplitPackageRef(name); ok {
 		container = repoName

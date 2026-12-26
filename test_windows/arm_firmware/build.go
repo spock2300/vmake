@@ -20,7 +20,7 @@ func Main(p *api.Package) {
 			definitions = append(definitions, fmt.Sprintf("RESPONSE_FILE_PROBE_%d=1", i))
 		}
 		ctx.Target("support").SetKind(api.TargetStatic).
-			AddFiles("src/support.cpp").AddDefines(definitions).AddCxxFlags("-fno-exceptions", "-fno-rtti")
+			AddFiles("src/support.cpp").AddDefines(definitions...).AddCxxFlags("-fno-exceptions", "-fno-rtti")
 		ctx.Target("firmware.elf").SetKind(api.TargetBinary).
 			AddFiles("src/main.c", "src/raw.s", "src/startup.S").
 			AddIncludes("include").AddDeps("support").

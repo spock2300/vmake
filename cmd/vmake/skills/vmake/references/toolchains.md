@@ -11,7 +11,7 @@ invocations do not use the toolchain PATH); `cmake` is resolved by name from the
 toolchain-augmented PATH and is not a `toolchain.json` field; `make` resolves
 through the selected toolchain and falls back to PATH when unconfigured.
 Hand-run tools and host test scripts are different: they may need the toolchain
-on PATH, so use the absolute paths from `ctx.Env()` or prepend it only for that
+on PATH, so use the absolute paths from `act.Env()` or prepend it only for that
 command.
 
 ## Resolution Order
@@ -20,8 +20,8 @@ command.
    `-s [@unit:]//<pkg>:toolchain=<name>` / `-s [@unit:]<pkg>:toolchain=<name>`
    expression. Package overrides beat every project/flag selection below.
 2. `--toolchain <name>` on `build`/`test`/`rebuild`/`doctor`/`check-symbols`.
-   `inspect` and `query` intentionally have no `--toolchain` flag (they reject
-   it) and only accept `-s`/`--set`.
+   `inspect` intentionally has no `--toolchain` flag (it rejects
+   it) and only accepts `-s`/`--set`.
 3. `-s [@unit:]toolchain=<name>` / `--set [@unit:]toolchain=<name>` for the
    invoked build or inspect run. Repeating `-s toolchain=` uses the last value.
 4. The project `toolchain` option in the active configuration:
@@ -272,22 +272,24 @@ a plugin command should run in a plugin directory).
 
 ## Inside build.go
 
+`github.com/spock2300/vmake/pkg/toolchain` is only available to extension plugins (`main.go` in extension repositories) — never import it in `build.go` or `script.module` helpers. Query toolchain facts through the script contexts instead:
+
 | Need | Use |
 | --- | --- |
-| Configured tool name (may be relative) | `ctx.CC()`, `ctx.CXX()` |
-| Resolved absolute executable | `ctx.Env()["CC"]`, `ctx.Env()["CXX"]` |
-| Environment for an external command | `ctx.Env()` |
-| CMake with the selected toolchain | `ctx.CMakeConfigure()`, `ctx.CMakeBuild()`, `ctx.CMakeInstall()` |
-| Make with the selected toolchain | `ctx.Make(...)` |
+| Selected toolchain name in `OnBuild` / `SetBuildFunc` / `OnClean` | `ctx.ToolchainName()` / `act.ToolchainName()` |
+| Resolved absolute executable in `SetBuildFunc` | `act.CC()`, `act.CXX()`, `act.AR()`, `act.Env()["CC"]` |
+| Environment for an external command in `SetBuildFunc` | `act.Env()` |
+| CMake with the selected toolchain in `SetBuildFunc` | `act.CMakeConfigure()`, `act.CMakeBuild()`, `act.CMakeInstall()` |
+| Make with the selected toolchain in `SetBuildFunc` | `act.Make(...)` (void fail-fast) |
 
-`ctx.Env()` resolves `CC`/`CXX`/`AR`/`LD` and the optional binutils to absolute
+`act.Env()` resolves `CC`/`CXX`/`AR`/`LD` and the optional binutils to absolute
 paths and includes `CROSS_COMPILE` when the toolchain sets a prefix, `CFLAGS`,
 `CXXFLAGS`, `LDFLAGS`, `MAKE` (the resolved path when `tools.make` is
 configured, literal `make` when unset), and the optional
 `STRIP`/`RANLIB`/`OBJCOPY`/`SIZE`/`OBJDUMP`/`NM` entries. It includes `PATH` when
 the toolchain contributes directories (an installed toolchain or absolute
 compilers); the built-in `host` leaves `PATH` to the inherited process
-environment. When calling a build tool manually, pass `ctx.Env()` rather than
+environment. When calling a build tool manually, pass `act.Env()` (or use `act.Cmd(...)`) rather than
 reconstructing paths from a prefix.
 
 ## Missing compiler decision tree

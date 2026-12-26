@@ -224,7 +224,7 @@ func nativeMemberFixture(t *testing.T, member string, setGit bool) (*buildPhaseS
 	}
 	name := strings.TrimSuffix(containerID+"/"+member, "/")
 	memberDir := filepath.Join(tree, "src", filepath.FromSlash(member))
-	source := buildscript.NewSource(name, filepath.Join(memberDir, "build.go"), memberDir, api.SourceRemote)
+	source := buildscript.NewSource(name, filepath.Join(memberDir, "build.go"), memberDir, true)
 	source.Container = containerID
 	source.RelPath = member
 	s.ctx.DepGraph.Containers[containerID] = &resolver.ContainerNode{
@@ -236,7 +236,7 @@ func nativeMemberFixture(t *testing.T, member string, setGit bool) (*buildPhaseS
 		Version: "1.0.0",
 		Commit:  "owner-commit",
 	}
-	node := resolver.NewPackageNode(name, containerID, member, resolver.SourceKindNative, source, api.NewPackage().SetName(name))
+	node := resolver.NewPackageNode(name, containerID, member, resolver.SourceKindNative, source, api.BindNewTestPackage(name, ""))
 	if setGit {
 		upstream := initGitRepo(t, map[string]string{"payload.txt": "original"})
 		node.Pkg.SetGit(upstream)
@@ -474,12 +474,13 @@ func TestPrepareAllPackagesBindsDirsBeforePatchApply(t *testing.T) {
 		Repo: "official",
 		Kind: resolver.SourceKindRegistry,
 	}
-	src := buildscript.NewSource("official/sample", filepath.Join(scriptDir, "build.go"), scriptDir, api.SourceRemote)
+	src := buildscript.NewSource("official/sample", filepath.Join(scriptDir, "build.go"), scriptDir, true)
 	src.Container = "official"
 	src.RelPath = "sample"
-	node := resolver.NewPackageNode("official/sample", "official", "sample", resolver.SourceKindRegistry, src,
-		api.NewPackage().SetRepo("official").SetName("sample"))
-	node.Pkg.SetScriptDir(scriptDir).AddPatches("change.patch", "followup.patch").SetGit(upstream)
+	samplePkg := api.NewPackage()
+	api.BindSetPackageIdentity(samplePkg, "official", "sample", scriptDir)
+	samplePkg.AddPatches("change.patch", "followup.patch").SetGit(upstream)
+	node := resolver.NewPackageNode("official/sample", "official", "sample", resolver.SourceKindRegistry, src, samplePkg)
 	s.ctx.DepGraph.Packages["official/sample"] = node
 
 	if err := s.prepareAllPackages(); err != nil {
@@ -515,7 +516,8 @@ func TestApplyPatchesRejectsUserManagedSources(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(appNode.Source.Dir, "local.patch"), []byte(patch), 0644); err != nil {
 		t.Fatal(err)
 	}
-	appNode.Pkg.SetScriptDir(appNode.Source.Dir).AddPatches("local.patch")
+	api.BindSetPackageIdentity(appNode.Pkg, "", "//app", appNode.Source.Dir)
+	appNode.Pkg.AddPatches("local.patch")
 
 	if err := s.prepareAllPackages(); err != nil {
 		t.Fatal(err)
@@ -528,7 +530,7 @@ func TestApplyPatchesRejectsUserManagedSources(t *testing.T) {
 		t.Fatalf("ordinary local source modified = %q, %v", data, err)
 	}
 
-	appNode.Pkg.SetPatches()
+	api.BindSetPackagePatches(appNode.Pkg, nil)
 	pathContainer := "fixture/localmod"
 	pathDir := t.TempDir()
 	s.ctx.DepGraph.Containers[pathContainer] = &resolver.ContainerNode{
@@ -540,7 +542,8 @@ func TestApplyPatchesRejectsUserManagedSources(t *testing.T) {
 		LocalPath: true,
 	}
 	modNode := addNativeMemberNode(s, pathContainer, "", pathDir)
-	modNode.Pkg.SetScriptDir(appNode.Source.Dir).AddPatches("local.patch")
+	api.BindSetPackageIdentity(modNode.Pkg, "", pathContainer, appNode.Source.Dir)
+	modNode.Pkg.AddPatches("local.patch")
 	s.needed[pathContainer] = true
 	if err := s.prepareAllPackages(); err != nil {
 		t.Fatal(err)
@@ -565,7 +568,8 @@ func TestContainerTreeIdentityIncludesSharedMemberPatches(t *testing.T) {
 
 	parent := addNativeMemberNode(s, containerID, "", scriptDir)
 	memberNode := addNativeMemberNode(s, containerID, "member", scriptDir)
-	memberNode.Pkg.SetScriptDir(scriptDir).AddPatches("change.patch")
+	api.BindSetPackageIdentity(memberNode.Pkg, "", member, scriptDir)
+	memberNode.Pkg.AddPatches("change.patch")
 	s.needed = map[string]bool{containerID: true, member: true}
 
 	first, _, err := s.containerTreeIdentity(containerID)
@@ -592,9 +596,10 @@ func TestContainerTreeIdentityIncludesSharedMemberPatches(t *testing.T) {
 		t.Fatalf("own-git member changed the container tree identity: %q, %v", ownGit, err)
 	}
 	memberNode.Pkg.SetGit()
-	memberNode.Pkg.SetPatches()
+	api.BindSetPackagePatches(memberNode.Pkg, nil)
 
-	parent.Pkg.SetScriptDir(scriptDir).AddPatches("change.patch")
+	api.BindSetPackageIdentity(parent.Pkg, "", containerID, scriptDir)
+	parent.Pkg.AddPatches("change.patch")
 	own, _, err := s.containerTreeIdentity(containerID)
 	if err != nil || own == "" {
 		t.Fatalf("root-only patch identity = %q, %v", own, err)
@@ -634,7 +639,8 @@ func TestPrepareContainersUsesSharedTreePatchIdentity(t *testing.T) {
 		Version:  "1.0.0",
 	}
 	memberNode := addNativeMemberNode(s, containerID, "member", filepath.Join(upstream, "member"))
-	memberNode.Pkg.SetScriptDir(scriptDir).AddPatches("change.patch")
+	api.BindSetPackageIdentity(memberNode.Pkg, "", member, scriptDir)
+	memberNode.Pkg.AddPatches("change.patch")
 	s.needed = map[string]bool{member: true}
 
 	if err := s.prepareAllPackages(); err != nil {

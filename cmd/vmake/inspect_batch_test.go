@@ -317,18 +317,18 @@ func Main(p *api.Package) {
 	p.OnConfig(func(c *api.ConfigContext) {
 		fmt.Println("STDOUT_NOISE_CONFIG")
 		c.Option("boom").SetType(api.OptionChoice).SetValues("none", "config", "build").SetDefault("none")
-		c.Option("boom").SetOnApply(func(c *api.ConfigContext, v any) {
-			if v == "config" {
-				panic("config_panic_sentinel")
-			}
-		})
+	})
+	p.OnConfigureDeps(func(c *api.DepConfigContext) {
+		if c.String("boom") == "config" {
+			panic("config_panic_sentinel")
+		}
 	})
 	p.OnBuild(func(c *api.BuildContext) {
 		fmt.Println("STDOUT_NOISE_BUILD")
 		if c.String("boom") == "build" {
 			panic("build_panic_sentinel")
 		}
-		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 
@@ -377,7 +377,7 @@ func TestInspectBatchStrictReadOnlyAndOffline(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 		// Put a .git marker to ensure single inspect's initializeRoot would have created .vmake/.gitignore,
@@ -410,7 +410,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 		before := inspectTree(t, root)
@@ -465,7 +465,7 @@ func Main(p *api.Package) { p.AddRequires("vendor/sdk") }`)
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("sdk").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("sdk").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`,
 		}, "v1.0.0")
@@ -475,7 +475,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("vendor/sdk")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).AddDeps("vendor/sdk:sdk").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("app").SetKind(api.TargetVoid).AddDeps("vendor/sdk:sdk").SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 		writeProjectFile(t, filepath.Join(project, ".vmake", "local.json"), fmt.Sprintf(`{"version":"1","links":{"vendor/sdk":%q}}`, linked))
@@ -518,7 +518,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
 		lbl := c.String("label")
 		seenLabels = append(seenLabels, lbl)
-		t := c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		t := c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 		t.SetMeta("counter", fmt.Sprintf("%d", globalCounter))
 		t.SetMeta("seen_count", fmt.Sprintf("%d", len(seenLabels)))
 		t.SetMeta("label", lbl)

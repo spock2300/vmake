@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/spock2300/vmake/internal/scriptcall"
+	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/lockfile"
 	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -295,17 +296,17 @@ func InspectDepsStatus(ctx *RuntimeContext) (_ *DepsStatusReport, err error) {
 			_, hasLock = ctx.Lock.GetSource(name)
 		}
 		selected := ""
-		if len(node.Pkg.Versions()) > 0 {
+		if len(api.BindPackageVersions(node.Pkg)) > 0 {
 			_, semver, _ := resolver.SplitConstraints(name, node.Constraints)
 			if len(semver) > 0 {
-				selected, _ = node.Pkg.SelectVersionMulti(semver)
+				selected, _ = api.BindPackageSelectVersionMulti(node.Pkg, semver)
 			} else {
-				selected, _ = node.Pkg.SelectVersion("")
+				selected, _ = api.BindPackageSelectVersion(node.Pkg, "")
 			}
 		}
 		packages = append(packages, inspectGitDepStatus(ctx, store, depStatusInput{
 			section: resolver.LockSectionSource, name: name, source: "git", treeKey: spec.Key,
-			nativeVersion: selected, urls: node.Pkg.GitURLs(),
+			nativeVersion: selected, urls: api.BindPackageGitURLs(node.Pkg),
 			constraints: constraints, pinned: pinned, hasLock: hasLock,
 		}))
 	}

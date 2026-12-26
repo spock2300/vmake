@@ -131,15 +131,15 @@ func TestManifestRecordsNativeContainerWithoutMemberDuplication(t *testing.T) {
 		{"native/root", ""},
 		{"native/root/sub", "sub"},
 	} {
-		src := buildscript.NewSource(item.id, "build.go", t.TempDir(), api.SourceRemote)
+		src := buildscript.NewSource(item.id, "build.go", t.TempDir(), true)
 		src.Container = "native/root"
 		src.RelPath = item.rel
 		r.Graph().Packages[item.id] = resolver.NewPackageNode(item.id, "native/root", item.rel, resolver.SourceKindNative, src, api.NewPackage())
 	}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Paths: &pipeline.Paths{ProjectDir: t.TempDir()}}
-	result := &BuildResult{InstalledPkgs: map[string]*api.InstalledPackage{
-		"native/root":     {Version: "1.0.0"},
-		"native/root/sub": {Version: "1.0.0"},
+	result := &BuildResult{InstalledVersions: map[string]string{
+		"native/root":     "1.0.0",
+		"native/root/sub": "1.0.0",
 	}}
 	prefix := t.TempDir()
 	if err := pipeline.WriteManifest(ctx, result, prefix); err != nil {
@@ -182,10 +182,10 @@ func TestCheckoutManifestLocalsSkipsManagedGitSources(t *testing.T) {
 	runGitLine(t, project, "commit", "-q", "-m", "v2")
 
 	managed := resolver.NewPackageNode("//managed", api.LocalContainerID, "managed", resolver.SourceKindLocal,
-		buildscript.NewSource("//managed", "build.go", project, api.SourceLocal), api.NewPackage().
+		buildscript.NewSource("//managed", "build.go", project, false), api.NewPackage().
 			SetGit("https://example.invalid/upstream.git"))
 	plain := resolver.NewPackageNode("//plain", api.LocalContainerID, "plain", resolver.SourceKindLocal,
-		buildscript.NewSource("//plain", "build.go", project, api.SourceLocal), api.NewPackage())
+		buildscript.NewSource("//plain", "build.go", project, false), api.NewPackage())
 	ctx := &RuntimeContext{Context: context.Background(), WorkDir: root, DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
 		"//managed": managed,
 		"//plain":   plain,
@@ -291,7 +291,7 @@ func TestCheckoutManifestLocalsRejectsPathNotMatchingPackage(t *testing.T) {
 	}
 	ctx := &RuntimeContext{Context: context.Background(), WorkDir: root, DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
 		"//plain": resolver.NewPackageNode("//plain", api.LocalContainerID, "plain", resolver.SourceKindLocal,
-			buildscript.NewSource("//plain", "build.go", project, api.SourceLocal), api.NewPackage()),
+			buildscript.NewSource("//plain", "build.go", project, false), api.NewPackage()),
 	}}}
 	entry := installManifestEntry{Name: "//plain", Source: "local", Ref: strings.Repeat("0", 40), Path: "other"}
 	if err := pipeline.CheckoutManifestLocals(ctx, &installManifest{Packages: []installManifestEntry{entry}}); err == nil {

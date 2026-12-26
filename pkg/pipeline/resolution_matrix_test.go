@@ -13,20 +13,20 @@ import (
 const pinnedCommit = "0123456789abcdef0123456789abcdef01234567"
 
 func resolutionNode(name string, local bool, versions map[string]string) *resolver.PackageNode {
-	origin := api.SourceRemote
+	remote := !local
 	container := "repo/pkg"
 	rel := ""
 	kind := resolver.SourceKindNative
 	if local {
-		origin = api.SourceLocal
 		container = api.LocalContainerID
 		rel = strings.TrimPrefix(name, "//")
 		kind = resolver.SourceKindLocal
 	}
-	src := buildscript.NewSource(name, "/src/"+rel+"/build.go", "/src/"+rel, origin)
+	src := buildscript.NewSource(name, "/src/"+rel+"/build.go", "/src/"+rel, remote)
 	src.Container = container
 	src.RelPath = rel
-	pkg := api.NewPackage().SetName(name).SetVersions(versions)
+	pkg := api.BindNewTestPackage(name, "")
+	api.BindSetPackageVersions(pkg, versions)
 	if local {
 		pkg.SetGit("https://example.invalid/" + rel + ".git")
 	}

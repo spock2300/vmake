@@ -26,7 +26,7 @@ func TestManifestLocalProvenanceUsesProjectWorktrees(t *testing.T) {
 	result := &BuildResult{PkgDirs: map[string]*api.PkgDirs{}}
 	for _, rel := range []string{"", "lib", "managed", "nested"} {
 		name, dir := "//"+rel, filepath.Join(project, rel)
-		src := buildscript.NewSource(name, "build.go", dir, api.SourceLocal)
+		src := buildscript.NewSource(name, "build.go", dir, false)
 		ctx.DepGraph.Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.NewPackage())
 		ctx.DepGraph.Order = append(ctx.DepGraph.Order, name)
 		result.PkgDirs[name] = &api.PkgDirs{SourceDir: dir}

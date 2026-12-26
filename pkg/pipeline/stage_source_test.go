@@ -97,8 +97,8 @@ func TestPrepareAllPackagesPrintsDownloadHeadingForRemoteSource(t *testing.T) {
 		Versions: map[string]string{"1.0.0": "v1.0.0"},
 	}
 	node := resolver.NewPackageNode("native/sample", "native/sample", "", resolver.SourceKindNative,
-		buildscript.NewSource("native/sample", filepath.Join(upstream, "build.go"), upstream, api.SourceRemote),
-		api.NewPackage().SetRepo("native").SetName("sample"))
+		buildscript.NewSource("native/sample", filepath.Join(upstream, "build.go"), upstream, true),
+		api.BindNewPackageRef("native", "sample"))
 	s.ctx.DepGraph.Packages["native/sample"] = node
 	s.ctx.Pins = map[string]string{"native/sample": "1.0.0"}
 

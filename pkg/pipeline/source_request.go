@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/repo"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -18,7 +19,7 @@ func (s *sourceStage) sourceSpecFor(name string, node *resolver.PackageNode) (re
 	spec.Ref = ref
 	spec.Commit = expected
 	spec.PatchHash = s.patchHashes[name]
-	spec.Submodules = node.Pkg.Submodules()
+	spec.Submodules = api.BindPackageSubmodules(node.Pkg)
 	spec.Refresh = s.rc.ctx.isLockIgnoredFor(name)
 	if spec.Version == "" && spec.Commit == "" {
 		spec.Ref = ""

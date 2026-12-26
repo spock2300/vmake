@@ -135,7 +135,7 @@ func TestBuiltinSwitchedPresetUsesProtectedGeneration(t *testing.T) {
 		t.Skip("POSIX make fixture")
 	}
 	dir := t.TempDir()
-	entry := kconfigTestEntry().SetSrcDir(dir).AddPreset("new")
+	entry := writeKConfigTestEntryIn(t, dir, defaultKConfigSchema).AddPreset("new")
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("new:\n\t@echo CONFIG_NET=n > .config\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestPresetIgnoringCustomConfigCannotReuseOldText(t *testing.T) {
 		t.Skip("POSIX make fixture")
 	}
 	dir := t.TempDir()
-	entry := kconfigTestEntry().SetSrcDir(dir).SetConfigPath("custom.config").AddPreset("new")
+	entry := writeKConfigTestEntryIn(t, dir, defaultKConfigSchema).SetConfigPath("custom.config").AddPreset("new")
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte("new:\n\t@echo CONFIG_NET=n > .config\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestEnsureConfigUsesSelectedMakeInsteadOfMenuconfig(t *testing.T) {
 	if err := os.WriteFile(configPath, nil, 0644); err != nil {
 		t.Fatal(err)
 	}
-	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config").SelectPreset("selected_defconfig").SetMenuconfigCmd("not-the-make-program", "menuconfig").SetKConfigPatches(map[string]string{"CONFIG_TEST=n": "CONFIG_TEST=y"})
+	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config").SetDefaultPreset("selected_defconfig").SetMenuconfigCmd("not-the-make-program", "menuconfig").SetKConfigPatches(map[string]string{"CONFIG_TEST=n": "CONFIG_TEST=y"})
 	if err := kconfig.StageEdit(entry, dir, kconfig.StageInput{}, fixedMake(makePath)); err != nil {
 		t.Fatalf("ensure config: %+v", err)
 	}
@@ -224,7 +224,7 @@ func TestEnsureConfigUsesSelectedMakeInsteadOfMenuconfig(t *testing.T) {
 
 func TestEnsureConfigFailureIncludesCommand(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "missing make")
-	entry := (&api.KConfigEntry{}).SetConfigPath(".config").SelectPreset("project_defconfig")
+	entry := (&api.KConfigEntry{}).SetConfigPath(".config").SetDefaultPreset("project_defconfig")
 	err := kconfig.StageEdit(entry, t.TempDir(), kconfig.StageInput{}, fixedMake(program))
 	if err == nil || !strings.Contains(err.Error(), "missing make") || !strings.Contains(err.Error(), "project_defconfig") {
 		t.Fatalf("error = %v", err)
@@ -254,7 +254,7 @@ func TestMakeIsResolvedOnlyForPresetOrDefaultMenuconfig(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config").SelectPreset(test.preset)
+			entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config").SetDefaultPreset(test.preset)
 			if test.custom {
 				entry.SetMenuconfigCmd("custom-menuconfig", "--config", ".config")
 			}
@@ -288,7 +288,7 @@ func TestCustomMenuconfigStartsWithoutMake(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".config"), []byte("CONFIG_TEST=y\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config").SelectPreset("selected_defconfig").SetMenuconfigCmd(exe, "-test.run=^$")
+	entry := (&api.KConfigEntry{}).SetSrcDir(dir).SetConfigPath(".config").SetDefaultPreset("selected_defconfig").SetMenuconfigCmd(exe, "-test.run=^$")
 	m := Model{
 		workDir: dir, selectedPkg: "firmware",
 	}

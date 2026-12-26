@@ -23,7 +23,7 @@ func Main(p *api.Package) {
 	p.AddRequires("//core")
 	`+extraAppBuild+`
 	p.OnBuild(func(c *api.BuildContext) {
-		t := c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
+		t := c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error {
 			return os.WriteFile("compiled_marker.txt", []byte("ran"), 0644)
 		})
 		t.AddDeps("//core:core")
@@ -34,14 +34,14 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//hal")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("core").SetKind(api.TargetVoid).AddDeps("//hal:hal").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("core").SetKind(api.TargetVoid).AddDeps("//hal:hal").SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "hal", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("hal").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("hal").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	return project
@@ -184,12 +184,12 @@ func TestVisibilityEdgeMatrix(t *testing.T) {
 	}{
 		{
 			name:          "AddDeps_target_only_normalized",
-			targetBody:    `c.Target("app").SetKind(api.TargetVoid).AddDeps("//hal:hal").SetBuildFunc(func(*api.Package) error { return nil })`,
+			targetBody:    `c.Target("app").SetKind(api.TargetVoid).AddDeps("//hal:hal").SetBuildFunc(func(*api.ActionContext) error { return nil })`,
 			wantNoTargets: 0, wantWithTarget: 1,
 		},
 		{
 			name:          "AddPrivateDeps_normalized",
-			targetBody:    `c.Target("app").SetKind(api.TargetVoid).AddPrivateDeps("//hal:hal").SetBuildFunc(func(*api.Package) error { return nil })`,
+			targetBody:    `c.Target("app").SetKind(api.TargetVoid).AddPrivateDeps("//hal:hal").SetBuildFunc(func(*api.ActionContext) error { return nil })`,
 			wantNoTargets: 0, wantWithTarget: 1,
 		},
 		{
@@ -200,13 +200,13 @@ func TestVisibilityEdgeMatrix(t *testing.T) {
 		{
 			name:          "UseRequires_normalized",
 			extraRequire:  `p.AddRequires("//hal")`,
-			targetBody:    `c.Target("app").SetKind(api.TargetVoid).UseRequires().SetBuildFunc(func(*api.Package) error { return nil })`,
+			targetBody:    `c.Target("app").SetKind(api.TargetVoid).UseRequires().SetBuildFunc(func(*api.ActionContext) error { return nil })`,
 			wantNoTargets: 1, wantWithTarget: 1,
 		},
 		{
 			name:          "UseTargetOutput_intra_unit_normalized",
 			extraRequire:  `p.AddRequires("//hal")`,
-			targetBody:    `t := c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil }); _ = t.UseTargetOutput("//hal:gen")`,
+			targetBody:    `t := c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil }); _ = t.UseTargetOutput("//hal:gen")`,
 			wantNoTargets: 1, wantWithTarget: 1,
 		},
 		{
@@ -242,7 +242,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//hal")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("core").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("core").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 			writeProjectFile(t, filepath.Join(project, "hal", "h.c"), "int hal(void){return 1;}\n")
@@ -252,7 +252,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
 		c.Target("hal").SetKind(api.TargetStatic).AddFiles("h.c")
 		c.Target("obj").SetKind(api.TargetObject).AddFiles("h.c")
-		c.Target("gen").SetKind(api.TargetVoid).AddOutputs("out.txt").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("gen").SetKind(api.TargetVoid).AddOutputs("out.txt").SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 			outNT, _, codeNT := runCLI(t, project, state, env, "inspect", "--no-targets")
@@ -305,7 +305,7 @@ func Main(p *api.Package) {
 		}
 	})
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "mid", "build.go"), `package main
@@ -317,21 +317,21 @@ func Main(p *api.Package) {
 	p.AddRequires("//safe")
 	p.AddRequiresIf(api.Enabled("want_bad"), "//bad")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("mid").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("mid").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "safe", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("safe").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("safe").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "bad", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("bad").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("bad").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 
@@ -377,14 +377,14 @@ func TestVisibilityMultiUnitCrossUnitTargetOutputAndDeterministicSort(t *testing
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("img").SetKind(api.TargetVoid).AddOutputs("boot.bin").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("img").SetKind(api.TargetVoid).AddOutputs("boot.bin").SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "shared", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("s").SetKind(api.TargetVoid).AddOutputs("s.bin").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("s").SetKind(api.TargetVoid).AddOutputs("s.bin").SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "b", "build.go"), `package main
@@ -392,7 +392,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//secret")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	// z_unit's //pack consumes @boot://secret:img via cross-unit UseTargetOutput (violates BOTH rule-a and rule-z!).
@@ -400,7 +400,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		t := c.Target("pack").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		t := c.Target("pack").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 		_ = t.UseTargetOutput("@boot://secret:img")
 	})
 }`)
@@ -480,9 +480,9 @@ func Main(p *api.Package) {
 	})
 	p.OnBuild(func(c *api.BuildContext) {
 		if c.String("role") == "producer" {
-			c.Target("prod").SetKind(api.TargetVoid).AddOutputs("p.bin").SetBuildFunc(func(*api.Package) error { return nil })
+			c.Target("prod").SetKind(api.TargetVoid).AddOutputs("p.bin").SetBuildFunc(func(*api.ActionContext) error { return nil })
 		} else {
-			t := c.Target("cons").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+			t := c.Target("cons").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 			_ = t.UseTargetOutput("@u1://shared:prod")
 		}
 	})
@@ -507,14 +507,14 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//b")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("a").SetKind(api.TargetVoid).AddDeps("//b:b").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("a").SetKind(api.TargetVoid).AddDeps("//b:b").SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "sdk", "b", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("b").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 
@@ -535,7 +535,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("vendor/sdk/a")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).AddDeps("vendor/sdk/a:a").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("app").SetKind(api.TargetVoid).AddDeps("vendor/sdk/a:a").SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 
@@ -575,7 +575,7 @@ func TestVisibilityConfigErrorFailClosedAcrossCommands(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 
@@ -628,7 +628,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//core", "//hal")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("root_app").SetKind(api.TargetVoid).AddDeps("//core:core", "//core:missing_target").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("root_app").SetKind(api.TargetVoid).AddDeps("//core:core", "//core:missing_target").SetBuildFunc(func(*api.ActionContext) error { return nil })
 		c.Target("root_test").SetKind(api.TargetBinary).SetTest(true).AddFiles("t.c").AddDeps("//hal:hal")
 	})
 }`)
@@ -637,7 +637,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("core").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("core").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "hal", "h.c"), "int hal(void){return 1;}\n")
@@ -677,7 +677,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//core")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("root_app").SetKind(api.TargetVoid).AddDeps("//core:core").SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("root_app").SetKind(api.TargetVoid).AddDeps("//core:core").SetBuildFunc(func(*api.ActionContext) error { return nil })
 		c.Target("root_test").SetKind(api.TargetBinary).SetTest(true).AddFiles("t.c").AddDeps("//hal:hal")
 	})
 }`)
@@ -686,7 +686,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//hal")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("core").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("core").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "vmake.json"), `{

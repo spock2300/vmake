@@ -28,87 +28,13 @@ func addNativeMemberNode(s *buildPhaseState, containerID, rel, dir string) *reso
 			Commit:  "resolved-commit",
 		}
 	}
-	src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+	src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, true)
 	src.Container = containerID
 	src.RelPath = rel
-	node := resolver.NewPackageNode(name, containerID, rel, resolver.SourceKindNative, src, api.NewPackage().SetName(name))
+	node := resolver.NewPackageNode(name, containerID, rel, resolver.SourceKindNative, src, api.BindNewTestPackage(name, ""))
 	s.ctx.DepGraph.Packages[name] = node
 	s.ctx.DepGraph.Order = append(s.ctx.DepGraph.Order, name)
 	return node
-}
-
-func TestComputeDepOutputResolvesIntraContainerRef(t *testing.T) {
-	s := sessionFixture(t)
-	s.allTargets = make(map[string]map[string]*api.Target)
-	containerID := "native/root"
-	tool := "native/root/tool"
-	lib := "native/root/lib"
-	toolDir := filepath.Join(canonicalTempDir(t), "tool")
-	libDir := filepath.Join(canonicalTempDir(t), "lib")
-	addNativeMemberNode(s, containerID, "tool", toolDir)
-	addNativeMemberNode(s, containerID, "lib", libDir)
-	s.needed[tool] = true
-	s.needed[lib] = true
-	s.pkgDirs[tool] = &api.PkgDirs{SourceDir: toolDir, BuildDir: filepath.Join(canonicalTempDir(t), "tool-out")}
-	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: libDir, BuildDir: filepath.Join(canonicalTempDir(t), "lib-out")}
-	target := api.NewTargetRegistry().Target("utils").SetKind(api.TargetStatic)
-	s.allTargets[lib] = map[string]*api.Target{"utils": target}
-
-	want := filepath.Join(s.pkgDirs[lib].BuildDir,
-		api.TargetFilename(api.TargetStatic, "utils", s.cfg.Platform.OSOrHost()))
-	if got := s.computeDepOutput(tool, "//lib:utils"); got != want {
-		t.Fatalf("intra-container target ref = %q, want %q", got, want)
-	}
-	if got := s.computeDepOutput(tool, lib+":utils"); got != want {
-		t.Fatalf("full target ref = %q, want %q", got, want)
-	}
-	if got := s.computeDepOutput(tool, "//lib"); got != want {
-		t.Fatalf("intra-container bare ref = %q, want %q", got, want)
-	}
-	if got := s.computeDepOutput(tool, "//missing:utils"); got != "" {
-		t.Fatalf("missing package = %q, want empty", got)
-	}
-	if got := s.computeDepOutput(tool, "//lib:missing"); got != "" {
-		t.Fatalf("missing target = %q, want empty", got)
-	}
-}
-
-func TestComputeDepOutputSamePkgAndSingleOutputVoid(t *testing.T) {
-	s := sessionFixture(t)
-	s.allTargets = make(map[string]map[string]*api.Target)
-	appDir := canonicalTempDir(t)
-	appBuild := filepath.Join(canonicalTempDir(t), "app-out")
-	s.pkgDirs["//app"] = &api.PkgDirs{SourceDir: appDir, BuildDir: appBuild}
-
-	buildCtx := api.NewBuildContext("//app", nil)
-	buildCtx.Target("core").SetKind(api.TargetStatic)
-	buildCtx.Target("gen_one").SetKind(api.TargetVoid).AddNamedOutput("hdr", filepath.Join(appBuild, "gen.h"))
-	buildCtx.Target("gen_two").SetKind(api.TargetVoid).AddOutputs(filepath.Join(appBuild, "a"), filepath.Join(appBuild, "b"))
-	buildCtx.Target("gen_zero").SetKind(api.TargetVoid)
-
-	wantCore := filepath.Join(appBuild, api.TargetFilename(api.TargetStatic, "core", s.cfg.Platform.OSOrHost()))
-	if got := s.computeDepOutputFor("//app", buildCtx, ":core"); got != wantCore {
-		t.Fatalf("same-pkg :core = %q, want %q", got, wantCore)
-	}
-	if got := s.computeDepOutputFor("//app", buildCtx, "core"); got != wantCore {
-		t.Fatalf("same-pkg core = %q, want %q", got, wantCore)
-	}
-	wantGen := filepath.Join(appBuild, "gen.h")
-	if got := s.computeDepOutputFor("//app", buildCtx, ":gen_one"); got != wantGen {
-		t.Fatalf("single-output void :gen_one = %q, want %q", got, wantGen)
-	}
-	if got := s.computeDepOutputFor("//app", buildCtx, ":gen_two"); got != "" {
-		t.Fatalf("multi-output void :gen_two = %q, want empty", got)
-	}
-	if got := s.computeDepOutputFor("//app", buildCtx, ":gen_zero"); got != "" {
-		t.Fatalf("zero-output void :gen_zero = %q, want empty", got)
-	}
-	if got := s.computeDepOutputFor("//app", buildCtx, ":missing"); got != "" {
-		t.Fatalf("missing same-pkg target = %q, want empty", got)
-	}
-	if got := s.computeDepBuildDirFor("//app", buildCtx, ":gen_zero"); got != appBuild {
-		t.Fatalf("zero-output void DepBuildDir :gen_zero = %q, want %q", got, appBuild)
-	}
 }
 
 func TestTargetOutputBuildAndDryRun(t *testing.T) {
@@ -170,6 +96,27 @@ func TestTargetOutputBuildAndDryRun(t *testing.T) {
 		t.Fatalf("cross-pkg named multi void = (%q, %v)", got, err)
 	}
 
+	containerID := "native/root"
+	tool := "native/root/tool"
+	lib := "native/root/lib"
+	toolNode := addNativeMemberNode(s, containerID, "tool", filepath.Join(canonicalTempDir(t), "tool"))
+	addNativeMemberNode(s, containerID, "lib", filepath.Join(canonicalTempDir(t), "lib"))
+	toolNode.Deps = []string{lib}
+	libBuild := filepath.Join(canonicalTempDir(t), "lib-out")
+	s.pkgDirs[tool] = &api.PkgDirs{SourceDir: toolNode.Source.Dir, BuildDir: filepath.Join(canonicalTempDir(t), "tool-out")}
+	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: canonicalTempDir(t), BuildDir: libBuild}
+	s.allTargets[lib] = map[string]*api.Target{
+		"utils": api.NewTargetRegistry().Target("utils").SetKind(api.TargetStatic),
+	}
+	toolCtx := api.NewBuildContext(tool, nil)
+	wantUtils := filepath.Join(libBuild, api.TargetFilename(api.TargetStatic, "utils", s.cfg.Platform.OSOrHost()))
+	if got, err := s.resolveTargetOutput(tool, toolCtx, nil, "//lib:utils", ""); err != nil || got != wantUtils {
+		t.Fatalf("intra-container //lib:utils = (%q, %v), want %q", got, err, wantUtils)
+	}
+	if got, err := s.resolveTargetOutput(tool, toolCtx, nil, lib+":utils", ""); err != nil || got != wantUtils {
+		t.Fatalf("full ref %s:utils = (%q, %v), want %q", lib, got, err, wantUtils)
+	}
+
 	// Error cases
 	for _, tc := range []struct {
 		desc string
@@ -189,7 +136,7 @@ func TestTargetOutputBuildAndDryRun(t *testing.T) {
 	}
 }
 
-func TestComputeDepPackageDirResolvesPackageDirectory(t *testing.T) {
+func TestComputeDepSourceDirResolvesPackageSourceAndValidatesDirectDeps(t *testing.T) {
 	s := sessionFixture(t)
 	app := s.ctx.DepGraph.Packages["//app"]
 	s.ctx.activeDeps = nil
@@ -199,39 +146,46 @@ func TestComputeDepPackageDirResolvesPackageDirectory(t *testing.T) {
 	}
 	s.srcCodeDirs["//dep"] = filepath.Join(canonicalTempDir(t), "local-upstream")
 	app.Deps = []string{"//dep"}
-	if got := s.computeDepPackageDir("//app", "//dep"); got != localDir {
-		t.Fatalf("local dependency package dir = %q, want %q", got, localDir)
-	}
-	if got := s.computeDepPackageDir("//app", "//dep:lib"); got != localDir {
-		t.Fatalf("local dependency target ref package dir = %q, want %q", got, localDir)
-	}
-	if got := s.computeDepSrcDir("//app", "//dep"); got != s.srcCodeDirs["//dep"] {
+	if got := s.computeDepSourceDir("//app", "//dep"); got != s.srcCodeDirs["//dep"] {
 		t.Fatalf("local dependency source dir = %q, want %q", got, s.srcCodeDirs["//dep"])
+	}
+	if got := s.computeDepSourceDir("//app", "//dep:lib"); got != s.srcCodeDirs["//dep"] {
+		t.Fatalf("local dependency target ref source dir = %q, want %q", got, s.srcCodeDirs["//dep"])
 	}
 
 	containerID := "native/root"
+	tool := "native/root/tool"
 	lib := "native/root/lib"
+	toolDir := filepath.Join(canonicalTempDir(t), "tool")
 	recipeDir := canonicalTempDir(t)
 	upstreamDir := filepath.Join(canonicalTempDir(t), "upstream")
+	toolNode := addNativeMemberNode(s, containerID, "tool", toolDir)
 	addNativeMemberNode(s, containerID, "lib", recipeDir)
+	toolNode.Deps = []string{lib}
+	s.pkgDirs[tool] = &api.PkgDirs{SourceDir: toolDir, BuildDir: canonicalTempDir(t)}
 	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: recipeDir, BuildDir: canonicalTempDir(t)}
 	s.srcCodeDirs[lib] = upstreamDir
 	app.Deps = append(app.Deps, lib)
-	if got := s.computeDepPackageDir("//app", lib+":utils"); got != recipeDir {
-		t.Fatalf("native dependency package dir = %q, want recipe dir %q", got, recipeDir)
-	}
-	if got := s.computeDepSrcDir("//app", lib); got != upstreamDir {
+	if got := s.computeDepSourceDir("//app", lib); got != upstreamDir {
 		t.Fatalf("native dependency source dir = %q, want upstream dir %q", got, upstreamDir)
+	}
+	if got := s.computeDepSourceDir(tool, "//lib"); got != upstreamDir {
+		t.Fatalf("intra-container package ref = %q, want %q", got, upstreamDir)
+	}
+	if got := s.computeDepSourceDir(tool, lib+":utils"); got != upstreamDir {
+		t.Fatalf("full package ref = %q, want %q", got, upstreamDir)
 	}
 
 	registry := "official/zlib"
 	registryDir := canonicalTempDir(t)
-	registrySrc := buildscript.NewSource(registry, filepath.Join(registryDir, "build.go"), registryDir, api.SourceRemote)
-	s.ctx.DepGraph.Packages[registry] = resolver.NewPackageNode(registry, "official", "zlib", resolver.SourceKindRegistry, registrySrc, api.NewPackage().SetName(registry))
+	registryUpstream := filepath.Join(canonicalTempDir(t), "zlib-src")
+	registrySrc := buildscript.NewSource(registry, filepath.Join(registryDir, "build.go"), registryDir, true)
+	s.ctx.DepGraph.Packages[registry] = resolver.NewPackageNode(registry, "official", "zlib", resolver.SourceKindRegistry, registrySrc, api.BindNewTestPackage(registry, ""))
 	s.pkgDirs[registry] = &api.PkgDirs{SourceDir: registryDir, BuildDir: canonicalTempDir(t)}
+	s.srcCodeDirs[registry] = registryUpstream
 	app.Deps = append(app.Deps, registry)
-	if got := s.computeDepPackageDir("//app", registry); got != registryDir {
-		t.Fatalf("registry dependency package dir = %q, want %q", got, registryDir)
+	if got := s.computeDepSourceDir("//app", registry); got != registryUpstream {
+		t.Fatalf("registry dependency source dir = %q, want %q", got, registryUpstream)
 	}
 
 	func() {
@@ -245,35 +199,8 @@ func TestComputeDepPackageDirResolvesPackageDirectory(t *testing.T) {
 			t.Fatal("non-direct dependency did not panic")
 		}()
 		app.Deps = []string{"//dep"}
-		s.computeDepPackageDir("//app", registry)
+		s.computeDepSourceDir("//app", registry)
 	}()
-}
-
-func TestComputeDepSrcDirResolvesPackageSource(t *testing.T) {
-	s := sessionFixture(t)
-	containerID := "native/root"
-	tool := "native/root/tool"
-	lib := "native/root/lib"
-	toolDir := filepath.Join(canonicalTempDir(t), "tool")
-	libDir := filepath.Join(canonicalTempDir(t), "lib")
-	addNativeMemberNode(s, containerID, "tool", toolDir)
-	addNativeMemberNode(s, containerID, "lib", libDir)
-	s.needed[tool] = true
-	s.needed[lib] = true
-	s.pkgDirs[tool] = &api.PkgDirs{SourceDir: toolDir, BuildDir: canonicalTempDir(t)}
-	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: libDir, BuildDir: canonicalTempDir(t)}
-	upstream := filepath.Join(canonicalTempDir(t), "third_party", "lib", "src")
-	s.srcCodeDirs[lib] = upstream
-
-	if got := s.computeDepSrcDir(tool, "//lib"); got != upstream {
-		t.Fatalf("intra-container package ref = %q, want %q", got, upstream)
-	}
-	if got := s.computeDepSrcDir(tool, lib+":utils"); got != upstream {
-		t.Fatalf("full package ref = %q, want %q", got, upstream)
-	}
-	if got := s.computeDepSrcDir(tool, "//missing"); got != "" {
-		t.Fatalf("missing package = %q, want empty", got)
-	}
 }
 
 func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
@@ -282,12 +209,12 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 	tool := "native/root/tool"
 	lib := "native/root/lib"
 	toolNode := addNativeMemberNode(s, containerID, "tool", filepath.Join(canonicalTempDir(t), "tool"))
-	libPkg := api.NewPackage().SetName(lib)
+	libPkg := api.BindNewTestPackage(lib, "")
 	cfgCtx := api.NewConfigContext(lib)
 	cfgCtx.Option("feature").SetType(api.OptionBool).SetDefault(true)
 	libBuildCtx := api.NewBuildContext(lib, map[string]any{"feature": true})
-	libBuildCtx.SetOptions(cfgCtx.GetOptions())
-	libSrc := buildscript.NewSource(lib, "build.go", canonicalTempDir(t), api.SourceRemote)
+	api.BindSetBuildContextOptions(libBuildCtx, api.BindConfigOptions(cfgCtx))
+	libSrc := buildscript.NewSource(lib, "build.go", canonicalTempDir(t), true)
 	libSrc.Container = containerID
 	libSrc.RelPath = "lib"
 	s.ctx.DepGraph.Packages[lib] = resolver.NewPackageNode(lib, containerID, "lib", resolver.SourceKindNative, libSrc, libPkg)
@@ -295,21 +222,27 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 
 	for _, defines := range []bool{false, true} {
 		t.Run(map[bool]string{false: "header-only", true: "defines"}[defines], func(t *testing.T) {
-			node := resolver.NewPackageNode(tool, containerID, "tool", resolver.SourceKindNative, toolNode.Source, api.NewPackage().SetName(tool))
+			node := resolver.NewPackageNode(tool, containerID, "tool", resolver.SourceKindNative, toolNode.Source, api.BindNewTestPackage(tool, ""))
+			node.Pkg.OnBuild(func(buildCtx *api.BuildContext) {
+				buildCtx.Target("app").SetKind(api.TargetStatic)
+				if defines {
+					buildCtx.GenerateConfigHeader()
+					buildCtx.GenerateConfigDefines("//lib")
+				} else {
+					buildCtx.GenerateConfigHeader("//lib")
+				}
+			})
 			res, err := api.BindEvalBuild(api.BindBuildInput{Facts: testBuildFacts(t, node.Pkg, tool, "")})
 			if err != nil {
 				t.Fatalf("BindEvalBuild: %v", err)
 			}
 			buildCtx := res.Ctx
-			target := buildCtx.Target("app").SetKind(api.TargetStatic)
-			buildCtx.GenerateConfigHeader()
-			if defines {
-				buildCtx.GenerateConfigDefines()
+			if err := applyBuildContextConfig(buildCtx, node, s.ctx, tool, allBuildCtxs, true); err != nil {
+				t.Fatalf("applyBuildContextConfig: %v", err)
 			}
-			buildCtx.ImportConfig("//lib")
-			applyBuildContextConfig(buildCtx, node, s.ctx, tool, allBuildCtxs, true)
+			target := api.BindBuildContextTargets(buildCtx)["app"]
 
-			if got := buildCtx.ImportConfigs(); !reflect.DeepEqual(got, []string{lib}) {
+			if got := api.BindBuildContextImportConfigs(buildCtx); !reflect.DeepEqual(got, []string{lib}) {
 				t.Fatalf("import configs = %v, want [%s]", got, lib)
 			}
 			if defines {
@@ -319,7 +252,7 @@ func TestApplyBuildContextConfigResolvesIntraContainerImports(t *testing.T) {
 			} else if got := target.Defines(); len(got) != 0 {
 				t.Fatalf("header-only path injected defines: %v", got)
 			}
-			if !buildCtx.GenConfigHeader() {
+			if !api.BindBuildContextGenConfigHeader(buildCtx) {
 				t.Fatal("config header flag was not persisted")
 			}
 		})
@@ -415,11 +348,11 @@ func TestPreparePackagesNestedNativeMember(t *testing.T) {
 
 func TestRemoteOwnerAndMemberPathNested(t *testing.T) {
 	r := resolver.NewResolver(nil, canonicalTempDir(t))
-	src := buildscript.NewSource("native/root/a/b", "build.go", canonicalTempDir(t), api.SourceRemote)
+	src := buildscript.NewSource("native/root/a/b", "build.go", canonicalTempDir(t), true)
 	src.Container = "native/root"
 	src.RelPath = "a/b"
 	r.Graph().Packages["native/root/a/b"] = resolver.NewPackageNode("native/root/a/b", "native/root", "a/b", resolver.SourceKindNative, src, api.NewPackage())
-	rootSrc := buildscript.NewSource("native/root", "build.go", canonicalTempDir(t), api.SourceRemote)
+	rootSrc := buildscript.NewSource("native/root", "build.go", canonicalTempDir(t), true)
 	rootSrc.Container = "native/root"
 	r.Graph().Packages["native/root"] = resolver.NewPackageNode("native/root", "native/root", "", resolver.SourceKindNative, rootSrc, api.NewPackage())
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Paths: &Paths{DepsDir: canonicalTempDir(t)}}

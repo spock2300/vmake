@@ -32,7 +32,7 @@ func Main(p *api.Package) {
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").
 			AddOutputs(marker).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(marker), 0755); err != nil {
 					return err
 				}
@@ -93,7 +93,6 @@ import (
 func Main(p *api.Package) {
 	p.AddRequires("//sdk")
 	p.OnBuild(func(ctx *api.BuildContext) {
-		bootBin := ctx.TargetOutput("@boot://boot:boot")
 		appT := ctx.Target("app").
 			SetKind(api.TargetBinary).
 			AddFiles("main.c").
@@ -105,15 +104,15 @@ func Main(p *api.Package) {
 			SetKind(api.TargetVoid).
 			AddOutputs(bundleOut).
 			SetInstall(true).
-			AddDeps("app").
-			SetBuildFunc(func(p *api.Package) error {
-				info, err := os.Stat(bootBin)
-				if err != nil {
-					return err
-				}
-				return os.WriteFile(bundleOut, []byte(fmt.Sprintf("boot_size=%d\n", info.Size())), 0644)
-			})
-		bundle.UseTargetOutput("@boot://boot:boot")
+			AddDeps("app")
+		bootBin := bundle.UseTargetOutput("@boot://boot:boot")
+		bundle.SetBuildFunc(func(act *api.ActionContext) error {
+			info, err := os.Stat(bootBin)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(bundleOut, []byte(fmt.Sprintf("boot_size=%d\n", info.Size())), 0644)
+		})
 	})
 }
 `,
@@ -274,8 +273,8 @@ func TestMultiUnitSafetyRejections(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput("@b://b:b")
-		ctx.Target("a").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("a.out"))
+		t := ctx.Target("a").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("a.out"))
+		_ = t.UseTargetOutput("@b://b:b")
 	})
 }
 `,
@@ -283,8 +282,8 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput("@a://a:a")
-		ctx.Target("b").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("b.out"))
+		t := ctx.Target("b").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("b.out"))
+		_ = t.UseTargetOutput("@a://a:a")
 	})
 }
 `,
@@ -351,8 +350,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput("@a://a/internal/priv:t")
-		ctx.Target("b").SetKind(api.TargetVoid)
+		ctx.Target("b").SetKind(api.TargetVoid).UseTargetOutput("@a://a/internal/priv:t")
 	})
 }
 `,
@@ -385,8 +383,7 @@ func Main(p *api.Package) {
 		ctx.SetHostPackage(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput("@tools://tools/tool:gen")
-		ctx.Target("host").SetKind(api.TargetVoid)
+		ctx.Target("host").SetKind(api.TargetVoid).UseTargetOutput("@tools://tools/tool:gen")
 	})
 }
 `,
@@ -415,8 +412,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput("@a://a:t")
-		ctx.Target("b").SetKind(api.TargetVoid)
+		ctx.Target("b").SetKind(api.TargetVoid).UseTargetOutput("@a://a:t")
 	})
 }
 `,

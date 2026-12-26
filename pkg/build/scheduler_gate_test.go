@@ -28,7 +28,7 @@ func TestCompileExecutionSharesSchedulerWorkers(t *testing.T) {
 		Graph:      graph,
 		Platform:   api.Platform{OS: runtime.GOOS},
 		Tools:      &ResolvedTools{CC: "cc", CXX: "c++", AR: "ar"},
-		Packages:   map[string]PackageSpec{"p": {Pkg: api.NewPackage().SetName("p"), Layout: &PackageLayout{Dirs: dirs, BuildKey: "k", Ready: true}}},
+		Packages:   map[string]PackageSpec{"p": {Pkg: api.BindNewTestPackage("p", ""), Layout: &PackageLayout{Dirs: dirs, BuildKey: "k", Ready: true}}},
 		RootDir:    dir,
 		NumWorkers: 2,
 	})

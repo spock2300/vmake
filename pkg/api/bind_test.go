@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/internal/buildruntime"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 func testPhaseState(env *runtimeEnv, f BindPhaseFacts) BindPhaseState {
@@ -48,11 +47,6 @@ func testBindBuildRuntime(ctx *BuildContext, f BindPhaseFacts) {
 	ctx.env.cfgVals = ctx.cfgVals
 }
 
-func testBindInstallRuntime(ctx *InstallContext, f BindPhaseFacts) {
-	ctx.env.BindPhaseState = testPhaseState(&ctx.env, f)
-	ctx.env.cfgVals = ctx.cfgVals
-}
-
 func testBindCleanRuntime(ctx *CleanContext, f BindPhaseFacts) {
 	ctx.env.BindPhaseState = testPhaseState(&ctx.env, f)
 	ctx.env.cfgVals = ctx.cfgVals
@@ -80,39 +74,36 @@ func testBindBuildGlobalFlags(ctx *BuildContext, cflags, cxxflags, ldflags, link
 	BindBuildContextSyncFlags(ctx, [4][]string{cflags, cxxflags, ldflags, links})
 }
 
-func testBindBuildToolchain(ctx *BuildContext, tc *toolchain.Toolchain) {
-	ctx.env.tc = tc
-}
-
-func testBindBuildDirs(ctx *BuildContext, dirs PkgDirs, srcCodeDir string) {
-	ctx.env.dirs = dirs
-	if srcCodeDir != "" {
-		ctx.env.srcCodeDir = srcCodeDir
-	}
-}
-
-func TestOptionCallbacksUseDeclaringRecipe(t *testing.T) {
+func TestConfigCallbacksUseDeclaringRecipe(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "options.json"), []byte("yes"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	pkg := NewPackage().SetName("//sub")
+	pkg := NewPackage().setName("//sub")
 	check := func(ctx *ConfigContext) bool {
 		data, err := os.ReadFile("options.json")
 		return err == nil && string(data) == "yes" && ctx.RecipeDir() == dir
 	}
-	applied := false
+	inWhen := false
 	pkg.OnConfig(func(c *ConfigContext) {
 		c.Option("gate").SetDefault(true)
-		c.Option("enabled").SetDefault(true).SetShowIf(Enabled("gate")).SetOnApply(func(c *ConfigContext, _ any) { applied = check(c) })
+		c.Option("enabled").SetDefault(true).SetShowIf(Enabled("gate"))
+		c.When(Enabled("enabled"), func(c *ConfigContext) {
+			inWhen = check(c)
+			c.AddGlobalCFlags("-DENABLED=1")
+		})
 		c.RejectIf(All(Enabled("enabled"), Not(Enabled("gate"))), "enabled requires gate")
 	})
 	res, err := BindEvalConfig(pkg, "//sub", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := BindEvalApply(BindApplyInput{Package: pkg, Options: res.Options}); err != nil || !applied {
-		t.Errorf("OnApply: applied=%t err=%v", applied, err)
+	if !inWhen {
+		t.Error("When callback did not run in declaring recipeDir")
+	}
+	flags, err := BindEvalGlobalFlagRules(res.FlagRules, nil, res.Options)
+	if err != nil || len(flags.CFlags) != 1 || flags.CFlags[0] != "-DENABLED=1" {
+		t.Errorf("FlagRules eval = (%+v, %v), want [-DENABLED=1]", flags, err)
 	}
 	showCond, showOK := res.Options["enabled"].ShowIf()
 	if !showOK {
@@ -127,13 +118,16 @@ func TestOptionCallbacksUseDeclaringRecipe(t *testing.T) {
 }
 
 func TestBindEvalConfigDoesNotMutatePackage(t *testing.T) {
-	pkg := NewPackage().SetName("//chip")
+	pkg := NewPackage().setName("//chip")
 	pkg.OnConfig(func(ctx *ConfigContext) {
 		ctx.SetChipProfile(ChipProfile{Name: "py32", PreferredToolchain: "arm-none-eabi", TargetOS: "none"})
 		ctx.SetDefaultVisibilityHidden()
-		ctx.SetProvidedLinkerScript("flash.ld")
 		ctx.AddGlobalCFlags("-mthumb")
 		ctx.Option("mode").SetDefault("fast")
+		ctx.RequireUnit("boot")
+		ctx.When(Eq("mode", "fast"), func(ctx *ConfigContext) {
+			ctx.RequireUnit("dsp")
+		})
 	})
 
 	res, err := BindEvalConfig(pkg, "//chip", t.TempDir())
@@ -143,8 +137,8 @@ func TestBindEvalConfigDoesNotMutatePackage(t *testing.T) {
 	if !res.HasChipProfile || res.ChipProfile.Name != "py32" {
 		t.Fatalf("ChipProfile = %+v, has=%v", res.ChipProfile, res.HasChipProfile)
 	}
-	if !res.DefaultVisibilityHidden || res.ProvidedLinkerScript != "flash.ld" {
-		t.Fatalf("unexpected visibility/linker: %+v", res)
+	if !res.DefaultVisibilityHidden {
+		t.Fatalf("unexpected visibility: %+v", res)
 	}
 	if len(res.Flags.CFlags) != 1 || res.Flags.CFlags[0] != "-mthumb" {
 		t.Fatalf("Flags = %+v", res.Flags)
@@ -152,50 +146,48 @@ func TestBindEvalConfigDoesNotMutatePackage(t *testing.T) {
 	if res.Options["mode"] == nil {
 		t.Fatal("missing declared option")
 	}
+	if len(res.UnitRequires) != 2 {
+		t.Fatalf("UnitRequires = %+v, want 2 entries", res.UnitRequires)
+	}
+	if err := BindValidateConfigConditions(res.Options, res.RejectRules, res.UnitRequires...); err != nil {
+		t.Fatalf("BindValidateConfigConditions: %v", err)
+	}
 }
 
-func TestBindEvalApplyForbidsChipAndHostMutation(t *testing.T) {
-	t.Run("SetChipProfile rejected in OnApply", func(t *testing.T) {
-		pkg := NewPackage().SetName("//app")
-		opt := NewConfigContext("//app").Option("sel").SetDefault(true)
-		opt.SetOnApply(func(ctx *ConfigContext, _ any) {
-			ctx.SetChipProfile(ChipProfile{Name: "late"})
+func TestConfigContextWhenForbidsTopLevelDeclarations(t *testing.T) {
+	for _, tc := range []struct {
+		op   string
+		call func(*ConfigContext)
+	}{
+		{"SetChipProfile", func(ctx *ConfigContext) { ctx.SetChipProfile(ChipProfile{Name: "late"}) }},
+		{"SetHostPackage", func(ctx *ConfigContext) { ctx.SetHostPackage(true) }},
+		{"SetCompilerIndependent", func(ctx *ConfigContext) { ctx.SetCompilerIndependent(true) }},
+		{"KConfig", func(ctx *ConfigContext) { ctx.KConfig("linux") }},
+		{"Option", func(ctx *ConfigContext) { ctx.Option("late") }},
+		{"GlobalOption", func(ctx *ConfigContext) { ctx.GlobalOption("late") }},
+		{"ToolchainOption", func(ctx *ConfigContext) { ctx.ToolchainOption() }},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			pkg := NewPackage().setName("//app")
+			pkg.OnConfig(func(ctx *ConfigContext) {
+				ctx.Option("sel").SetDefault(true)
+				ctx.When(Enabled("sel"), tc.call)
+			})
+			_, err := BindEvalConfig(pkg, "//app", t.TempDir())
+			if err == nil || !strings.Contains(err.Error(), "cannot call "+tc.op+" inside When") {
+				t.Fatalf("expected When %s error, got %v", tc.op, err)
+			}
 		})
-		_, err := BindEvalApply(BindApplyInput{
-			Package: pkg,
-			Name:    "//app",
-			Options: map[string]*Option{"sel": opt},
-			Values:  map[string]any{"sel": true},
-		})
-		if err == nil || !strings.Contains(err.Error(), "cannot call SetChipProfile inside OnApply") {
-			t.Fatalf("expected OnApply SetChipProfile error, got %v", err)
-		}
-	})
-
-	t.Run("SetHostPackage rejected in OnApply", func(t *testing.T) {
-		pkg := NewPackage().SetName("//tool")
-		opt := NewConfigContext("//tool").Option("sel").SetDefault(true)
-		opt.SetOnApply(func(ctx *ConfigContext, _ any) {
-			ctx.SetHostPackage(true)
-		})
-		_, err := BindEvalApply(BindApplyInput{
-			Package: pkg,
-			Name:    "//tool",
-			Options: map[string]*Option{"sel": opt},
-			Values:  map[string]any{"sel": true},
-		})
-		if err == nil || !strings.Contains(err.Error(), "cannot call SetHostPackage inside OnApply") {
-			t.Fatalf("expected OnApply SetHostPackage error, got %v", err)
-		}
-	})
+	}
 }
 
 func TestBindEvalBuildPassesCallerTargetToTargetOutput(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
+	pkg := NewPackage().setName("//app")
 	pkg.OnBuild(func(ctx *BuildContext) {
 		pack := ctx.Target("pack").SetKind(TargetVoid)
 		pack.UseTargetOutput("@boot://boot:boot", "bin")
-		_ = ctx.TargetOutput("@boot://boot:boot", "bin")
+		verify := ctx.Target("verify").SetKind(TargetVoid)
+		verify.UseOptionalTargetOutput("@boot://boot:boot", "bin")
 	})
 
 	var callers []string
@@ -203,12 +195,9 @@ func TestBindEvalBuildPassesCallerTargetToTargetOutput(t *testing.T) {
 		WorkDir: t.TempDir(),
 		Facts:   testBuildFacts(pkg, "//app", t.TempDir(), t.TempDir()),
 		Callbacks: BindBuildCallbacks{
-			DepOutput:   func(*BuildContext, string) string { return "" },
-			DepBuildDir: func(*BuildContext, string) string { return "" },
-			DepSrcDir:   func(string) string { return "" },
 			TargetOutput: func(_ *BuildContext, caller *Target, ref, name string) (string, error) {
 				if caller == nil {
-					callers = append(callers, "<ctx>")
+					callers = append(callers, "<nil>")
 				} else {
 					callers = append(callers, caller.Name())
 				}
@@ -219,10 +208,182 @@ func TestBindEvalBuildPassesCallerTargetToTargetOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BindEvalBuild: %v", err)
 	}
-	if len(callers) != 2 || callers[0] != "pack" || callers[1] != "<ctx>" {
-		t.Fatalf("callers = %v, want [pack <ctx>]", callers)
+	if len(callers) != 2 || callers[0] != "pack" || callers[1] != "verify" {
+		t.Fatalf("callers = %v, want [pack verify]", callers)
 	}
-	if res.Targets["pack"] == nil {
-		t.Fatal("missing snapshotted pack target")
+	if res.Targets["pack"] == nil || res.Targets["verify"] == nil {
+		t.Fatal("missing snapshotted targets")
+	}
+}
+
+func TestBuildContextAndTargetsFreezeAfterOnBuild(t *testing.T) {
+	pkg := NewPackage().setName("strictpkg")
+	var capturedCtx *BuildContext
+	var capturedTarget *Target
+	pkg.OnBuild(func(ctx *BuildContext) {
+		capturedCtx = ctx
+		capturedTarget = ctx.Target("app").SetKind(TargetBinary).AddFiles("main.c")
+	})
+
+	dir := t.TempDir()
+	res, err := BindEvalBuild(BindBuildInput{
+		WorkDir: dir,
+		Facts:   testBuildFacts(pkg, "strictpkg", dir, dir),
+	})
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+
+	if got := capturedCtx.PackageName(); got != "strictpkg" {
+		t.Fatalf("PackageName = %q", got)
+	}
+	if got := capturedTarget.Name(); got != "app" {
+		t.Fatalf("Target.Name = %q", got)
+	}
+
+	for _, tc := range []struct {
+		op string
+		fn func()
+	}{
+		{"Target", func() { capturedCtx.Target("late") }},
+		{"Target", func() { res.Ctx.Target("late") }},
+		{"SetDefaultFlags", func() { capturedCtx.SetDefaultFlags([]string{"-O2"}, nil, nil) }},
+		{"Warn", func() { capturedCtx.Warn("late warning") }},
+		{"SetCMakeBuildDir", func() { capturedCtx.SetCMakeBuildDir("cm") }},
+		{"SetStagingDir", func() { capturedCtx.SetStagingDir("stage") }},
+		{"SetCMakeBuildType", func() { capturedCtx.SetCMakeBuildType("Release") }},
+		{"GenerateConfigHeader", func() { capturedCtx.GenerateConfigHeader("//dep") }},
+		{"GenerateConfigDefines", func() { capturedCtx.GenerateConfigDefines("//dep") }},
+		{"WriteBuildFile", func() { capturedCtx.WriteBuildFile("late.h", "x") }},
+		{"GenerateFile", func() { capturedCtx.GenerateFile("late.c", func() ([]byte, error) { return nil, nil }) }},
+		{"AddInstalls", func() { capturedCtx.AddInstalls("a", "bin/a") }},
+		{"SetInstallFilter", func() { capturedCtx.SetInstallFilter(nil) }},
+		{"SetKind", func() { capturedTarget.SetKind(TargetStatic) }},
+		{"Add*", func() { capturedTarget.AddFiles("late.c") }},
+		{"Add*", func() { capturedTarget.AddCFlags("-Wall") }},
+		{"Remove*", func() { capturedTarget.RemoveCFlags("-Wall") }},
+		{"AddDeps", func() { capturedTarget.AddDeps("//dep:lib") }},
+		{"SetInstallDir", func() { capturedTarget.SetInstallDir("bin") }},
+		{"SetInstall", func() { capturedTarget.SetInstall(false) }},
+		{"SetBuildFunc", func() { capturedTarget.SetBuildFunc(func(*ActionContext) error { return nil }) }},
+		{"SetMeta", func() { capturedTarget.SetMeta("k", "v") }},
+		{"AddActionInput", func() { capturedTarget.AddActionInput("k", "v") }},
+		{"AddNamedOutput", func() { capturedTarget.AddNamedOutput("extra", "out.bin") }},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			expectBuildScriptError(t, tc.fn, tc.op)
+		})
+	}
+}
+
+func TestAllScriptPhasesPreferRecipeDirAsCWD(t *testing.T) {
+	recipeDir := t.TempDir()
+	upstreamSrc := t.TempDir()
+	buildDir := t.TempDir()
+
+	seen := map[string]string{}
+	record := func(phase string) {
+		wd, err := os.Getwd()
+		if err != nil {
+			t.Fatalf("%s Getwd: %v", phase, err)
+		}
+		seen[phase] = wd
+	}
+
+	pkg := BindNewTestPackage("//ext", recipeDir)
+	pkg.OnConfig(func(*ConfigContext) { record("config") })
+	pkg.OnConfigureDeps(func(*DepConfigContext) { record("configureDeps") })
+	pkg.OnBuild(func(*BuildContext) { record("build") })
+	pkg.OnClean(func(*CleanContext) { record("clean") })
+
+	if _, err := BindEvalConfig(pkg, "//ext", ""); err != nil {
+		t.Fatalf("BindEvalConfig: %v", err)
+	}
+	if _, err := BindEvalConfigureDeps(BindConfigureDepsInput{
+		Facts: BindPhaseFacts{
+			Phase:      BindPhaseConfigureDeps,
+			Name:       "//ext",
+			Package:    pkg,
+			Dirs:       PkgDirs{SourceDir: upstreamSrc},
+			SrcCodeDir: upstreamSrc,
+		},
+	}); err != nil {
+		t.Fatalf("BindEvalConfigureDeps: %v", err)
+	}
+	buildFacts := testBuildFacts(pkg, "//ext", upstreamSrc, buildDir)
+	buildFacts.SrcCodeDir = upstreamSrc
+	if _, err := BindEvalBuild(BindBuildInput{WorkDir: upstreamSrc, Facts: buildFacts}); err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+	cleanFacts := buildFacts
+	cleanFacts.Phase = BindPhaseClean
+	if err := BindEvalClean(BindLifecycleInput{WorkDir: upstreamSrc, Facts: cleanFacts}); err != nil {
+		t.Fatalf("BindEvalClean: %v", err)
+	}
+
+	wantInfo, err := os.Stat(recipeDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, phase := range []string{"config", "configureDeps", "build", "clean"} {
+		gotInfo, statErr := os.Stat(seen[phase])
+		if statErr != nil || !os.SameFile(gotInfo, wantInfo) {
+			t.Errorf("%s cwd = %q, want RecipeDir %q", phase, seen[phase], recipeDir)
+		}
+	}
+}
+
+func TestBindEvalConfigureDepsLiveSetDefaultOverlay(t *testing.T) {
+	recipeDir := t.TempDir()
+	pkg := BindNewTestPackage("//app", recipeDir)
+
+	var beforeFeature, beforeExplicit, afterFeature, afterExplicit bool
+	pkg.OnConfigureDeps(func(ctx *DepConfigContext) {
+		beforeFeature = ctx.Bool("//dep:feature")
+		beforeExplicit = ctx.Bool("//dep:explicit_off")
+
+		ctx.SetDefault("//dep", "feature", true)
+		ctx.SetDefault("//dep", "explicit_off", true)
+
+		afterFeature = ctx.Bool("//dep:feature")
+		afterExplicit = ctx.Bool("//dep:explicit_off")
+	})
+
+	defs, err := BindEvalConfigureDeps(BindConfigureDepsInput{
+		Facts: BindPhaseFacts{
+			Phase:   BindPhaseConfigureDeps,
+			Name:    "//app",
+			Package: pkg,
+			Dirs:    PkgDirs{SourceDir: recipeDir},
+		},
+		Lookup: func(depPkg, optName string) (any, *Option, error) {
+			if depPkg != "//dep" {
+				return nil, nil, nil
+			}
+			switch optName {
+			case "feature", "explicit_off":
+				return false, (&Option{name: optName}).SetType(OptionBool).SetDefault(false), nil
+			default:
+				return nil, nil, nil
+			}
+		},
+		OptionExplicit: func(depPkg, option string) (bool, error) {
+			return depPkg == "//dep" && option == "explicit_off", nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("BindEvalConfigureDeps: %v", err)
+	}
+	if len(defs) != 2 {
+		t.Fatalf("defs = %+v, want 2 defaults", defs)
+	}
+	if beforeFeature || beforeExplicit {
+		t.Fatalf("before SetDefault = (%v, %v), want (false, false)", beforeFeature, beforeExplicit)
+	}
+	if !afterFeature {
+		t.Fatal("ctx.Bool(//dep:feature) after SetDefault = false, want true when OptionExplicit is false")
+	}
+	if afterExplicit {
+		t.Fatal("ctx.Bool(//dep:explicit_off) after SetDefault = true, want false when OptionExplicit is true")
 	}
 }

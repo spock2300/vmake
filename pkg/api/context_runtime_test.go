@@ -3,11 +3,20 @@ package api
 import (
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
+
+func testToolBinaryName(base string) string {
+	if runtime.GOOS == "windows" {
+		return base + ".exe"
+	}
+	return base
+}
 
 func newTestRuntimeFixture(t *testing.T) (*Package, BindPhaseFacts, string, string, string, string) {
 	t.Helper()
@@ -16,15 +25,31 @@ func newTestRuntimeFixture(t *testing.T) (*Package, BindPhaseFacts, string, stri
 	srcDir := filepath.Join(tmp, "upstream")
 	buildDir := filepath.Join(tmp, "build")
 	installDir := filepath.Join(tmp, "install")
-	for _, d := range []string{recipeDir, srcDir, buildDir, installDir} {
+	tcRoot := filepath.Join(tmp, "tc")
+	tcBin := filepath.Join(tcRoot, "bin")
+	for _, d := range []string{recipeDir, srcDir, buildDir, installDir, tcBin} {
 		if err := os.MkdirAll(d, 0755); err != nil {
 			t.Fatalf("mkdir %s: %v", d, err)
 		}
 	}
+	for _, tool := range []string{
+		"arm-none-eabi-gcc",
+		"arm-none-eabi-g++",
+		"arm-none-eabi-ar",
+		"arm-none-eabi-objcopy",
+		"arm-none-eabi-size",
+		"arm-none-eabi-objdump",
+		"arm-none-eabi-nm",
+	} {
+		if err := os.WriteFile(filepath.Join(tcBin, testToolBinaryName(tool)), []byte("stub"), 0755); err != nil {
+			t.Fatalf("write stub %s: %v", tool, err)
+		}
+	}
 
 	tc := &toolchain.Toolchain{
-		Name:   "arm-none-eabi",
-		Prefix: "arm-none-eabi-",
+		Name:        "arm-none-eabi",
+		InstallPath: tcRoot,
+		Prefix:      "arm-none-eabi-",
 		Tools: toolchain.Tools{
 			CC:      "arm-none-eabi-gcc",
 			CXX:     "arm-none-eabi-g++",
@@ -37,8 +62,8 @@ func newTestRuntimeFixture(t *testing.T) (*Package, BindPhaseFacts, string, stri
 	}
 
 	pkg := NewPackage().
-		SetName("demo").
-		SetScriptDir(recipeDir)
+		setName("demo").
+		setScriptDir(recipeDir)
 	_ = BindInitScriptPackage(pkg, "", "", "", map[string]BindScriptModule{
 		"example.com/sdk": {ContainerID: "official/sdk", Dir: filepath.Join(tmp, "sdk")},
 	}, nil)
@@ -71,8 +96,8 @@ func TestPackageAndConfigContextRecipeDir(t *testing.T) {
 	}
 }
 
-func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
-	pkg, cfg, recipeDir, srcDir, buildDir, installDir := newTestRuntimeFixture(t)
+func TestBuildAndActionContextRuntimePathsToolchainAndHelpers(t *testing.T) {
+	pkg, cfg, recipeDir, srcDir, buildDir, _ := newTestRuntimeFixture(t)
 	ctx := NewBuildContext("demo", nil).setPackage(pkg)
 	testBindBuildRuntime(ctx, cfg)
 
@@ -82,47 +107,17 @@ func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 	if got := ctx.SourceDir(); got != srcDir {
 		t.Errorf("SourceDir() = %q, want %q", got, srcDir)
 	}
-	if got := ctx.BuildDir(); got != buildDir {
-		t.Errorf("BuildDir() = %q, want %q", got, buildDir)
-	}
-	if got := ctx.InstallDir(); got != installDir {
-		t.Errorf("InstallDir() = %q, want %q", got, installDir)
-	}
 	if got := ctx.BuildPath("sub", "out.h"); got != filepath.Join(buildDir, "sub", "out.h") {
 		t.Errorf("BuildPath() = %q, want %q", got, filepath.Join(buildDir, "sub", "out.h"))
 	}
-	if got := ctx.Toolchain(); got != cfg.Toolchain {
-		t.Errorf("Toolchain() = %v, want %v", got, cfg.Toolchain)
+	if got := ctx.ToolchainName(); got != "arm-none-eabi" {
+		t.Errorf("ToolchainName() = %q, want arm-none-eabi", got)
 	}
 	if got := ctx.TargetOS(); got != "none" {
 		t.Errorf("TargetOS() = %q, want %q", got, "none")
 	}
 	if got := ctx.TargetTriple(); got != "arm-none-eabi" {
 		t.Errorf("TargetTriple() = %q, want %q", got, "arm-none-eabi")
-	}
-	if got := ctx.CC(); got != "arm-none-eabi-gcc" {
-		t.Errorf("CC() = %q, want arm-none-eabi-gcc", got)
-	}
-	if got := ctx.CXX(); got != "arm-none-eabi-g++" {
-		t.Errorf("CXX() = %q, want arm-none-eabi-g++", got)
-	}
-	if got := ctx.AR(); got != "arm-none-eabi-ar" {
-		t.Errorf("AR() = %q, want arm-none-eabi-ar", got)
-	}
-	if got := ctx.Prefix(); got != "arm-none-eabi-" {
-		t.Errorf("Prefix() = %q, want arm-none-eabi-", got)
-	}
-	if got := ctx.ObjCopy(); got != "arm-none-eabi-objcopy" {
-		t.Errorf("ObjCopy() = %q, want arm-none-eabi-objcopy", got)
-	}
-	if got := ctx.Size(); got != "arm-none-eabi-size" {
-		t.Errorf("Size() = %q, want arm-none-eabi-size", got)
-	}
-	if got := ctx.ObjDump(); got != "arm-none-eabi-objdump" {
-		t.Errorf("ObjDump() = %q, want arm-none-eabi-objdump", got)
-	}
-	if got := ctx.NM(); got != "arm-none-eabi-nm" {
-		t.Errorf("NM() = %q, want arm-none-eabi-nm", got)
 	}
 	if got := ctx.GlobalCFlags(); len(got) != 1 || got[0] != "-DG_C" {
 		t.Errorf("GlobalCFlags() = %v, want [-DG_C]", got)
@@ -136,15 +131,6 @@ func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 	if got := ctx.GlobalLinks(); len(got) != 1 || got[0] != "m" {
 		t.Errorf("GlobalLinks() = %v, want [m]", got)
 	}
-	if got := ctx.MergedCFlags("-DEXTRA"); !strings.Contains(got, "-DG_C") || !strings.Contains(got, "-DEXTRA") {
-		t.Errorf("MergedCFlags() = %q, want -DG_C and -DEXTRA", got)
-	}
-	if got := ctx.MergedCxxFlags("-DEXTRA_CXX"); !strings.Contains(got, "-DG_CXX") || !strings.Contains(got, "-DEXTRA_CXX") {
-		t.Errorf("MergedCxxFlags() = %q, want -DG_CXX and -DEXTRA_CXX", got)
-	}
-	if got := ctx.MergedLdFlags("-L/tmp"); !strings.Contains(got, "-Wl,--gc-sections") || !strings.Contains(got, "-L/tmp") {
-		t.Errorf("MergedLdFlags() = %q, want -Wl,--gc-sections and -L/tmp", got)
-	}
 	if got := ctx.ScriptModulePackage("example.com/sdk", "system/ota"); got != "official/sdk/system/ota" {
 		t.Errorf("ScriptModulePackage() = %q, want official/sdk/system/ota", got)
 	}
@@ -152,20 +138,83 @@ func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 		t.Errorf("ScriptModuleDir() = %q, want suffix sdk", got)
 	}
 
-	// CMake directory & build type helpers delegate to pkg cleanly.
-	ctx.SetCMakeBuildDir("cmbuild").SetCMakeInstallDir("cminstall").SetCMakeBuildType("MinSizeRel")
+	ctx.SetCMakeBuildDir("cmbuild").SetStagingDir("cminstall").SetCMakeBuildType("MinSizeRel")
 	if got := ctx.CMakeBuildDir(); got != filepath.Join(buildDir, "cmbuild") {
 		t.Errorf("CMakeBuildDir() = %q, want %q", got, filepath.Join(buildDir, "cmbuild"))
 	}
-	if got := ctx.CMakeInstallDir(); got != filepath.Join(buildDir, "cminstall") {
-		t.Errorf("CMakeInstallDir() = %q, want %q", got, filepath.Join(buildDir, "cminstall"))
+	if got := ctx.StagingDir(); got != filepath.Join(buildDir, "cminstall") {
+		t.Errorf("StagingDir() = %q, want %q", got, filepath.Join(buildDir, "cminstall"))
 	}
-	if args := ctx.CMakeGlobalFlagsArgs(); len(args) == 0 {
-		t.Errorf("CMakeGlobalFlagsArgs() expected non-empty args")
+	if got := ctx.StagingPath("include", "a.h"); got != filepath.Join(buildDir, "cminstall", "include", "a.h") {
+		t.Errorf("StagingPath() = %q", got)
 	}
 
-	// SourceDir falls back to RecipeDir when SrcDir is not set.
-	inPlacePkg := NewPackage().SetName("inplace").SetScriptDir(recipeDir)
+	act := BindNewActionContext(ctx, "", "")
+	tcBin := filepath.Join(cfg.Toolchain.InstallPath, "bin")
+	if got := act.BuildDir(); got != buildDir {
+		t.Errorf("act.BuildDir() = %q, want %q", got, buildDir)
+	}
+	if got := act.CC(); got != filepath.Join(tcBin, testToolBinaryName("arm-none-eabi-gcc")) {
+		t.Errorf("act.CC() = %q", got)
+	}
+	if got := act.CXX(); got != filepath.Join(tcBin, testToolBinaryName("arm-none-eabi-g++")) {
+		t.Errorf("act.CXX() = %q", got)
+	}
+	if got := act.AR(); got != filepath.Join(tcBin, testToolBinaryName("arm-none-eabi-ar")) {
+		t.Errorf("act.AR() = %q", got)
+	}
+	if got := act.ToolPrefix(); got != filepath.ToSlash(filepath.Join(tcBin, "arm-none-eabi-")) {
+		t.Errorf("act.ToolPrefix() = %q", got)
+	}
+	if got := act.ObjCopy(); got != filepath.Join(tcBin, testToolBinaryName("arm-none-eabi-objcopy")) {
+		t.Errorf("act.ObjCopy() = %q", got)
+	}
+	if got := act.Size(); got != filepath.Join(tcBin, testToolBinaryName("arm-none-eabi-size")) {
+		t.Errorf("act.Size() = %q", got)
+	}
+	if got := act.ObjDump(); got != filepath.Join(tcBin, testToolBinaryName("arm-none-eabi-objdump")) {
+		t.Errorf("act.ObjDump() = %q", got)
+	}
+	if got := act.NM(); got != filepath.Join(tcBin, testToolBinaryName("arm-none-eabi-nm")) {
+		t.Errorf("act.NM() = %q", got)
+	}
+	wantDefaults := DefaultBuildFlags("arm-none-eabi", "none")
+	if !slices.Equal(act.DefaultCFlags(), wantDefaults.CFlags) ||
+		!slices.Equal(act.DefaultCxxFlags(), wantDefaults.CxxFlags) ||
+		!slices.Equal(act.DefaultLdFlags(), wantDefaults.LdFlags) {
+		t.Errorf("act.Default*Flags() did not match DefaultBuildFlags(arm-none-eabi, none)")
+	}
+	hostAct := BindNewActionContextForTarget(BindActionInput{
+		Name:      "hostdemo",
+		Toolchain: &toolchain.Toolchain{Name: "host"},
+		Platform:  Platform{OS: "linux"},
+	})
+	if len(hostAct.DefaultCFlags()) == 0 || len(hostAct.DefaultCxxFlags()) == 0 || len(hostAct.DefaultLdFlags()) == 0 {
+		t.Errorf("hostAct.Default*Flags() expected non-empty host defaults")
+	}
+	if got := act.MergedCFlags("-DEXTRA"); !strings.Contains(got, "-DG_C") || !strings.Contains(got, "-DEXTRA") {
+		t.Errorf("act.MergedCFlags() = %q, want -DG_C and -DEXTRA", got)
+	}
+	if got := act.MergedCxxFlags("-DEXTRA_CXX"); !strings.Contains(got, "-DG_CXX") || !strings.Contains(got, "-DEXTRA_CXX") {
+		t.Errorf("act.MergedCxxFlags() = %q, want -DG_CXX and -DEXTRA_CXX", got)
+	}
+	if got := act.MergedLdFlags("-L/tmp"); !strings.Contains(got, "-Wl,--gc-sections") || !strings.Contains(got, "-L/tmp") {
+		t.Errorf("act.MergedLdFlags() = %q, want -Wl,--gc-sections and -L/tmp", got)
+	}
+	if got := act.CMakeBuildDir(); got != filepath.Join(buildDir, "cmbuild") {
+		t.Errorf("act.CMakeBuildDir() = %q", got)
+	}
+	if got := act.StagingDir(); got != filepath.Join(buildDir, "cminstall") {
+		t.Errorf("act.StagingDir() = %q", got)
+	}
+	if got := act.StagingPath("lib", "liba.a"); got != filepath.Join(buildDir, "cminstall", "lib", "liba.a") {
+		t.Errorf("act.StagingPath() = %q", got)
+	}
+	if args := act.CMakeGlobalFlagsArgs(); len(args) == 0 {
+		t.Errorf("act.CMakeGlobalFlagsArgs() expected non-empty args")
+	}
+
+	inPlacePkg := NewPackage().setName("inplace").setScriptDir(recipeDir)
 	inPlaceCtx := NewBuildContext("inplace", nil).setPackage(inPlacePkg)
 	testBindBuildRuntime(inPlaceCtx, BindPhaseFacts{Dirs: PkgDirs{SourceDir: recipeDir}})
 	if got := inPlaceCtx.SourceDir(); got != recipeDir {
@@ -173,42 +222,8 @@ func TestBuildContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 	}
 }
 
-func TestInstallContextRuntimeMethods(t *testing.T) {
-	pkg, cfg, recipeDir, srcDir, buildDir, installDir := newTestRuntimeFixture(t)
-	ctx := NewInstallContext("demo", nil).setPackage(pkg)
-	testBindInstallRuntime(ctx, cfg)
-
-	if got := ctx.RecipeDir(); got != recipeDir {
-		t.Errorf("RecipeDir() = %q, want %q", got, recipeDir)
-	}
-	if got := ctx.SourceDir(); got != srcDir {
-		t.Errorf("SourceDir() = %q, want %q", got, srcDir)
-	}
-	if got := ctx.BuildDir(); got != buildDir {
-		t.Errorf("BuildDir() = %q, want %q", got, buildDir)
-	}
-	if got := ctx.InstallDir(); got != installDir {
-		t.Errorf("InstallDir() = %q, want %q", got, installDir)
-	}
-	if got := ctx.Toolchain(); got != cfg.Toolchain {
-		t.Errorf("Toolchain() = %v, want %v", got, cfg.Toolchain)
-	}
-	if got := ctx.TargetOS(); got != "none" {
-		t.Errorf("TargetOS() = %q, want none", got)
-	}
-	if got := ctx.TargetTriple(); got != "arm-none-eabi" {
-		t.Errorf("TargetTriple() = %q, want arm-none-eabi", got)
-	}
-	if got := ctx.ScriptModulePackage("example.com/sdk", "system/ota"); got != "official/sdk/system/ota" {
-		t.Errorf("ScriptModulePackage() = %q, want official/sdk/system/ota", got)
-	}
-	if got := ctx.ScriptModuleDir("example.com/sdk"); !strings.HasSuffix(got, "sdk") {
-		t.Errorf("ScriptModuleDir() = %q, want suffix sdk", got)
-	}
-}
-
 func TestCleanContextRuntimeMethods(t *testing.T) {
-	pkg, cfg, recipeDir, srcDir, buildDir, installDir := newTestRuntimeFixture(t)
+	pkg, cfg, recipeDir, srcDir, buildDir, _ := newTestRuntimeFixture(t)
 	ctx := NewCleanContext("demo", nil).setPackage(pkg)
 	testBindCleanRuntime(ctx, cfg)
 
@@ -221,11 +236,8 @@ func TestCleanContextRuntimeMethods(t *testing.T) {
 	if got := ctx.BuildDir(); got != buildDir {
 		t.Errorf("BuildDir() = %q, want %q", got, buildDir)
 	}
-	if got := ctx.InstallDir(); got != installDir {
-		t.Errorf("InstallDir() = %q, want %q", got, installDir)
-	}
-	if got := ctx.Toolchain(); got != cfg.Toolchain {
-		t.Errorf("Toolchain() = %v, want %v", got, cfg.Toolchain)
+	if got := ctx.ToolchainName(); got != "arm-none-eabi" {
+		t.Errorf("ToolchainName() = %q, want arm-none-eabi", got)
 	}
 	if got := ctx.TargetOS(); got != "none" {
 		t.Errorf("TargetOS() = %q, want none", got)
@@ -251,9 +263,6 @@ func TestDepConfigContextRuntimeMethods(t *testing.T) {
 	}
 	if got := ctx.SourceDir(); got != srcDir {
 		t.Errorf("SourceDir() = %q, want %q", got, srcDir)
-	}
-	if got := ctx.Toolchain(); got != cfg.Toolchain {
-		t.Errorf("Toolchain() = %v, want %v", got, cfg.Toolchain)
 	}
 	if got := ctx.TargetOS(); got != "none" {
 		t.Errorf("TargetOS() = %q, want none", got)

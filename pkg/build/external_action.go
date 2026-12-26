@@ -54,7 +54,7 @@ func (s *Scheduler) finalizeExternalActions(resolved *ResolvedTarget, pkgInfo *P
 		}
 		return out
 	}
-	extraInputs, err := s.expandTargetInputs(resolved.Node.FullName, notIn(target.Inputs(), actionInputs), pkgInfo)
+	extraInputs, err := s.expandTargetInputs(resolved.Node.FullName, resolved.Node.PkgName, resolved.DeclaredDepPkgs, notIn(target.Inputs(), actionInputs), pkgInfo)
 	if err != nil {
 		return false, err
 	}
@@ -92,7 +92,7 @@ func (s *Scheduler) finalizeExternalActions(resolved *ResolvedTarget, pkgInfo *P
 			actionRan = true
 		}
 	}
-	if len(target.PostLinkSteps()) != 0 || len(target.PostLinkOutputs()) != 0 {
+	if len(api.BindTargetPostLinkSteps(target)) != 0 || len(api.BindTargetPostLinkOutputs(target)) != 0 {
 		postRan, err := s.finalizeIncrementalVoid(resolved, pkgInfo, products)
 		return actionRan || postRan, err
 	}
@@ -185,7 +185,7 @@ func prepareExternalAction(prof *toolProfile, spec PackageSpec, action externalp
 		}
 		prepared.args[i] = arg
 	}
-	preparePaths := func(values []string) []string {
+	prepareInputs := func(values []string) []string {
 		out := make([]string, len(values))
 		for i, raw := range values {
 			value := expandBuildDirToken(buildDir, raw)
@@ -196,8 +196,15 @@ func prepareExternalAction(prof *toolProfile, spec PackageSpec, action externalp
 		}
 		return unique(out)
 	}
-	prepared.inputs = preparePaths(action.Inputs)
-	prepared.outputs = preparePaths(action.Outputs)
+	prepareOutputs := func(values []string) []string {
+		out := make([]string, len(values))
+		for i, raw := range values {
+			out[i] = resolveOutputPath(sourceDir, buildDir, raw)
+		}
+		return unique(out)
+	}
+	prepared.inputs = prepareInputs(action.Inputs)
+	prepared.outputs = prepareOutputs(action.Outputs)
 	return prepared, nil
 }
 

@@ -15,8 +15,6 @@ import (
 )
 
 type PkgInstallInfo struct {
-	Prefix        string
-	PrefixSet     bool
 	Targets       map[string]*api.Target
 	InstallItems  []api.InstallItem
 	BuildDir      string
@@ -162,7 +160,7 @@ func (i *ArtifactInstaller) checkDestination(entry installEntry) error {
 	if err := i.ctx.Err(); err != nil {
 		return err
 	}
-	prefix := i.getEffectivePrefix(i.pkgInfo[entry.Package])
+	prefix := i.defaultPrefix
 	rel, err := filepath.Rel(prefix, entry.Destination)
 	if err != nil {
 		return err
@@ -247,13 +245,6 @@ func (i *ArtifactInstaller) isSDK() bool {
 	return i.installType == "sdk"
 }
 
-func (i *ArtifactInstaller) getEffectivePrefix(pkgInfo *PkgInstallInfo) string {
-	if pkgInfo.PrefixSet {
-		return pkgInfo.Prefix
-	}
-	return i.defaultPrefix
-}
-
 func (i *ArtifactInstaller) InstallAll(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -291,7 +282,7 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 	target := node.Target
 
 	kind := target.Kind()
-	if target.NoInstall() || target.IsTest() || kind == api.TargetObject {
+	if api.BindTargetNoInstall(target) || target.IsTest() || kind == api.TargetObject {
 		return nil
 	}
 
@@ -325,7 +316,7 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 		return nil
 	}
 
-	prefix := i.getEffectivePrefix(pkgInfo)
+	prefix := i.defaultPrefix
 
 	outputPath := i.getOutputPath(pkgName, placement)
 	if _, err := os.Stat(outputPath); os.IsNotExist(err) {
@@ -386,20 +377,21 @@ func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target
 	if len(outputs) == 0 {
 		return nil
 	}
-	prefix := i.getEffectivePrefix(pkgInfo)
+	prefix := i.defaultPrefix
 	claim := i.claimFor(pkgName, target.Name())
 	for _, outFile := range outputs {
 		if err := i.ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := os.Stat(outFile); err != nil {
+		info, err := os.Stat(outFile)
+		if err != nil {
 			if !os.IsNotExist(err) {
 				return fmt.Errorf("install void output %s: %w", outFile, err)
 			}
 			continue
 		}
 		if pkgInfo.InstallFilter != nil {
-			if !pkgInfo.InstallFilter(outFile, true) {
+			if !pkgInfo.InstallFilter(outFile, info.IsDir()) {
 				vlog.Info("  SKIP %s (filtered)", filepath.Base(outFile))
 				continue
 			}
@@ -412,7 +404,17 @@ func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target
 		if i.installed[dedupKey] {
 			continue
 		}
-		if err := copyArtifact(outFile, destPath, claim); err != nil {
+		if info.IsDir() {
+			var filter CopyFilter
+			if pkgInfo.InstallFilter != nil {
+				filter = func(path string, isDir bool) bool {
+					return pkgInfo.InstallFilter(path, isDir)
+				}
+			}
+			if err := copyDirWithFilter(outFile, destPath, prefix, filter, claim); err != nil {
+				return fmt.Errorf("install void output directory failed: %w", err)
+			}
+		} else if err := copyArtifact(outFile, destPath, claim); err != nil {
 			return fmt.Errorf("install void output failed: %w", err)
 		}
 		i.installed[dedupKey] = true
@@ -432,7 +434,7 @@ func copyPublicIncludes(target *api.Target, baseDir, buildDir, includeDir string
 		}
 
 		if info.IsDir() {
-			rule := target.IncludeRule(inc)
+			rule := api.BindTargetIncludeRule(target, inc)
 			var filter CopyFilter
 			if len(rule) > 0 {
 				vlog.Info("  INSTALL DIR %s (match: %s) -> %s", inc, rule, includeDir)
@@ -449,7 +451,7 @@ func copyPublicIncludes(target *api.Target, baseDir, buildDir, includeDir string
 				return fmt.Errorf("install headers failed: %w", err)
 			}
 		} else {
-			rule := target.IncludeRule(inc)
+			rule := api.BindTargetIncludeRule(target, inc)
 			if len(rule) > 0 && !MatchPatterns(rule, filepath.Base(srcPath)) {
 				continue
 			}
@@ -511,7 +513,7 @@ func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
 		return err
 	}
 
-	prefix := i.getEffectivePrefix(pkgInfo)
+	prefix := i.defaultPrefix
 	claim := i.claimFor(pkgName, "")
 	pkgDir := pkgDirs.SourceDir
 	buildDir := effectiveBuildDir(pkgInfo, pkgDirs)

@@ -13,7 +13,7 @@ import (
 )
 
 func (s *Scheduler) postLinkCommands(prof *toolProfile, target *api.Target, workDir, outputPath string) ([]commandSpec, error) {
-	steps := target.PostLinkSteps()
+	steps := api.BindTargetPostLinkSteps(target)
 	commands := make([]commandSpec, 0, len(steps))
 	for _, step := range steps {
 		tool := resolvePostLinkTool(prof, step.Tool)

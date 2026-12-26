@@ -20,24 +20,21 @@ const (
 var BuiltInGlobalOptions = BindCloneOptions(builtInGlobalOptions)
 
 var builtInGlobalOptions = map[string]*Option{
-	OptimizationOptionName: (&Option{}).
+	OptimizationOptionName: (&Option{name: OptimizationOptionName, isGlobal: true}).
 		SetType(OptionChoice).
 		SetDefault("0").
 		SetDescription("Optimization level: -O<level>").
-		SetValues("0", "1", "2", "3", optSize).
-		SetGroup("Global"),
-	DebugInfoOptionName: (&Option{}).
+		SetValues("0", "1", "2", "3", optSize),
+	DebugInfoOptionName: (&Option{name: DebugInfoOptionName, isGlobal: true}).
 		SetType(OptionChoice).
 		SetDefault(axisOn).
 		SetDescription("Emit debug info (-g)").
-		SetValues(axisOn, axisOff).
-		SetGroup("Global"),
-	AssertionsOptionName: (&Option{}).
+		SetValues(axisOn, axisOff),
+	AssertionsOptionName: (&Option{name: AssertionsOptionName, isGlobal: true}).
 		SetType(OptionChoice).
 		SetDefault(axisOn).
 		SetDescription("Enable assert() by leaving NDEBUG undefined").
-		SetValues(axisOn, axisOff).
-		SetGroup("Global"),
+		SetValues(axisOn, axisOff),
 }
 
 func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []string) (map[string]*Option, error) {
@@ -45,12 +42,11 @@ func MergeGlobalOptions(allDefs map[string]map[string]*Option, toolchainList []s
 
 	if len(toolchainList) > 0 {
 		defaultTC := toolchainList[0]
-		result[ToolchainOptionName] = (&Option{}).
+		result[ToolchainOptionName] = (&Option{name: ToolchainOptionName, isGlobal: true}).
 			SetType(OptionChoice).
 			SetDefault(defaultTC).
 			SetDescription("Build toolchain").
-			SetValues(slices.Clone(toolchainList)...).
-			SetGroup("Global")
+			SetValues(slices.Clone(toolchainList)...)
 	}
 
 	for _, pkgName := range slices.Sorted(maps.Keys(allDefs)) {

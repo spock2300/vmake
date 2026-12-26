@@ -93,10 +93,10 @@ func Main(p *api.Package) {
 			AddIncludes("include").
 			AddPublicIncludes("include").
 			AddDefines("APP_DEFINE=1")
-		if ctx.When("with_dep", true) {
+		if ctx.Bool("with_dep") {
 			target.AddDeps("//dep:deplib")
 		}
-		ctx.Target("docs").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return nil })
+		ctx.Target("docs").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return nil })
 	})
 }
 `)
@@ -178,12 +178,10 @@ import (
     "github.com/spock2300/vmake/pkg/api"
 )
 func Main(p *api.Package) {
-    p.OnPackage(func(p *api.Package) {
-        p.SetGit("https://example.invalid/lib.git")
-        p.AddVersion("1.0.0", "v1.0.0")
-    })
+    p.SetGit("https://example.invalid/lib.git")
+    p.AddVersion("1.0.0", "v1.0.0")
     p.OnBuild(func(ctx *api.BuildContext) {
-        if ctx.BuildDir() == "" {
+        if ctx.BuildPath() == "$builddir" {
             return
         }
         if _, err := os.ReadFile(filepath.Join(ctx.SourceDir(), "lib.c")); err != nil {
@@ -446,10 +444,10 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.Option("turbo").SetType(api.OptionBool).SetDefault(true).
-			SetOnApply(func(ctx *api.ConfigContext, val any) {
-				ctx.AddGlobalCFlags("-DGLOBAL_TURBO")
-			})
+		ctx.Option("turbo").SetType(api.OptionBool).SetDefault(true)
+		ctx.When(api.Enabled("turbo"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DGLOBAL_TURBO")
+		})
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).
@@ -539,13 +537,13 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("with_extra").SetType(api.OptionBool).SetDefault(false)
-		ctx.Option("turbo").SetType(api.OptionBool).SetDefault(true).
-			SetOnApply(func(ctx *api.ConfigContext, _ any) {
-				ctx.AddGlobalCFlags("-DTURBO")
-			})
+		ctx.Option("turbo").SetType(api.OptionBool).SetDefault(true)
 		ctx.GlobalOption("a_board").SetType(api.OptionString).SetDefault("evb")
 		ctx.GlobalOption("z_feature").SetType(api.OptionBool).SetDefault(true)
 		ctx.AddGlobalCFlags("-DROOT_GLOBAL", "-DROOT_GLOBAL")
+		ctx.When(api.Enabled("turbo"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DTURBO")
+		})
 		ctx.AddGlobalCxxFlags("-std=c++20")
 		ctx.AddGlobalLdFlags("-Wl,--gc-sections")
 		ctx.AddGlobalLinks("-lm")
@@ -566,11 +564,11 @@ import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.Option("dep_turbo").SetType(api.OptionBool).SetDefault(true).
-			SetOnApply(func(ctx *api.ConfigContext, _ any) {
-				ctx.AddGlobalCFlags("-DDEP_APPLY")
-			})
+		ctx.Option("dep_turbo").SetType(api.OptionBool).SetDefault(true)
 		ctx.AddGlobalCFlags("-DDEP_GLOBAL")
+		ctx.When(api.Enabled("dep_turbo"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DDEP_APPLY")
+		})
 		ctx.AddGlobalLdFlags("-ldep")
 		ctx.AddGlobalLinks("-ldep")
 	})
@@ -837,10 +835,6 @@ func TestInspectInstallPlan(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnInstall(func(ctx *api.InstallContext) {
-		ctx.AddInstalls("oninstall.conf", "etc/oninstall.conf")
-		panic("OnInstall must not run during inspect")
-	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.AddInstalls("config/app.conf", "etc/app.conf")
 		ctx.AddInstalls("docs/readme.txt", "share/doc/readme.txt")
@@ -851,7 +845,7 @@ func Main(p *api.Package) {
 		ctx.Target("off").SetKind(api.TargetBinary).SetInstall(false)
 		ctx.Target("tests").SetKind(api.TargetBinary).SetTest(true)
 		ctx.Target("fw").SetKind(api.TargetBinary).
-			AddPostLinkOutputs("{output}.hex", "{output}.bin")
+			AddOutputs("{output}.hex", "{output}.bin")
 	})
 }
 `)
@@ -902,9 +896,6 @@ func Main(p *api.Package) {
 	fw := inspectTargetNamed(t, proj, "fw")
 	if !slices.Equal(fw.PostLinkOutputs, []string{"{output}.hex", "{output}.bin"}) {
 		t.Errorf("fw postLinkOutputs = %v", fw.PostLinkOutputs)
-	}
-	if strings.Contains(stdout, "oninstall.conf") {
-		t.Fatalf("inspect executed OnInstall:\n%s", stdout)
 	}
 	for _, dir := range []string{"build", "install"} {
 		if _, err := os.Stat(filepath.Join(project, dir)); !os.IsNotExist(err) {
@@ -1177,12 +1168,10 @@ func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("gate").
 			SetType(api.OptionBool).
-			SetDefault(true).
-			SetOnApply(func(ctx *api.ConfigContext, val any) {
-				if !ctx.Bool("gate") {
-					return
-				}
-			})
+			SetDefault(true)
+		ctx.When(api.Enabled("gate"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalDefines("GATE_ON=1")
+		})
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid)
@@ -1310,10 +1299,8 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("https://example.invalid/lib.git")
-		p.AddVersion("1.0.0", "v1.0.0")
-	})
+	p.SetGit("https://example.invalid/lib.git")
+	p.AddVersion("1.0.0", "v1.0.0")
 }
 `)
 	checkWarning := func(t *testing.T) {
@@ -1382,10 +1369,8 @@ func TestInspectSourceMissingWarningRemoteRegistry(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("https://example.invalid/demo.git")
-		p.AddVersion("1.0.0", "v1.0.0")
-	})
+	p.SetGit("https://example.invalid/demo.git")
+	p.AddVersion("1.0.0", "v1.0.0")
 }
 `)
 	runGitLine(t, repoDir, "init", "-q")
@@ -1435,6 +1420,10 @@ func Main(p *api.Package) {
 	if !demo.Needed || demo.SourcePresent || demo.Container != "official" {
 		t.Fatalf("remote package = %+v", demo)
 	}
+	wantWrapperDir := filepath.Join(repoDir, "packages", "d", "demo")
+	if filepath.Clean(demo.PackageDir) != filepath.Clean(wantWrapperDir) {
+		t.Fatalf("registry packageDir = %q, want recipe dir %q", demo.PackageDir, wantWrapperDir)
+	}
 	if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) {
 		t.Fatalf("inspect materialized the remote source tree: %v", err)
 	}
@@ -1445,7 +1434,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 	res := resolver.NewResolver(nil, deps)
 	ctx := &RuntimeContext{Paths: &pipeline.Paths{DepsDir: deps}, Resolver: res, DepGraph: res.Graph()}
 	remoteNode := func(name, container, rel string, kind resolver.SourceKind, dir string) *resolver.PackageNode {
-		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, true)
 		src.Container = container
 		src.RelPath = rel
 		return resolver.NewPackageNode(name, container, rel, kind, src, api.NewPackage())
@@ -1493,7 +1482,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 	if err := os.MkdirAll(localDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	localSrc := buildscript.NewSource("//lib", filepath.Join(localDir, "build.go"), localDir, api.SourceLocal)
+	localSrc := buildscript.NewSource("//lib", filepath.Join(localDir, "build.go"), localDir, false)
 	localSrc.Container = api.LocalContainerID
 	localSrc.RelPath = "lib"
 	local := resolver.NewPackageNode("//lib", api.LocalContainerID, "lib", resolver.SourceKindLocal, localSrc, api.NewPackage())
@@ -1507,7 +1496,7 @@ func TestInspectExpectedSourceDirectories(t *testing.T) {
 
 	plainDir := filepath.Join(canonicalTempDir(t), "plain")
 	writeExtensionFile(t, filepath.Join(plainDir, "build.go"), "package main\n")
-	plainSrc := buildscript.NewSource("//plain", filepath.Join(plainDir, "build.go"), plainDir, api.SourceLocal)
+	plainSrc := buildscript.NewSource("//plain", filepath.Join(plainDir, "build.go"), plainDir, false)
 	plainSrc.Container = api.LocalContainerID
 	plainSrc.RelPath = "plain"
 	plain := resolver.NewPackageNode("//plain", api.LocalContainerID, "plain", resolver.SourceKindLocal, plainSrc, api.NewPackage())
@@ -1650,10 +1639,8 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("https://example.invalid/lib.git")
-		p.AddVersion("1.0.0", "v1.0.0")
-	})
+	p.SetGit("https://example.invalid/lib.git")
+	p.AddVersion("1.0.0", "v1.0.0")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		panic("declaration failure")
 	})
@@ -1744,7 +1731,7 @@ func Main(p *api.Package) {
 			SetKind(api.TargetVoid).
 			AddInputs("schema.idl").
 			AddOutputs("gen.h").
-			SetBuildFunc(func(pkg *api.Package) error { return nil })
+			SetBuildFunc(func(act *api.ActionContext) error { return nil })
 		ctx.Target("app").
 			SetKind(api.TargetBinary).
 			AddFiles("src/main.c").
@@ -1788,7 +1775,7 @@ func Main(p *api.Package) {
 	}
 	boardDef, ok := data.GlobalOptionDefs["board"]
 	if !ok || boardDef.Type != "choice" || boardDef.Default != "evb" || boardDef.Description != "Target board" ||
-		!slices.Equal(boardDef.Values, []string{"evb", "mini"}) || boardDef.Group != api.GroupGlobal {
+		!slices.Equal(boardDef.Values, []string{"evb", "mini"}) || boardDef.Group != "" {
 		t.Fatalf("globalOptionDefs[board] = %+v", boardDef)
 	}
 	pkg := inspectPackageNamed(t, data, "//")

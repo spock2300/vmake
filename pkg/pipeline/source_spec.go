@@ -79,14 +79,6 @@ func packageRecipeDir(ctx *RuntimeContext, name string, node *resolver.PackageNo
 		}
 		return filepath.Join(base, filepath.FromSlash(node.RelPath))
 	}
-	// Registry package: build.go lives in the registry wrapper, while the
-	// package working directory is the linked or materialized upstream source.
-	if isLocalSourceLink(node) {
-		return node.Source.Link.Path
-	}
-	if store := ctx.sourceStore(); store != nil {
-		return store.SourceDir(name)
-	}
 	return node.Source.Dir
 }
 
@@ -108,8 +100,8 @@ func packageSourceSpec(ctx *RuntimeContext, name string, node *resolver.PackageN
 		return repo.SourceSpec{
 			Kind:       repo.SourceSpecGit,
 			Key:        key,
-			URLs:       node.Pkg.GitURLs(),
-			Submodules: node.Pkg.Submodules(),
+			URLs:       api.BindPackageGitURLs(node.Pkg),
+			Submodules: api.BindPackageSubmodules(node.Pkg),
 		}
 	}
 	if node.IsLocal() {

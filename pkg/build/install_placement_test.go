@@ -54,7 +54,7 @@ func TestInstallRejectsInvalidDestinationsWithoutDeclarations(t *testing.T) {
 			writeTestFiles(t, root, map[string]string{"build/app": "output", "data/file": "extra"})
 			target := api.NewTargetRegistry().Target("app").SetKind(tc.kind).SetInstall(true)
 			if tc.kind == api.TargetVoid {
-				target.AddOutputs("build/app")
+				target.AddOutputs("app")
 			}
 			graph, err := NewBuildGraph(map[string]map[string]*api.Target{"p": {"app": target}}, nil)
 			if err != nil {

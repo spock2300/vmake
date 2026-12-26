@@ -30,9 +30,9 @@ func TestCleanPackagesRemovesOnlyActiveBuildDirectory(t *testing.T) {
 	if _, err := build.ResolveTools(host, api.Platform{}); err != nil {
 		t.Skipf("host tools unavailable: %v", err)
 	}
-	pkg := api.NewPackage().SetName("//")
+	pkg := api.BindNewTestPackage("//", root)
 	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
-	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, api.SourceLocal), pkg)
+	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, false), pkg)
 	r.Graph().Order = []string{"//"}
 	r.Graph().Roots = []string{"//"}
 	ctx := &RuntimeContext{
@@ -82,9 +82,9 @@ func TestCleanPackagesKeepsOtherConfigurationsWhenActiveMissing(t *testing.T) {
 	if _, err := build.ResolveTools(host, api.Platform{}); err != nil {
 		t.Skipf("host tools unavailable: %v", err)
 	}
-	pkg := api.NewPackage().SetName("//")
+	pkg := api.BindNewTestPackage("//", root)
 	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
-	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, api.SourceLocal), pkg)
+	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, false), pkg)
 	r.Graph().Order = []string{"//"}
 	r.Graph().Roots = []string{"//"}
 	ctx := &RuntimeContext{
@@ -128,11 +128,11 @@ func TestCleanPackagesSkipsUnresolvedPackageToolchain(t *testing.T) {
 	if err := os.WriteFile(otherPath, []byte("package main\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	app := api.NewPackage().SetName("//")
-	other := api.NewPackage().SetName("//other")
+	app := api.BindNewTestPackage("//", root)
+	other := api.BindNewTestPackage("//other", otherDir)
 	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
-	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, api.SourceLocal), app)
-	r.Graph().Packages["//other"] = resolver.NewPackageNode("//other", api.LocalContainerID, "other", resolver.SourceKindLocal, buildscript.NewSource("//other", otherPath, otherDir, api.SourceLocal), other)
+	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, false), app)
+	r.Graph().Packages["//other"] = resolver.NewPackageNode("//other", api.LocalContainerID, "other", resolver.SourceKindLocal, buildscript.NewSource("//other", otherPath, otherDir, false), other)
 	r.Graph().Order = []string{"//", "//other"}
 	r.Graph().Roots = []string{"//"}
 	ctx := &RuntimeContext{
@@ -193,10 +193,10 @@ func TestCleanHooksRecoverScriptError(t *testing.T) {
 	if err := toolchain.GetManager().RegisterToolchain(tcName, tc); err != nil {
 		t.Fatal(err)
 	}
-	pkg := api.NewPackage().SetName("//")
+	pkg := api.BindNewTestPackage("//", root)
 	pkg.OnClean(func(ctx *api.CleanContext) { ctx.String("undeclared") })
 	r := resolver.NewResolver(nil, root)
-	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, api.SourceLocal), pkg)
+	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, false), pkg)
 	r.Graph().Order = []string{"//"}
 	r.Graph().Roots = []string{"//"}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: &config.ConfigFile{Global: &config.GlobalConfig{Toolchain: tcName}}, Paths: &pipeline.Paths{ProjectDir: root}}
@@ -234,14 +234,14 @@ func TestCleanHooksWithoutFilterRunForUnneededPackages(t *testing.T) {
 		t.Skipf("host tools unavailable: %v", err)
 	}
 	marker := filepath.Join(root, "unneeded-cleaned")
-	app := api.NewPackage().SetName("//")
-	unneeded := api.NewPackage().SetName("//unneeded")
+	app := api.BindNewTestPackage("//", root)
+	unneeded := api.BindNewTestPackage("//unneeded", root)
 	unneeded.OnClean(func(*api.CleanContext) {
 		_ = os.WriteFile(marker, []byte("cleaned"), 0644)
 	})
 	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
-	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, api.SourceLocal), app)
-	r.Graph().Packages["//unneeded"] = resolver.NewPackageNode("//unneeded", api.LocalContainerID, "unneeded", resolver.SourceKindLocal, buildscript.NewSource("//unneeded", path, root, api.SourceLocal), unneeded)
+	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, buildscript.NewSource("//", path, root, false), app)
+	r.Graph().Packages["//unneeded"] = resolver.NewPackageNode("//unneeded", api.LocalContainerID, "unneeded", resolver.SourceKindLocal, buildscript.NewSource("//unneeded", path, root, false), unneeded)
 	r.Graph().Order = []string{"//", "//unneeded"}
 	r.Graph().Roots = []string{"//"}
 	ctx := &RuntimeContext{
@@ -335,7 +335,7 @@ func TestRemainingBuildDirectoriesCountsOtherConfigurations(t *testing.T) {
 		if err := os.WriteFile(path, []byte("package main\n"), 0644); err != nil {
 			t.Fatal(err)
 		}
-		return resolver.NewPackageNode(name, api.LocalContainerID, strings.TrimPrefix(name, "//"), resolver.SourceKindLocal, buildscript.NewSource(name, path, dir, api.SourceLocal), api.NewPackage().SetName(name))
+		return resolver.NewPackageNode(name, api.LocalContainerID, strings.TrimPrefix(name, "//"), resolver.SourceKindLocal, buildscript.NewSource(name, path, dir, false), api.BindNewTestPackage(name, dir))
 	}
 	appDir, extraDir := filepath.Join(root, "app"), filepath.Join(root, "extra")
 	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))

@@ -41,7 +41,7 @@ func runScratchScript(t *testing.T, script string, run func(*testing.T, *api.Pac
 	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	src := Source{Name: "panicky", Path: path, Dir: dir, Origin: api.SourceLocal}
+	src := Source{Name: "panicky", Path: path, Dir: dir, Remote: false}
 	var runErr error
 	stderr := captureStderr(t, func() {
 		pkg, err := LoadBuildScript(src)

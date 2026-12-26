@@ -15,7 +15,7 @@ import (
 func makeAuditTarget(name string, deps ...string) *api.Target {
 	tr := api.NewTargetRegistry()
 	t := tr.Target(name)
-	t.AddDeps(deps)
+	t.AddDeps(deps...)
 	return t
 }
 

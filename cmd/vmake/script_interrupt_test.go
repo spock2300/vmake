@@ -22,7 +22,7 @@ import (
 
 func TestScriptInterrupt(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
-		for _, stage := range []string{"Main", "OnConfig", "OnBuild", "OnConfigureDeps", "SetBuildFunc", "OnInstall"} {
+		for _, stage := range []string{"Main", "OnConfig", "OnBuild", "OnConfigureDeps", "SetBuildFunc"} {
 			t.Run(stage+"/"+sig.String(), func(t *testing.T) {
 				checkScriptTermination(t, "build", stage, sig)
 			})
@@ -145,7 +145,7 @@ func TestScriptKConfigHookInterrupt(t *testing.T) {
 }
 
 func TestScriptTimeout(t *testing.T) {
-	for _, stage := range []string{"Main", "OnConfig", "OnBuild", "OnConfigureDeps", "SetBuildFunc", "OnInstall"} {
+	for _, stage := range []string{"Main", "OnConfig", "OnBuild", "OnConfigureDeps", "SetBuildFunc"} {
 		t.Run(stage, func(t *testing.T) { checkScriptTermination(t, "build", stage, 0) })
 	}
 	t.Run("test", func(t *testing.T) { checkScriptTermination(t, "test", "OnBuild", 0) })
@@ -156,7 +156,7 @@ func TestScriptTimeout(t *testing.T) {
 
 func TestScriptTimeoutReapsCommands(t *testing.T) {
 	for _, call := range []string{
-		`ctx.RunIn(ctx.SourceDir(), "/bin/sh", "worker")`,
+		`act.Cmd("/bin/sh", "worker").Dir(act.SourceDir()).Run()`,
 		`exec.Command("/bin/sh", "worker").Run()`,
 		`exec.CommandContext(context.Background(), "/bin/sh", "worker").Run()`,
 	} {
@@ -168,7 +168,7 @@ import ("os/exec"; "context"; "github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("action").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
+		ctx.Target("action").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			%s
 			return nil
 		})
@@ -225,12 +225,6 @@ func checkScriptTermination(t *testing.T, command, stage string, sig syscall.Sig
 		args = append(args, "-i")
 	}
 	installed := filepath.Join(project, "install", "share", "data")
-	if stage == "OnInstall" {
-		if out, stderr, code := runSubprocess(t, project, state, nil, args...); code != 0 {
-			t.Fatalf("initial install: %d %s%s", code, out, stderr)
-		}
-		writeExtensionFile(t, installed, "original")
-	}
 	writeExtensionFile(t, filepath.Join(project, "block"), "block")
 	wantCode, wantStatus, message := 1, "failed", "script timed out after 200ms"
 	limit := 2 * time.Second
@@ -286,11 +280,6 @@ func checkScriptTermination(t *testing.T, command, stage string, sig syscall.Sig
 	if command == "test" {
 		if data, err := os.ReadFile(buildreport.ReportPath(project)); err != nil || string(data) != "previous build" {
 			t.Fatal("test command replaced the existing build report")
-		}
-	}
-	if stage == "OnInstall" {
-		if data, err := os.ReadFile(installed); err != nil || string(data) != "original" {
-			t.Fatalf("previous installation changed: %q, %v", data, err)
 		}
 	}
 	lockCtx, cancel := context.WithTimeout(t.Context(), time.Second)

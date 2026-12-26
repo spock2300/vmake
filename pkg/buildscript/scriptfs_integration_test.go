@@ -49,7 +49,7 @@ func runBuildCallbackFromForeignCwd(t *testing.T, dir string) bool {
 	// process in a temp dir that cleanup removes.
 	buildCallbackMu.Lock()
 	defer buildCallbackMu.Unlock()
-	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Origin: api.SourceLocal}
+	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false}
 	pkg, err := LoadBuildScript(src)
 	if err != nil {
 		t.Errorf("LoadBuildScript %s: %v", dir, err)
@@ -132,7 +132,7 @@ func Main(p *api.Package) {
 		t.Fatal(err)
 	}
 
-	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Origin: api.SourceLocal}
+	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false}
 	if _, err := LoadBuildScript(src); err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
 	}
@@ -150,7 +150,7 @@ func Main(p *api.Package){ opts:=Options{Chdir:"sub"}; c:=Custom{}; if opts.Chdi
 	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadBuildScript(Source{Name: "p", Path: path, Dir: dir, Origin: api.SourceLocal}); err != nil {
+	if _, err := LoadBuildScript(Source{Name: "p", Path: path, Dir: dir, Remote: false}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -176,7 +176,7 @@ func Main(p *api.Package) {
 	if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Origin: api.SourceLocal}
+	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false}
 	pkg, err := LoadBuildScript(src)
 	if err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
@@ -193,7 +193,7 @@ func TestScriptRelativeFileIONestedPackages(t *testing.T) {
 	dirA := writeScriptPackage(t, "pkgA")
 	dirB := writeScriptPackage(t, "pkgB")
 	load := func(name, dir string) *api.Package {
-		pkg, err := LoadBuildScript(Source{Name: name, Path: filepath.Join(dir, "build.go"), Dir: dir, Origin: api.SourceLocal})
+		pkg, err := LoadBuildScript(Source{Name: name, Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false})
 		if err != nil {
 			t.Fatalf("LoadBuildScript %s: %v", dir, err)
 		}

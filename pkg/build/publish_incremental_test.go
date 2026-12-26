@@ -37,7 +37,7 @@ func TestPublishedHeadersPreserveMakeIncremental(t *testing.T) {
 				case "directory":
 					target.AddPublicIncludes("api")
 				case "matching":
-					target.AddPublicIncludes("api", "@*.h")
+					target.AddPublicIncludeFiles("api", "*.h")
 				case "file":
 					target.AddPublicIncludes("api/value.h")
 				}

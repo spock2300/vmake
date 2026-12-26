@@ -10,7 +10,7 @@ import (
 
 type CatalogPackage struct {
 	Name   string
-	Origin api.SourceOrigin
+	Remote bool
 }
 
 type CatalogContainer struct {
@@ -157,7 +157,7 @@ func ExtractLocalPackages(packages []CatalogPackage) ([]string, map[string]bool)
 	localSet := make(map[string]bool, len(packages))
 	localOrder := make([]string, 0, len(packages))
 	for _, pkg := range packages {
-		if pkg.Origin != api.SourceRemote && pkg.Name != "" && !localSet[pkg.Name] {
+		if !pkg.Remote && pkg.Name != "" && !localSet[pkg.Name] {
 			localSet[pkg.Name] = true
 			localOrder = append(localOrder, pkg.Name)
 		}

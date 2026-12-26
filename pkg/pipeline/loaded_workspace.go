@@ -772,7 +772,7 @@ func (ctx *RuntimeContext) kconfigPresetFor(pkgName string) string {
 		configPreset = config.GetEntry(ctx.Config, pkgName).SelectedPreset
 	}
 	if entries := ctx.facts().kconfigs[pkgName]; len(entries) > 0 {
-		scriptPreset = cmp.Or(entries[0].SelectedPreset(), entries[0].DefaultPreset())
+		scriptPreset = api.BindKConfigSpec(entries[0]).DefaultPreset
 	}
 	return cmp.Or(ctx.kconfigPresets[pkgName], configPreset, scriptPreset)
 }

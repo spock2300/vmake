@@ -264,16 +264,17 @@ func EditConfigPath(entry *api.KConfigEntry, dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid Kconfig config path: %w", err)
 	}
-	if entry != nil && entry.ConfigPath() != "" {
-		return "", fmt.Errorf("invalid Kconfig config path %q", entry.ConfigPath())
+	if cfgPath := api.BindKConfigSpec(entry).ConfigPath; entry != nil && cfgPath != "" {
+		return "", fmt.Errorf("invalid Kconfig config path %q", cfgPath)
 	}
 	return "", fmt.Errorf("Kconfig source directory is empty; cannot locate config path")
 }
 
 func MenuconfigCommand(entry *api.KConfigEntry, workDir string, resolve MakeResolver) (*exec.Cmd, error) {
+	spec := api.BindKConfigSpec(entry)
 	dir := ""
 	if entry != nil {
-		dir = entry.SrcDir()
+		dir = spec.SrcDir
 	}
 	if dir == "" {
 		dir = workDir
@@ -285,7 +286,7 @@ func MenuconfigCommand(entry *api.KConfigEntry, workDir string, resolve MakeReso
 	var program string
 	var args []string
 	if entry != nil {
-		program, args = entry.MenuconfigCmd(), entry.MenuconfigArgs()
+		program, args = spec.MenuconfigCmd, spec.MenuconfigArgs
 	}
 	if program == "" {
 		if resolve == nil {
@@ -350,7 +351,7 @@ func StageEdit(entry *api.KConfigEntry, dir string, input StageInput, resolve Ma
 func GenerateProtectedPreset(root string, entry *api.KConfigEntry, workDir string, input StageInput, resolve MakeResolver) (string, error) {
 	dir := ""
 	if entry != nil {
-		dir = entry.SrcDir()
+		dir = api.BindKConfigSpec(entry).SrcDir
 	}
 	if dir == "" {
 		dir = workDir

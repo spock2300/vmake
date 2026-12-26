@@ -24,7 +24,7 @@ Windows 资产为 `arm-gnu-toolchain-15.3.rel1-mingw-w64-x86_64-arm-none-eabi.zi
 - Windows 文件/目录链接、错误链接类型修复、循环检测、目录复制、平台脚本筛选、脚本哈希、深层包名和跨进程文件锁回归。
 - Windows Git 冷克隆、Git 跟踪的符号链接、离线共享缓存、固定提交校验、源码刷新和不可变补丁副本测试，均无跳过。Wine 中 MSYS shell 无法正常运行，此项使用临时目录里的官方 BusyBox MinGit 完成，生产代码未增加绕过。
 - Linux 快照全量比较通过；预期变化来自编译数据库新增 `arguments`、工具链指纹变化和已迁移的构建脚本，基线已同步。
-- 真实 GNU Make 验证含空格工具路径、交叉编译前缀、EnsureConfig、CleanContext.Make 和 Configure；当前 API 的 `BuildContext.Env()` 会解析配置的工具路径（有合法绝对 `InstallPath` 且工具名为相对路径时取 `<InstallPath>/bin`，绝对路径直接解析，无 `InstallPath` 时按 PATH 查找）并转换为斜杠路径；相对或非规范 `InstallPath` 在定义校验阶段即报错，不参与解析。
+- 真实 GNU Make 验证含空格工具路径、交叉编译前缀、`EnsureConfig` 和 `CleanContext.Make`；当前 API 的 `ActionContext.Env()` 会解析配置的工具路径（有合法绝对 `InstallPath` 且工具名为相对路径时取 `<InstallPath>/bin`，绝对路径直接解析，无 `InstallPath` 时按 PATH 查找）并转换为斜杠路径；相对或非规范 `InstallPath` 在定义校验阶段即报错，不参与解析。
 
 固定 ARM 测试位于 `test_windows/arm_firmware`；验证入口为 `test_windows/verify_arm.py`。`arm_expected.json` 固定入口地址 `0x08000001` 及 BIN/HEX 哈希；Linux 与 Wine 生成的烧录文件哈希一致。
 
@@ -35,13 +35,13 @@ Windows 资产为 `arm-gnu-toolchain-15.3.rel1-mingw-w64-x86_64-arm-none-eabi.zi
 | 修复项 | 验证内容 |
 | --- | --- |
 | 自复制保护 | 同路径、软链接及硬链接别名均报错且原内容不变；普通覆盖无尾部残留；拒绝源目录链接进入目标树 |
-| 工具链错误隔离 | 健康、旧版、损坏及不支持当前宿主的 manifest 共存；健康选择成功，错误选择和 query 明确失败；内置 ext 跳过插件执行，前置全局参数及真实本地 Git update/remove 可用 |
+| 工具链错误隔离 | 健康、旧版、损坏及不支持当前宿主的 manifest 共存；健康选择成功，错误选择和 `inspect` 明确失败；内置 ext 跳过插件执行，前置全局参数及真实本地 Git update/remove 可用 |
 | Windows CI 执行目录 | prerequisites 在 `test_data/01_simple_c` 执行 `../../vmake.exe doctor --toolchain host`；保留原生及 ARM 后续步骤 |
 | Clang 汇编 | Linux 上实际运行 GCC/Clang `.s`、`.S`，验证无修改跳过、嵌套 `.include` 和预处理依赖的修改及删除、同名源文件并行编译、失败清理和编译数据库；检查 COFF/ELF 对象格式 |
 | make 按需解析 | 无默认 make 时普通编译可用；显式 MAKE 仍严格校验；doctor 提示需要 make 的具体操作 |
 | 断链过滤 | glob 和过滤复制跳过无关断链；匹配或保留的断链、目录循环仍报错 |
 | 显式 post-link 产物 | debuglink 连续构建不重链；删除声明的 DEBUG/HEX/BIN/STRIP 后恢复；安装只包含声明的额外产物 |
-| 自定义 menuconfig | 已有配置时自定义程序无需 make，独立 argv 和 SrcDir 保持；生成 preset 或默认菜单才解析 make |
+| 自定义 menuconfig | 已有配置时自定义程序无需 make，独立 argv 和 KConfig 源码目录保持；生成 preset 或默认菜单才解析 make |
 
 重名定义按名称隔离：同名冲突会使该名称不可选，而不是只禁用后加载的那份定义；其他名称不受影响。
 
@@ -58,13 +58,13 @@ Wine 下重新运行了文件系统、glob、复制、工具链定义隔离、�
 
 Linux snapshot 全量比较通过。本次基线更新来自移除内置 `MAKE="make"` 后的工具链标识与 buildKey 变化，编译参数本身未变。项目 22 与 firmware17 把依赖共享库的绝对路径写入 ELF 的 `DT_NEEDED`，因此部分二进制哈希也变化。使用仅恢复旧 MAKE 字段的二进制做同源 A/B，确认这些 ELF 仅 `.dynstr` 和 `.note.gnu.build-id` 不同；归一化 buildKey/build-id 后完整文件一致，编译数据库也精确复现旧、新基线哈希。未修改子图实现；Linux 子图快照仅随通用 buildKey 变化更新。
 
-自定义 `AddPostLink` 需要用 `AddPostLinkOutputs` 声明额外产物，才能获得缺失产物恢复与自动安装。HEX/BIN/Strip 辅助方法已自动声明；命令中的 `--add-gnu-debuglink={output}.debug` 不再被当作输出声明。Clang 必须使用其驱动支持的外部 GNU assembler，通过现有工具链参数配置 `--target` 和 `-B`；本次不扩展 Clang 裸机支持，Windows ARM 继续使用 GNU ARM GCC。
+自定义 `AddPostLink` 需要用 `AddOutputs`（或 `AddNamedOutput`）声明额外产物，才能获得缺失产物恢复与自动安装。HEX/BIN/Strip 辅助方法已自动声明；命令中的 `--add-gnu-debuglink={output}.debug` 不再被当作输出声明。Clang 必须使用其驱动支持的外部 GNU assembler，通过现有工具链参数配置 `--target` 和 `-B`；本次不扩展 Clang 裸机支持，Windows ARM 继续使用 GNU ARM GCC。
 
 Deepin Wine 会缓存同一路径下的 PE 镜像。本次替换 EXE 后曾在 Go 入口之前因旧缓存启动失败；保留并移走专用 Wine prefix 的 `.cache` 后，原路径的最终 EXE 正常运行并通过 ARM 验证。生产代码未因此增加兼容绕过。复测同一路径下的新 EXE 时应使用干净的 Wine 镜像缓存。
 
 ## CMake API 通用封装回归
 
-CMake 的 configure、build、install 统一使用 `CMakeBuildDir()` 和 `CMakeInstallDir()`，默认构建目录为 `BuildDir/cmake`。本地安装使用 `BuildDir/staging`，远程包保留现有安装前缀。构建脚本通过 setter 修改目录和默认配置，通用编译器解析、ASM 驱动、工程全局 flags、并行及安装参数由 API 管理。内置 skill、API 文档和第三方库示例均优先使用这三个 API。
+CMake 的 configure、build、install 统一使用 `CMakeBuildDir()` 和 `StagingDir()`（`StagingPath(...)`），默认构建目录为 `BuildDir()/cmake`。本地暂存安装使用 `BuildDir()/staging`，远程包默认保留其包级 `install/` 前缀。构建脚本通过 `SetCMakeBuildDir`、`SetStagingDir`、`SetCMakeBuildType` 修改目录和默认配置，通用编译器解析、ASM 驱动、工程全局 flags、并行及安装参数由 API 管理。内置 skill、API 文档和第三方库示例均优先使用这三个 API。
 
 Linux 上使用真实 CMake 3.31.4 和 Ninja 运行 `python3 test_windows/verify_cmake.py ./vmake --arm`，验证了中文空格目录中的 C/CXX/ASM、静态库与 MODULE 库、可执行文件、安装、增量跳过和输入修改后的重建。覆盖 Ninja、显式配置集合的 Ninja Multi-Config、configure preset，以及 GNU ARM 裸机静态库；检查了产物的 ELF 架构和 VMake prebuilt 发布目录隔离。多配置生成器的可用配置集合由工程或 preset 声明，API 只统一选择配置。CMake build preset 会覆盖显式构建目录，因此 API 明确拒绝该参数，保留 configure preset 支持。
 
@@ -109,7 +109,7 @@ Windows 上 `vmake build` 的固定开销明显高于 Linux/macOS，CMake 第三
 2. 增量检查原先对所有产物按内容哈希，链接动作还会把该 target 的全部 object 与依赖产物/prebuilt 库当输入再哈希一次。现在产物与构建链输入（object、`DepArtifacts`、prebuilt 源）按 size/mtime/mode 校验；用户输入（源文件、头文件、脚本、`AddPostLinkDeps`）仍按内容哈希。`actionRecordVersion` 升到 4，升级后第一次构建是一次全量重建。
 3. 每个 TU 的每个依赖头原先都重新 `filepath.EvalSymlinks`。现在按构建缓存，每个唯一路径只解析一次。Windows 的 `filepath.EvalSymlinks` 在 `toNorm` 中为每个路径组件调用一次 `FindFirstFile`，重复解析的代价明显高于 Linux 的 lstat。
 
-Windows 上的放大因子（未在真机复测，供解读 Linux 数字）：`CreateProcess` 与 MinGW 工具启动、Defender 实时扫描、NTFS 元数据；同样的 I/O 在 Windows 上按经验通常是 Linux 的 3–10 倍。剩余且本轮未消除的固定成本：每次构建的 2 次 `<cc> --version` 与 8 个工具二进制的哈希（构建键需要）、`CMakeConfigure` 每次仍遍历 `SrcDir()` 收集指纹输入、Windows 上首次构建每 target（或每条链接/归档命令）写一次 response file（之后命中缓存，不再写删临时文件），以及真实编译/链接本身。
+Windows 上的放大因子（未在真机复测，供解读 Linux 数字）：`CreateProcess` 与 MinGW 工具启动、Defender 实时扫描、NTFS 元数据；同样的 I/O 在 Windows 上按经验通常是 Linux 的 3–10 倍。剩余且本轮未消除的固定成本：每次构建的 2 次 `<cc> --version` 与 8 个工具二进制的哈希（构建键需要）、`CMakeConfigure` 每次仍遍历 `SourceDir()` 收集指纹输入、Windows 上首次构建每 target（或每条链接/归档命令）写一次 response file（之后命中缓存，不再写删临时文件），以及真实编译/链接本身。
 
 Windows GNU 参数落盘的现状：编译把同一 target 中 flags 相同的 TU 共享的 `-I`/`-D`/flags 写入 `<buildDir>/state/rsp/rsp-<sha256[:16]>.rsp`，链接与归档把整条 argv 写入同一目录；命令行用 `@` 引用并按 `commandPath` 相对化，缓存缺失或长度不完整时，各进程持有同目录旁的 `rsp.lock` 再次检查并发布。已发布的文件只读复用，`clean`/`distclean` 随构建目录删除。改动后真机耗时用 `test_windows/bench_build.py` 复测并补充到本节。
 
@@ -140,7 +140,7 @@ vmake.exe build --unit firmware --install
 
 使用旧配方时，Wine 中的隔离 demo 与 SDK 在 `hlt53-k137` 的 `ai-companion` 和 `ota-minimal` 上均停在该宿主 GCC 检查，未生成交付物。
 
-不能仅按 `TargetVoid` 或是否观察到 `ctx.Env()` 判定可复用：回调可以直接执行 `exec.Command("gcc", ...)`，不触及任何 VMake 工具访问器。实验原型在同路径将 A 替换为 B 后仍安装了 A 的输出，甚至删除编译器也返回成功。`TestIncrementalVoidRequiresCurrentCompiler` 对这一路径、执行期 `CC`/`Env` 及声明期捕获的 `Env` 均要求 A → B → 缺失分别产出 A、产出 B、失败。未声明的普通包保留原有编译器绑定。只有在 `OnConfig` 显式调用 `SetCompilerIndependent(true)` 的装配或策略包才跳过工具绑定，动作仍使用原有的增量记录。
+不能仅按 `TargetVoid` 或是否观察到 `act.Env()` 判定可复用：回调可以直接执行 `exec.Command("gcc", ...)`，不触及任何 VMake 工具访问器。实验原型在同路径将 A 替换为 B 后仍安装了 A 的输出，甚至删除编译器也返回成功。`TestIncrementalVoidRequiresCurrentCompiler` 对这一路径、执行期 `CC`/`Env` 及声明期捕获的 `Env` 均要求 A → B → 缺失分别产出 A、产出 B、失败。未声明的普通包保留原有编译器绑定。只有在 `OnConfig` 显式调用 `SetCompilerIndependent(true)` 的装配或策略包才跳过工具绑定，动作仍使用原有的增量记录。
 
 同一隔离 Wine 环境使用新声明重跑 `cmd/vmake/testdata/toolchain-demand`：未给 `firmware` 传工具链覆盖，`inspect` 成功，三次 `build -i` 安装的 `bundle.img` 均为 ARM ELF；回调执行 **1 / 0 / 1** 次，最后一次含改后的上游标记。
 

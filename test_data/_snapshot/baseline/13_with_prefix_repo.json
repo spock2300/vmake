@@ -14,15 +14,15 @@
         "name": "test_build/greeter",
         "source": "native",
         "url": "https://github.com/spock2300/test_build_greeter.git",
-        "version": "1.0.0",
-        "ref": "v1.0.0"
+        "version": "2.0.0",
+        "ref": "v2.0.0"
       },
       {
         "name": "test_build/mathlib",
         "source": "native",
         "url": "https://github.com/spock2300/test_build_mathlib.git",
-        "version": "1.0.0",
-        "ref": "v1.0.0"
+        "version": "2.0.0",
+        "ref": "v2.0.0"
       },
       {
         "name": "//",
@@ -42,9 +42,9 @@
     {
       "path": "compile_commands.json",
       "size": 4474,
-      "hash": "c044216c3f2d5dc04acea4800ba4dac089b5bce00d5ee38c0f6e663c77c0a657"
+      "hash": "77dc3646a702faa79a89c880501eb3479dcb41f0f0b709b55d5207211aa546f5"
     }
   ],
-  "source_tree_hash": "e82f6ddf09b614710083d3b6970ae68a01679b87a5d6d9f3fe9ba5eb3d2ba4f5",
+  "source_tree_hash": "0e4e3d86dc107d4a4948b22f70da3c081005caae1ad344ba48b2ea6df7b42993",
   "install_tree_hash": "cec870e3c560ad674484d8933ca5e8dc6928235d97369730f5c70ead814ba8cf"
 }

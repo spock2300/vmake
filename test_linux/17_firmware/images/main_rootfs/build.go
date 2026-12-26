@@ -11,41 +11,45 @@ func Main(p *api.Package) {
 	p.AddRequires("//busybox", "//libs/libcore", "//libs/libnet", "//apps/webapp", "//apps/sensordaemon", "//apps/controlpanel", "//configs")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		busyboxBuildDir := ctx.DepBuildDir("//busybox:busybox")
-		webappOut := ctx.DepOutput("//apps/webapp:webapp")
-		sensorOut := ctx.DepOutput("//apps/sensordaemon:sensordaemon")
-		panelOut := ctx.DepOutput("//apps/controlpanel:controlpanel")
-		libcoreSo := ctx.DepOutput("//libs/libcore:core")
-		libnetSo := ctx.DepOutput("//libs/libnet:net")
-		configsBuildDir := ctx.DepBuildDir("//configs:configs")
-
-		ctx.Target("main_rootfs").SetKind(api.TargetVoid).
+		t := ctx.Target("main_rootfs").SetKind(api.TargetVoid).
+			AddInputs("overlay").
+			AddOutputs("main_rootfs.sqsh").
 			AddDeps(
 				"//busybox:busybox",
 				"//libs/libcore:core", "//libs/libnet:net",
 				"//apps/webapp:webapp", "//apps/sensordaemon:sensordaemon", "//apps/controlpanel:controlpanel",
 				"//configs:configs",
-			).
-			SetBuildFunc(func(pkg *api.Package) error {
-				return buildSquashfs(
-					ctx,
-					"main_rootfs.sqsh",
-					func(staging string) error {
-						if err := api.CopyDir(filepath.Join(ctx.RecipeDir(), "overlay"), staging); err != nil {
-							return err
-						}
-						copyBusybox(staging, busyboxBuildDir)
-						copyFiles(staging, "usr/bin", webappOut, sensorOut, panelOut)
-						copyFiles(staging, "usr/lib", libcoreSo, libnetSo)
-						copyConfigs(staging, filepath.Join(configsBuildDir, "output"))
-						return nil
-					})
-			})
+			)
+		busyboxInstall := t.UseTargetOutput("//busybox:busybox")
+		webappOut := t.UseTargetOutput("//apps/webapp:webapp")
+		sensorOut := t.UseTargetOutput("//apps/sensordaemon:sensordaemon")
+		panelOut := t.UseTargetOutput("//apps/controlpanel:controlpanel")
+		libcoreSo := t.UseTargetOutput("//libs/libcore:core")
+		libnetSo := t.UseTargetOutput("//libs/libnet:net")
+		configsStage := t.UseTargetOutput("//configs:configs")
+
+		t.SetBuildFunc(func(act *api.ActionContext) error {
+			return buildSquashfs(
+				act,
+				"main_rootfs.sqsh",
+				func(staging string) error {
+					if err := api.CopyDir(act.RecipePath("overlay"), staging); err != nil {
+						return err
+					}
+					copyBusybox(staging, busyboxInstall)
+					copyFiles(staging, "usr/bin", webappOut, sensorOut, panelOut)
+					copyFiles(staging, "usr/lib", libcoreSo, libnetSo)
+					copyConfigs(staging, configsStage)
+					return nil
+				})
+		})
 	})
 }
 
-func copyBusybox(staging, busyboxBuildDir string) {
-	bbInstall := filepath.Join(busyboxBuildDir, "_install")
+func copyBusybox(staging, bbInstall string) {
+	if bbInstall == "" {
+		return
+	}
 	if _, err := os.Stat(bbInstall); err != nil {
 		return
 	}
@@ -72,14 +76,14 @@ func copyConfigs(staging, configsStage string) {
 	}
 }
 
-func buildSquashfs(ctx *api.BuildContext, imageName string, stage func(staging string) error) error {
-	staging := filepath.Join(ctx.BuildDir(), "staging")
-	imageFile := filepath.Join(ctx.BuildDir(), imageName)
+func buildSquashfs(act *api.ActionContext, imageName string, stage func(staging string) error) error {
+	staging := act.BuildPath("staging")
+	imageFile := act.BuildPath(imageName)
 	os.RemoveAll(staging)
 	if err := stage(staging); err != nil {
 		return err
 	}
 	os.Remove(imageFile)
-	ctx.Run("mksquashfs", staging, imageFile, "-noappend")
+	act.Run("mksquashfs", staging, imageFile, "-noappend")
 	return nil
 }

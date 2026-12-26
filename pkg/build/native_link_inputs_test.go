@@ -65,7 +65,7 @@ func TestNativeLinkTracksForwardedLibraries(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			writeAssemblyFixture(t, dir, "main.c", "#include <stdio.h>\nint value(void); int main(void){printf(\"%d\\n\",value());return 0;}\n")
-			app := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c").AddLdFlags(flags)
+			app := makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c").AddLdFlags(flags...)
 			if name == "environment" {
 				app.AddLinks("value")
 			}

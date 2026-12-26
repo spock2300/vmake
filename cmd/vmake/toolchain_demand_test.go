@@ -237,7 +237,7 @@ func Main(p *api.Package) {
 		ctx.Target("part").SetKind(api.TargetStatic).AddFiles("part.c")
 		out := ctx.BuildPath("path.txt")
 		ctx.Target("bundle").SetKind(api.TargetVoid).AddDeps("part").AddInputs("part.c").AddOutputs(out).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error { return os.WriteFile(out, []byte(out), 0644) })
+			SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(out, []byte(out), 0644) })
 	})
 }`,
 	})
@@ -272,7 +272,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		in, out := ctx.BuildPath("upstream.bin"), ctx.BuildPath("bundle.bin")
 		ctx.Target("pack").SetKind(api.TargetVoid).AddInputs(in).AddOutputs(out).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				data, err := os.ReadFile(in); if err != nil { return err }; return os.WriteFile(out, data, 0644)
 			})
 	})
@@ -315,11 +315,11 @@ func TestCompilerIndependentRecipeErrors(t *testing.T) {
 		{"default-binary", `ctx.Target("binary")`, "binary"},
 		{"post-link", `t.AddPostLinkHex()`, "objcopy"},
 		{"sources", `t.AddFiles("part.c")`, "pack"},
-		{"declaration", `_ = ctx.Env()`, "Env"},
-		{"callback", `t.SetBuildFunc(func(p *api.Package) error { _ = ctx.CC(); return nil })`, "CC"},
-		{"make", `t.SetBuildFunc(func(p *api.Package) error { return ctx.Make() })`, "Make"},
-		{"cmake", `t.SetBuildFunc(func(p *api.Package) error { ctx.CMakeBuild(); return nil })`, "CMakeBuild"},
-		{"missing-signer", `t.SetBuildFunc(func(p *api.Package) error { ctx.Run("no-such-firmware-signer"); return nil })`, "no-such-firmware-signer"},
+		{"env", `t.SetBuildFunc(func(act *api.ActionContext) error { _ = act.Env(); return nil })`, "Env"},
+		{"callback", `t.SetBuildFunc(func(act *api.ActionContext) error { _ = act.CC(); return nil })`, "CC"},
+		{"make", `t.SetBuildFunc(func(act *api.ActionContext) error { act.Make(); return nil })`, "Make"},
+		{"cmake", `t.SetBuildFunc(func(act *api.ActionContext) error { act.CMakeBuild(); return nil })`, "CMakeBuild"},
+		{"missing-signer", `t.SetBuildFunc(func(act *api.ActionContext) error { act.Run("no-such-firmware-signer"); return nil })`, "no-such-firmware-signer"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			project, state := canonicalTempDir(t), t.TempDir()
@@ -334,7 +334,7 @@ func Main(p *api.Package) {
 	})
 }`, tc.body))
 			t.Setenv("PATH", t.TempDir())
-			if tc.name == "declaration" {
+			if tc.name == "env" {
 				if stdout, stderr, code := runCLI(t, project, state, nil, "inspect", "--no-targets"); code != 0 {
 					t.Fatalf("--no-targets executed OnBuild: %s\n%s", stdout, stderr)
 				}
@@ -370,23 +370,34 @@ func Main(p *api.Package) {
 
 func TestCompilerIndependentToolchainImport(t *testing.T) {
 	project := canonicalTempDir(t)
-	script := `package main
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
 import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 func Main(p *api.Package) {
+	_ = toolchain.GetManager
+}`)
+	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "build")
+	if code == 0 || !strings.Contains(stderr, "pkg/toolchain") || !strings.Contains(stderr, "removed from build scripts") {
+		t.Fatalf("expected pkg/toolchain import rejection: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+
+	script := `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(%t) })
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("pack").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
-			_, err := toolchain.GetManager().SelectToolchain("host"); return err
+		ctx.Target("pack").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+			_ = act.ToolPrefix()
+			return nil
 		})
 	})
 }`
 	for _, independent := range []bool{false, true} {
 		writeProjectFile(t, filepath.Join(project, "build.go"), fmt.Sprintf(script, independent))
 		stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "build")
-		if (code != 0) != independent || independent && (!strings.Contains(stderr, "compiler-independent") || !strings.Contains(stderr, "toolchain.GetManager")) {
+		if (code != 0) != independent || (independent && !strings.Contains(stderr, "compiler-independent")) {
 			t.Fatalf("direct tool access (independent=%v): exit %d\n%s\n%s", independent, code, stdout, stderr)
 		}
 	}
@@ -394,15 +405,38 @@ func Main(p *api.Package) {
 
 func TestCompilerIndependentConfigureDepsToolchain(t *testing.T) {
 	project := canonicalTempDir(t)
+	t.Setenv("PATH", t.TempDir())
 	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
-	p.OnConfigureDeps(func(ctx *api.DepConfigContext) { _ = ctx.Toolchain() })
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		_ = ctx.TargetOS()
+		_ = ctx.TargetTriple()
+	})
+	p.OnBuild(func(ctx *api.BuildContext) {
+		if ctx.ToolchainName() != "" {
+			panic("compiler-independent BuildContext must report empty ToolchainName")
+		}
+		ctx.Target("pack").SetKind(api.TargetVoid)
+	})
 }`)
 	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "build")
-	if code == 0 || !strings.Contains(stderr, "compiler-independent") || !strings.Contains(stderr, "Toolchain") {
-		t.Fatalf("OnConfigureDeps: exit %d\n%s\n%s", code, stdout, stderr)
+	if code != 0 {
+		t.Fatalf("compiler-independent OnConfigureDeps without compiler failed: exit %d\n%s\n%s", code, stdout, stderr)
+	}
+
+	writeProjectFile(t, filepath.Join(project, "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) { ctx.SetCompilerIndependent(true) })
+	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
+		_ = ctx.ToolchainName()
+	})
+}`)
+	stdout, stderr, code = runCLI(t, project, t.TempDir(), nil, "build")
+	if code == 0 || !strings.Contains(stderr, "ToolchainName") {
+		t.Fatalf("expected DepConfigContext.ToolchainName rejection: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }
 
@@ -427,12 +461,15 @@ func TestCompilerIndependentRequiresStaticDeclaration(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.Option("pure").SetDefault(true).SetOnApply(func(ctx *api.ConfigContext, v any) { ctx.SetCompilerIndependent(true) })
+		ctx.Option("pure").SetDefault(true)
+		ctx.When(api.Enabled("pure"), func(ctx *api.ConfigContext) {
+			ctx.SetCompilerIndependent(true)
+		})
 	})
 }`)
 	stdout, stderr, code := runCLI(t, project, t.TempDir(), nil, "inspect", "--no-targets")
 	if code == 0 || !strings.Contains(stderr, "SetCompilerIndependent") || !strings.Contains(stderr, "OnConfig") {
-		t.Fatalf("declaration in OnApply: exit %d\n%s\n%s", code, stdout, stderr)
+		t.Fatalf("declaration in When: exit %d\n%s\n%s", code, stdout, stderr)
 	}
 }
 
@@ -456,11 +493,10 @@ func writeCompilerProbe(t *testing.T, dir, name, marker string) string {
 
 func TestIncrementalVoidRequiresCurrentCompiler(t *testing.T) {
 	host := toolchain.GetBuiltinHost()
-	for _, tc := range []struct{ name, declaration, command string }{
-		{"callback-env", "", `ctx.Env()["CC"]`},
-		{"callback-cc", "", `ctx.CC()`},
-		{"captured-env", `captured := ctx.Env()["CC"]`, "captured"},
-		{"opaque", "", fmt.Sprintf("%q", host.Tools.CC)},
+	for _, tc := range []struct{ name, command string }{
+		{"callback-env", `act.Env()["CC"]`},
+		{"callback-cc", `act.CC()`},
+		{"opaque", fmt.Sprintf("%q", host.Tools.CC)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			project, state, bin := canonicalTempDir(t), t.TempDir(), t.TempDir()
@@ -479,17 +515,16 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		%s
 		out := ctx.BuildPath("identity.txt")
 		ctx.Target("probe").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				data, err := exec.Command(%s, "--emit").Output()
 				if err != nil { return err }
 				return os.WriteFile(out, data, 0644)
 			})
 	})
 }
-`, tc.declaration, tc.command))
+`, tc.command))
 			check := func(want, status string) {
 				t.Helper()
 				stdout, stderr, code := runCLI(t, project, state, nil, "build", "--install")

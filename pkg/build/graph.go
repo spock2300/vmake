@@ -14,7 +14,7 @@ import (
 )
 
 type PkgBuildMeta struct {
-	Origin              api.SourceOrigin
+	Remote              bool
 	Container           string
 	Linked              bool
 	Deps                []string
@@ -28,7 +28,7 @@ type PkgBuildMeta struct {
 }
 
 func (m PkgBuildMeta) IsRemote() bool {
-	return m.Origin == api.SourceRemote
+	return m.Remote
 }
 
 func (m PkgBuildMeta) IsFirstParty() bool {
@@ -184,7 +184,7 @@ func visibilityPathFor(pkgMeta map[string]PkgBuildMeta, pkg string) string {
 
 func declaredTargetDeps(target *api.Target, meta PkgBuildMeta) []string {
 	deps := target.Deps()
-	if !target.UsesRequires() || len(meta.Deps) == 0 {
+	if !api.BindTargetUsesRequires(target) || len(meta.Deps) == 0 {
 		return deps
 	}
 	reqDeps := make([]string, 0, len(meta.Deps)+len(deps))
@@ -272,7 +272,7 @@ func checkTestTargetDependency(fromNode, toNode *BuildNode) error {
 			Err:  fmt.Errorf("non-test target %s cannot depend on test target %s", fromNode.FullName, toNode.FullName),
 		}
 	}
-	if fromNode.Target.SkipReason() == "" && toNode.Target.SkipReason() != "" {
+	if api.BindTargetSkipReason(fromNode.Target) == "" && api.BindTargetSkipReason(toNode.Target) != "" {
 		return &ResolveError{
 			Kind: IssueKindTestDependency,
 			Err:  fmt.Errorf("target %s cannot depend on skipped test target %s", fromNode.FullName, toNode.FullName),

@@ -10,14 +10,14 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 
-func viewportModel() Model {
+func viewportModel(kconfigs map[string][]*api.KConfigEntry) Model {
 	opts := map[string]map[string]*api.Option{
 		"app": {
 			"first":  mkOpt("first", api.OptionBool, false),
 			"second": mkOpt("second", api.OptionBool, false),
 		},
 	}
-	m := testModel(mkSources("app"), nil, opts, map[string]map[string]any{}, "/w", "host", nil, nil, nil)
+	m := testModel(mkSources("app"), nil, opts, map[string]map[string]any{}, "/w", "host", nil, nil, kconfigs)
 	m.language = languageEnglish
 	m.selectedPkg = "app"
 	m.focusArea = 1
@@ -28,13 +28,12 @@ func viewportModel() Model {
 func TestOptionsSingleRowViewportKeepsSelectedRowVisible(t *testing.T) {
 	for _, lang := range []language{languageEnglish, languageChinese} {
 		t.Run(fmt.Sprintf("language=%d", lang), func(t *testing.T) {
-			m := viewportModel()
+			m := viewportModel(map[string][]*api.KConfigEntry{
+				"app": {(&api.KConfigEntry{}).AddPreset("default_config").SetDefaultPreset("default_config")},
+			})
 			m.language = lang
 			m.width = 60
 			m.height = 8
-			m.catalog().KConfigs["app"] = []*api.KConfigEntry{
-				(&api.KConfigEntry{}).AddPreset("default_config").SelectPreset("default_config"),
-			}
 			if rows := len(m.optionLayout(2).rows); rows != 1 {
 				t.Fatalf("option row budget = %d, want 1", rows)
 			}
@@ -72,7 +71,7 @@ func TestOptionsSingleRowViewportKeepsSelectedRowVisible(t *testing.T) {
 func TestSmallTerminalKeepsSelectedOptionVisible(t *testing.T) {
 	for _, size := range [][2]int{{60, 8}, {50, 9}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
-			m := viewportModel()
+			m := viewportModel(nil)
 			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			for frame := 0; frame < 2; frame++ {
 				if view := stripAnsi(m.View()); !strings.Contains(view, "first") {

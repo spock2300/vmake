@@ -13,7 +13,6 @@ type BindPhase uint8
 const (
 	BindPhaseConfigureDeps BindPhase = iota + 1
 	BindPhaseBuild
-	BindPhaseInstall
 	BindPhaseClean
 )
 
@@ -23,8 +22,6 @@ func (p BindPhase) String() string {
 		return "OnConfigureDeps"
 	case BindPhaseBuild:
 		return "OnBuild"
-	case BindPhaseInstall:
-		return "OnInstall"
 	case BindPhaseClean:
 		return "OnClean"
 	}
@@ -34,9 +31,8 @@ func (p BindPhase) String() string {
 type BindEnsureConfigFunc func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
 
 type BindHostFacts struct {
-	ActiveProfile string
-	ProjectRoot   string
-	OptionSource  func(string) string
+	ProjectRoot  string
+	OptionSource func(string) string
 }
 
 type BindPhaseFacts struct {
@@ -77,7 +73,6 @@ type BindPhaseState struct {
 	ensureConfigFn          BindEnsureConfigFunc
 	buildRuntime            *buildruntime.Budget
 	buildContext            context.Context
-	activeProfile           string
 	projectRoot             string
 	optionSource            func(string) string
 }
@@ -122,7 +117,6 @@ type bindPhaseNeeds struct {
 var phaseNeeds = map[BindPhase]bindPhaseNeeds{
 	BindPhaseConfigureDeps: {},
 	BindPhaseBuild:         {sourceDir: true, platform: true},
-	BindPhaseInstall:       {sourceDir: true, buildDir: true, platform: true, toolchain: true},
 	BindPhaseClean:         {sourceDir: true, buildDir: true, platform: true},
 }
 
@@ -168,7 +162,6 @@ func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
 		readOnlyScripts:         f.ReadOnlyScripts,
 		ensureConfigFn:          f.EnsureConfig,
 		buildContext:            f.Context,
-		activeProfile:           f.Host.ActiveProfile,
 		projectRoot:             f.Host.ProjectRoot,
 		optionSource:            f.Host.OptionSource,
 	}
@@ -188,7 +181,7 @@ func (f BindPhaseFacts) stateFor(phase BindPhase) (BindPhaseState, error) {
 
 func bindPhaseFactsName(f BindPhaseFacts) BindPhaseFacts {
 	if f.Name == "" && f.Package != nil {
-		f.Name = f.Package.FullName()
+		f.Name = f.Package.fullName()
 	}
 	return f
 }

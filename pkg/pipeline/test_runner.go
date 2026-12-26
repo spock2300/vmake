@@ -171,7 +171,9 @@ func RunAllTestsWithOptions(ctx context.Context, result *BuildResult, opts TestR
 			if !node.Target.IsTest() || !node.Target.IsDefault() {
 				continue
 			}
-			if node.Target.Kind() != api.TargetBinary {
+			kind := node.Target.Kind()
+			reason := api.BindTargetSkipReason(node.Target)
+			if kind != api.TargetBinary && (kind != api.TargetVoid || reason == "") {
 				continue
 			}
 
@@ -187,7 +189,7 @@ func RunAllTestsWithOptions(ctx context.Context, result *BuildResult, opts TestR
 				return err
 			}
 
-			if reason := node.Target.SkipReason(); reason != "" {
+			if reason != "" {
 				tests = append(tests, TestResult{
 					Unit:        unitName,
 					FullName:    fullName,
@@ -211,7 +213,7 @@ func RunAllTestsWithOptions(ctx context.Context, result *BuildResult, opts TestR
 
 			timeout := opts.Timeout
 			if timeout == 0 {
-				if targetSec := node.Target.TestTimeout(); targetSec > 0 {
+				if targetSec := api.BindTargetTestTimeout(node.Target); targetSec > 0 {
 					timeout = time.Duration(targetSec) * time.Second
 				}
 			}
@@ -226,7 +228,7 @@ func RunAllTestsWithOptions(ctx context.Context, result *BuildResult, opts TestR
 			})
 			planned = append(planned, plannedTestRun{
 				index:   idx,
-				serial:  node.Target.IsTestSerial(),
+				serial:  api.BindTargetIsTestSerial(node.Target),
 				timeout: timeout,
 			})
 		}

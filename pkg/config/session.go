@@ -1253,9 +1253,6 @@ func (u *ScopeSession) baselinePreset(pkg string) string {
 	if v, ok := u.initialPresets[pkg]; ok && v != "" {
 		return v
 	}
-	if entries := u.KConfigs()[pkg]; len(entries) > 0 {
-		return entries[0].SelectedPreset()
-	}
 	return ""
 }
 

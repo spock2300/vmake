@@ -47,7 +47,7 @@ func TestSessionSpecPreservesExplicitToolchainAndInputMaps(t *testing.T) {
 	}
 	packageOptions := map[string]map[string]*api.Option{
 		"app": {
-			api.ToolchainOptionName: mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a").SetGroup(api.GroupGlobal),
+			api.ToolchainOptionName: api.BindMarkGlobalOption(mkOpt(api.ToolchainOptionName, api.OptionChoice, "tc-a").SetValues("tc-a")),
 			"local":                 mkOpt("local", api.OptionBool, true),
 		},
 	}

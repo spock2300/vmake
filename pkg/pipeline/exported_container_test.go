@@ -77,10 +77,8 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 )
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit(%q)
-		p.AddVersion("1.0.0", "v1.0.0")
-	})
+	p.SetGit(%q)
+	p.AddVersion("1.0.0", "v1.0.0")
 	p.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("factor").SetDefault(1).SetInternal(true)
 	})

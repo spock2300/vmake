@@ -8,14 +8,15 @@ import (
 )
 
 func (ctx *BuildContext) ImportExternalBuildPlan(path string) *BuildContext {
+	ctx.requireMutable("ImportExternalBuildPlan")
 	if strings.TrimSpace(path) == "" {
 		fatalScript(ctx.PackageName(), "ImportExternalBuildPlan", "path must not be empty")
 	}
 	resolved := path
 	if !filepath.IsAbs(resolved) {
-		base := ctx.SourceDir()
+		base := ctx.RecipeDir()
 		if base == "" {
-			base = ctx.RecipeDir()
+			base = ctx.SourceDir()
 		}
 		resolved = filepath.Join(base, resolved)
 	}
@@ -27,12 +28,12 @@ func (ctx *BuildContext) ImportExternalBuildPlan(path string) *BuildContext {
 		PlanDir:       filepath.Dir(resolved),
 		SourceDir:     ctx.SourceDir(),
 		BuildDir:      ctx.BuildPath(),
-		BuildDirReady: ctx.BuildDir() != "",
+		BuildDirReady: ctx.env.dirs.BuildDir != "",
 	})
 	if err != nil {
 		fatalScript(ctx.PackageName(), "ImportExternalBuildPlan", "%v", err)
 	}
-	existing := ctx.GetTargets()
+	existing := ctx.getTargets()
 	seen := make(map[string]bool, len(resolvedPlan.Targets))
 	for _, target := range resolvedPlan.Targets {
 		if seen[target.Name] || existing[target.Name] != nil {
@@ -47,23 +48,23 @@ func (ctx *BuildContext) ImportExternalBuildPlan(path string) *BuildContext {
 func (ctx *BuildContext) declareExternalTarget(producer externalplan.Producer, target externalplan.Target) {
 	t := ctx.Target(target.Name).
 		SetKind(TargetKind(target.Kind)).
-		AddFiles(target.Sources).
-		AddIncludes(target.Includes).
-		AddPublicIncludes(target.PublicIncludes).
-		AddDefines(target.Defines).
-		AddPublicDefines(target.PublicDefines).
-		AddCFlags(target.CFlags).
-		AddPublicCFlags(target.PublicCFlags).
-		AddCxxFlags(target.CxxFlags).
-		AddPublicCxxFlags(target.PublicCxxFlags).
-		AddLdFlags(target.LdFlags).
-		AddPublicLdFlags(target.PublicLdFlags).
-		AddLinks(target.Links).
-		AddPublicLinks(target.PublicLinks).
-		AddDeps(target.Deps).
-		AddPrivateDeps(target.PrivateDeps).
-		AddInputs(target.Inputs).
-		AddOutputs(target.Outputs)
+		AddFiles(target.Sources...).
+		AddIncludes(target.Includes...).
+		AddPublicIncludes(target.PublicIncludes...).
+		AddDefines(target.Defines...).
+		AddPublicDefines(target.PublicDefines...).
+		AddCFlags(target.CFlags...).
+		AddPublicCFlags(target.PublicCFlags...).
+		AddCxxFlags(target.CxxFlags...).
+		AddPublicCxxFlags(target.PublicCxxFlags...).
+		AddLdFlags(target.LdFlags...).
+		AddPublicLdFlags(target.PublicLdFlags...).
+		AddLinks(target.Links...).
+		AddPublicLinks(target.PublicLinks...).
+		AddDeps(target.Deps...).
+		AddPrivateDeps(target.PrivateDeps...).
+		AddInputs(target.Inputs...).
+		AddOutputs(target.Outputs...)
 	if target.Install {
 		t.SetInstall(true)
 	}

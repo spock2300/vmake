@@ -38,7 +38,7 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 	kind := target.Kind()
 	placement := ArtifactPlacement{
 		Kind:      kind,
-		NoInstall: target.NoInstall(),
+		NoInstall: api.BindTargetNoInstall(target),
 		IsTest:    target.IsTest(),
 	}
 	if pkgInfo == nil {
@@ -56,7 +56,7 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 	}
 	if kind == api.TargetVoid {
 		for _, rawOut := range target.Outputs() {
-			resolved := filepath.Clean(pkgInfo.ResolvePath(rawOut))
+			resolved := filepath.Clean(pkgInfo.ResolveOutputPath(rawOut))
 			if resolved != "" {
 				placement.VoidOutputs = append(placement.VoidOutputs, resolved)
 			}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/build"
 )
 
 func TestInstallRunManifestAndRollback(t *testing.T) {
@@ -37,18 +36,19 @@ func TestInstallRunManifestAndRollback(t *testing.T) {
 	dep.Pkg.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("dep").SetKind(api.TargetVoid).SetDefault(true)
 		ctx.AddInstalls("dep.h", "include/dep.h")
-	})
-	dep.Pkg.OnInstall(func(ctx *api.InstallContext) {
 		ctx.AddInstalls("dep-data.txt", "share/dep-data.txt")
 	})
+	failInstall := false
 	app.Pkg.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetVoid).SetDefault(true).AddDeps("//dep:dep")
 		ctx.AddInstalls("payload.txt", "share/payload.txt")
-	})
-	installCalls := 0
-	app.Pkg.OnInstall(func(ctx *api.InstallContext) {
-		installCalls++
 		ctx.AddInstalls("hook.txt", "share/hook.txt")
+		ctx.SetInstallFilter(func(src string, _ bool) bool {
+			if failInstall && src == "hook.txt" {
+				panic("install failed")
+			}
+			return true
+		})
 	})
 
 	if err := s.prepareAllPackages(); err != nil {
@@ -64,9 +64,6 @@ func TestInstallRunManifestAndRollback(t *testing.T) {
 	prefix := filepath.Join(s.ctx.Paths.ProjectDir, "install")
 	if err := RunInstall(s.ctx, result, InstallOptions{}); err != nil {
 		t.Fatal(err)
-	}
-	if installCalls != 1 {
-		t.Fatalf("OnInstall calls = %d, want 1", installCalls)
 	}
 	for rel, want := range map[string]string{
 		"include/dep.h":      "/* dep */\n",
@@ -113,7 +110,7 @@ func TestInstallRunManifestAndRollback(t *testing.T) {
 
 	// A failed install preserves the previous delivery and manifest.
 	writeFile(app.Source.Dir, "payload.txt", "payload-v2\n")
-	app.Pkg.OnInstall(func(ctx *api.InstallContext) { panic("install failed") })
+	failInstall = true
 	err = RunInstall(s.ctx, result, InstallOptions{})
 	if err == nil || !strings.Contains(err.Error(), "install failed") {
 		t.Fatalf("failing RunInstall = %v", err)
@@ -212,29 +209,6 @@ func TestInstallPrefixValidationAndOptions(t *testing.T) {
 	}
 	if err := ValidateInstallPrefix(link, project); err != nil {
 		t.Fatalf("symlink prefix rejected: %v", err)
-	}
-
-	installer := build.NewArtifactInstaller(nil, nil, filepath.Join(root, "pref"))
-	if _, err := (unitInstallOptions{unifiedPrefix: filepath.Join(root, "pref")}).packagePrefix("relative", nil, installer); err == nil || !strings.Contains(err.Error(), "multi-unit installs require one prefix") {
-		t.Fatalf("multi-unit relative prefix = %v", err)
-	}
-	if _, err := (unitInstallOptions{unifiedPrefix: filepath.Join(root, "unified")}).packagePrefix(filepath.Join(root, "other"), nil, installer); err == nil || !strings.Contains(err.Error(), "multi-unit installs require one prefix") {
-		t.Fatalf("multi-unit mismatched prefix = %v", err)
-	}
-	if got, err := (unitInstallOptions{unifiedPrefix: filepath.Join(root, "unified")}).packagePrefix(filepath.Join(root, "unified"), nil, installer); err != nil || got != "" {
-		t.Fatalf("multi-unit matching prefix = %q, %v", got, err)
-	}
-	if got, err := (unitInstallOptions{}).packagePrefix("relative", nil, installer); err == nil || !strings.Contains(err.Error(), "absolute install prefix") || got != "" {
-		t.Fatalf("relative prefix = %q, %v", got, err)
-	}
-	if got, err := (unitInstallOptions{}).packagePrefix(filepath.Join(root, "custom"), nil, installer); err != nil || got == "" {
-		t.Fatalf("custom prefix = %q, %v", got, err)
-	}
-	if got, err := (unitInstallOptions{InstallOptions: InstallOptions{Prefix: filepath.Join(root, "override")}}).packagePrefix(filepath.Join(root, "other"), nil, installer); err != nil || got != "" {
-		t.Fatalf("override prefix = %q, %v", got, err)
-	}
-	if got, err := (unitInstallOptions{}).packagePrefix("", nil, installer); err != nil || got != "" {
-		t.Fatalf("empty package prefix = %q, %v", got, err)
 	}
 }
 

@@ -312,7 +312,7 @@
 
 ## DD-34: 1.x 内脚本 API 与 CLI 只增不改
 
-- 状态: accepted；删除 `mode` 的那次变更（DD-42）与上下文 API 重置（DD-44，ADR-0007/ADR-0009）是采用者显式授权的例外，规则本身继续有效（2.0 架构切换见 [ADR-0001](adr/0001-separate-module-containers-from-packages.md)）
+- 状态: superseded at VMake 2.0 by [DD-56](#dd-56-vmake-20-五阶段脚本契约收口正名单符号门禁与-1x-冻结退役) and [ADR-0017](adr/0017-v2-closed-loop-script-contract-and-positive-allowlist.md)（1.x 周期内的只增不改冻结已完成历史使命并在 2.0 架构收口时正式退役）
 - 背景: 一次 API 重塑（`fd7aa64`）删除了 `SetConfigFiles`，并把 `AddGlobalCFlags`/`AddGlobalCxxFlags` 从 `...string` 改为 `...any`。真实固件工程 hk-mcu-sdk（`4e7862a`）没有改动任何脚本，升级后依次在 py32f539 报 `undefined selector: SetConfigFiles`、在 lvgl 报 `reflect: CallSlice using []string as type []interface {}`，lwip 还有同类的旧展开。三次失败信息都指向库内部，而不是"这个 API 已删除/已改签名"。
 - 决策: 1.x 内脚本 API 与 CLI 只增不改：不删除、不改现有语义；需要变更时先新增，旧的保留并标注弃用；移除只发生在 2.0。这是内部规则，公开兼容承诺等第一个外部采用者出现后再升格（见 `docs/GOALS.md`）。
 - 理由: 采用者的构建脚本会比二进制活得久；没有弃用期的修改会把"一次成功"的失败归因变成噪声——操作者会先去修错误的层。内部约束的成本接近零：脚本面已是显式 allowlist，并由测试锁死。
@@ -572,6 +572,17 @@ TUI 拥有导航而非第二份配置。每个单元记住目标和焦点；搜�
   5. **自包含只读脚本表与 Kconfig 规划下沉**：`pkg/api` 与 `pkg/toolchain` 各自维护 fail-closed 只读脚本符号表（宿主辅助函数统一使用 `Bind*` 前缀并由 allowlist 测试门禁），`internal/yaegibase` 回归纯标准库沙箱底座；`pkg/kconfig` 新增 `*kconfig.Plan`（`BuildPlan`/`Restore`）与外部编辑器暂存辅助（`NewExternalEditor`/`GenerateProtectedPreset`），使 `pkg/tui` 与 `pkg/toolchain` 彻底解耦。
   6. **完成 DD-43 零包级命令标志与无状态检视入口**：删除 `cmd/vmake/build_flags.go`、`cachedProjectDir` 与包级命令标志变量，合并三套工程根解析为 `cliApp.resolveRoot`（`findProjectDir`/`findProjectDirSoft`/`resolveProjectRoot`），并将 `app.openInspection` 收敛为不修改 `app.session` 的无状态请求运行器（统一托管根解析、输出静音与只读 `storage.Inspect` 锁生命周期）。
 - 涉及代码: `internal/yaegibase/*`、`internal/scriptcall/call.go`、`pkg/api/*`、`pkg/toolchain/*`、`pkg/kconfig/*`、`pkg/config/*`、`pkg/pipeline/*`、`pkg/tui/*`、`cmd/vmake/*`、`GLOSSARY.md`。
+
+## DD-56: VMake 2.0 五阶段脚本契约收口、正名单符号门禁与 1.x 冻结退役
+
+- 状态: accepted（正式退役 DD-34 的 1.x 只增不改冻结，完成 DD-39 与 DD-40 留待 2.0 的清理项；详见 [ADR-0017](adr/0017-v2-closed-loop-script-contract-and-positive-allowlist.md)）
+- 背景: DD-34 在 1.x 期间冻结了脚本符号面与遗留兼容结构（包括 DD-40 明确留待 2.0 删除的 `api.SourceOrigin`、以及 `OnPackage`/`SetOnApply`/`OnInstall`/`BuildContext` 执行方法/`...any` 变参/不对称 registry `RecipeDir`/`KConfigTree` 回调模式与 `build.go` 中的 `pkg/toolchain` 挂载）。随着 VMake 2.0 容器与多单元架构就绪，需要在 2.0 边界一次性闭合脚本生命周期与符号白名单。
+- 决策:
+  1. **退役 DD-34 并落地五阶段脚本契约（ADR-0017）**：收敛为 `Main` → `OnConfig` → `OnConfigureDeps`（`SetDefault` 对同阶段后续未显式覆盖的跨包读取含 `Matches("<dep>:<opt>")` 立即生效）→ `OnBuild`（纯声明，返回即冻结；提供 `DepSourceDir`/`LookupDepSourceDir` 与 `Package.Patches()` 对称查询，`Target.SetSkip` 支持 `TargetBinary` 与 `TargetVoid` 测试目标）→ `SetBuildFunc(*api.ActionContext)` / `OnClean`；统一 `local`/`native`/`registry` 四目录契约（`RecipeDir`/`RecipePath`、`SourceDir`/`SourcePath`、`BuildDir`/`BuildPath`、`StagingDir`/`StagingPath` + `SetStagingDir`，取代 CMake 偏向的 `CMakeInstallDir`/`SetCMakeInstallDir`；`AddOutputs`/`AddNamedOutput` 相对路径锚定 `BuildDir()`），全部字符串列表变参改为 `...string`，只读选项访问器收敛为 `Bool`/`String`/`Int`/`Matches`。
+  2. **完成 DD-39 与 DD-40 遗留模型收口**：删除 `api.SourceOrigin`（`SourceLocal`/`SourceRemote`），`buildscript.Source` 与 `build.PkgBuildMeta` 统一使用 `Remote bool`；删除 `api.InstalledPackage`，安装清单版本映射收敛为 `InstalledVersions map[string]string`（配合 DD-52 已移除的 `vmake query`/`deps why`，项目模型与命令面再无 1.x 双轨残留）。
+  3. **59 项正向 Yaegi 白名单与工具链包卸载**：`pkg/api/yaegi_symbols.go` 改为 59 项显式正向白名单，结合 `pkg/api/script_methods.go` 锁死全部可见方法，宿主内部绑定全部迁入 `api.Bind*`，退役 `KConfigTree`/`SetTree`/`OnEval`/`OnLoad`；从构建脚本与 `script.module` 辅助包卸载 `pkg/toolchain`（仅扩展插件通过 `toolchain.PluginYaegiSymbols()` 挂载，并在 `plugin.Context` 新增 `AddGlobalLinks`）。
+  4. **`vmake doctor` V2 迁移静态检查**：新增 AST 级 `checkSourceV2Migration` 与 `checkScriptExportsV2Migration`，同时扫描 `build.go`（含同目录合并 `.go` 文件）与 `vmake.json` `script.exports` 导出的 Go 辅助包目录（忽略 `*_test.go`、注释与字符串字面量），精确拦截已移除的 1.x API 选择器与 `pkg/toolchain` 导入。
+- 涉及代码: `pkg/api/{yaegi_symbols,script_methods,bind,package,context,action_context,target,option,kconfig}.go`、`pkg/buildscript/*`、`pkg/toolchain/*`、`pkg/plugin/*`、`pkg/build/*`、`pkg/pipeline/*`、`cmd/vmake/doctor_cmd.go`、`cmd/vmake/skills/vmake/**`、`docs/**`。
 
 ## 已知限制 / 待议
 

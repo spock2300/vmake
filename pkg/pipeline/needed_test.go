@@ -13,8 +13,8 @@ import (
 
 func neededNode(name string, deps ...string) *resolver.PackageNode {
 	rel := strings.TrimPrefix(name, "//")
-	src := buildscript.NewSource(name, "/src/"+rel+"/build.go", "/src/"+rel, api.SourceLocal)
-	node := resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.NewPackage().SetName(name))
+	src := buildscript.NewSource(name, "/src/"+rel+"/build.go", "/src/"+rel, false)
+	node := resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.BindNewTestPackage(name, ""))
 	node.Deps = append(node.Deps, deps...)
 	return node
 }
@@ -81,7 +81,7 @@ func TestComputeNeededRootSelection(t *testing.T) {
 	t.Run("non-local config root is rejected", func(t *testing.T) {
 		app := neededNode("//app")
 		remote := resolver.NewPackageNode("hl/sdk/sub", "hl/sdk", "sub", resolver.SourceKindNative,
-			buildscript.NewSource("hl/sdk/sub", "/r/build.go", "/r", api.SourceRemote), api.NewPackage())
+			buildscript.NewSource("hl/sdk/sub", "/r/build.go", "/r", true), api.NewPackage())
 		ctx := neededContext([]string{"//app"}, app, remote)
 		ctx.Config = &config.ConfigFile{Root: "hl/sdk/sub"}
 		if _, err := ComputeNeeded(ctx); err == nil {

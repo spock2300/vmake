@@ -75,7 +75,7 @@ func exitWithCode(code int) {
 }
 
 func newPkgRef(repoName, pkgName string) *api.Package {
-	return api.NewPackage().SetRepo(repoName).SetName(pkgName)
+	return api.BindNewPackageRef(repoName, pkgName)
 }
 
 func mustSplitPkgRef(ref string) (string, string) {

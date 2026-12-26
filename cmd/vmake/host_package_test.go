@@ -264,11 +264,11 @@ func Main(p *api.Package) {
 			SetDefault(true).
 			AddInputs("input.txt").
 			AddOutputs(out).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
-				return os.WriteFile(out, []byte("ok:"+ctx.TargetOS()), 0644)
+				return os.WriteFile(out, []byte("ok:"+act.TargetOS()), 0644)
 			})
 	})
 }
@@ -569,8 +569,8 @@ func Main(p *api.Package) {
 			SetDefault(true).
 			AddInputs("src/**/*.txt").
 			AddOutputs(exe).
-			SetBuildFunc(func(p *api.Package) error {
-				data, err := os.ReadFile(filepath.Join(ctx.RecipeDir(), "src", "data.txt"))
+			SetBuildFunc(func(act *api.ActionContext) error {
+				data, err := os.ReadFile(filepath.Join(act.RecipeDir(), "src", "data.txt"))
 				if err != nil {
 					return err
 				}
@@ -761,32 +761,24 @@ func Main(p *api.Package) {
 			SetDefault(true).
 			AddFiles("tool.c")
 
-		depOut := ctx.DepOutput(":toolbin")
-		targetOut := ctx.TargetOutput(":toolbin")
 		stamped := ctx.BuildPath("stamped.txt")
 		stampTarget := ctx.Target("stamp").
 			SetKind(api.TargetVoid).
 			SetDefault(true).
-			AddOutputs(stamped).
-			SetBuildFunc(func(p *api.Package) error {
-				if depOut == "" || targetOut == "" {
-					return fmt.Errorf("empty output path: depOut=%q targetOut=%q", depOut, targetOut)
-				}
-				if depOut != targetOut {
-					return fmt.Errorf("depOut %q != targetOut %q", depOut, targetOut)
-				}
-				if _, err := os.Stat(targetOut); err != nil {
-					return fmt.Errorf("stat targetOut %q: %w", targetOut, err)
-				}
-				if err := os.MkdirAll(filepath.Dir(stamped), 0755); err != nil {
-					return err
-				}
-				return os.WriteFile(stamped, []byte(targetOut), 0644)
-			})
+			AddOutputs(stamped)
 		usedOut := stampTarget.UseTargetOutput(":toolbin")
-		if usedOut != targetOut {
-			panic(fmt.Sprintf("UseTargetOutput %q != TargetOutput %q", usedOut, targetOut))
-		}
+		stampTarget.SetBuildFunc(func(act *api.ActionContext) error {
+			if usedOut == "" {
+				return fmt.Errorf("empty output path: usedOut=%q", usedOut)
+			}
+			if _, err := os.Stat(usedOut); err != nil {
+				return fmt.Errorf("stat usedOut %q: %w", usedOut, err)
+			}
+			if err := os.MkdirAll(filepath.Dir(stamped), 0755); err != nil {
+				return err
+			}
+			return os.WriteFile(stamped, []byte(usedOut), 0644)
+		})
 	})
 }
 `)
@@ -846,11 +838,11 @@ func Main(p *api.Package) {
 			SetDefault(true).
 			AddInputs("in.txt").
 			AddOutputs(out).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
-				if err := os.WriteFile(filepath.Join(ctx.RecipeDir(), "actual_build_dir.txt"), []byte(ctx.BuildDir()), 0644); err != nil {
+				if err := os.WriteFile(filepath.Join(act.RecipeDir(), "actual_build_dir.txt"), []byte(act.BuildDir()), 0644); err != nil {
 					return err
 				}
 				return os.WriteFile(out, []byte("ok"), 0644)

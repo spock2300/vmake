@@ -22,16 +22,16 @@ type Requires struct {
 
 func (r *Requires) prepareWrite(op string) {
 	if r.sealed {
-		fatalScript("", op, "declare package dependencies in Main or OnPackage, before discovery")
+		fatalScript("", op, "declare package dependencies in Main, before discovery")
 	}
 	r.declarations = slices.Clip(r.declarations)
 }
 
-func (r *Requires) Add(deps ...any) { r.declare("", "", Condition{}, "", deps...) }
-func (r *Requires) declare(owner, op string, c Condition, branch string, deps ...any) {
+func (r *Requires) Add(deps ...string) { r.declare("", "", Condition{}, "", deps...) }
+func (r *Requires) declare(owner, op string, c Condition, branch string, deps ...string) {
 	r.prepareWrite(op)
 	d := requirement{condition: c, branch: branch}
-	for _, dep := range flattenAny(deps) {
+	for _, dep := range filterNonEmpty(deps) {
 		if dep == "" {
 			continue
 		}

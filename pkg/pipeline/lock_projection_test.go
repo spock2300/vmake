@@ -75,9 +75,9 @@ func TestLockDecisionsExcludesUnneededContainers(t *testing.T) {
 			"myorg/disabled": {ID: "myorg/disabled", Kind: resolver.SourceKindNative, Version: "2.0.0", Commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
 		},
 		Packages: map[string]*resolver.PackageNode{
-			"//":             {ID: "//", Container: "//", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage(), Source: &buildscript.Source{Name: "//", Origin: api.SourceLocal}},
-			"myorg/used":     {ID: "myorg/used", Container: "myorg/used", Kind: resolver.SourceKindNative, Pkg: api.NewPackage(), Source: &buildscript.Source{Name: "myorg/used", Origin: api.SourceRemote}},
-			"myorg/disabled": {ID: "myorg/disabled", Container: "myorg/disabled", Kind: resolver.SourceKindNative, Pkg: api.NewPackage(), Source: &buildscript.Source{Name: "myorg/disabled", Origin: api.SourceRemote}},
+			"//":             {ID: "//", Container: "//", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage(), Source: &buildscript.Source{Name: "//", Remote: false}},
+			"myorg/used":     {ID: "myorg/used", Container: "myorg/used", Kind: resolver.SourceKindNative, Pkg: api.NewPackage(), Source: &buildscript.Source{Name: "myorg/used", Remote: true}},
+			"myorg/disabled": {ID: "myorg/disabled", Container: "myorg/disabled", Kind: resolver.SourceKindNative, Pkg: api.NewPackage(), Source: &buildscript.Source{Name: "myorg/disabled", Remote: true}},
 		},
 		Order: []string{"myorg/used", "myorg/disabled", "//"},
 	}

@@ -38,10 +38,6 @@ func runInstallCLI(t *testing.T, project, state, prefix, wantError string) {
 		if !strings.Contains(stderr, "relative to the install prefix") {
 			t.Errorf("missing destination rule: %s", stderr)
 		}
-	case "multi-unit":
-		if !strings.Contains(stderr, "SetInstallDir") || !strings.Contains(stderr, "--prefix") {
-			t.Errorf("missing prefix guidance: %s", stderr)
-		}
 	}
 	if report := loadBuildReport(t, project); report.Status != "failed" || len(report.Artifacts) != 0 {
 		t.Errorf("status = %s, artifacts = %+v", report.Status, report.Artifacts)
@@ -49,10 +45,9 @@ func runInstallCLI(t *testing.T, project, state, prefix, wantError string) {
 }
 
 func TestInstallRejectsEscapingDeclarations(t *testing.T) {
-	for _, tc := range []struct{ op, build, install string }{
-		{"SetInstallDir", `target.SetInstallDir("../escaped")`, ""},
-		{"AddInstalls", `c.AddInstalls("data.txt", "../../extra-escape")`, ""},
-		{"OnInstall", "", `c.AddInstalls("data.txt", "../../extra-escape")`},
+	for _, tc := range []struct{ op, build string }{
+		{"SetInstallDir", `target.SetInstallDir("../escaped")`},
+		{"AddInstalls", `c.AddInstalls("data.txt", "../../extra-escape")`},
 	} {
 		for _, custom := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/custom=%t", tc.op, custom), func(t *testing.T) {
@@ -70,17 +65,12 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
 		target := c.Target("app").SetKind(api.TargetVoid).SetInstall(true).AddInputs("build.go").AddOutputs("data.txt")
-		target.SetBuildFunc(func(p *api.Package) error { return nil })
+		target.SetBuildFunc(func(act *api.ActionContext) error { return nil })
 		` + tc.build + `
 	})
-	p.OnInstall(func(c *api.InstallContext) { ` + tc.install + ` })
 }`,
 				})
-				op := tc.op
-				if op == "OnInstall" {
-					op = "AddInstalls"
-				}
-				runInstallCLI(t, project, canonicalTempDir(t), override, op+":")
+				runInstallCLI(t, project, canonicalTempDir(t), override, tc.op+":")
 				for _, path := range []string{filepath.Join(filepath.Dir(prefix), "escaped"), filepath.Join(root, "extra-escape"), prefix} {
 					if _, err := os.Lstat(path); !os.IsNotExist(err) {
 						t.Errorf("unexpected path %s after rejection: %v", path, err)
@@ -134,9 +124,14 @@ func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
 		c.Target("app").SetKind(api.TargetVoid)
 		c.AddInstalls("data.txt", "share/new")
-	})
-	p.OnInstall(func(c *api.InstallContext) {
-		if err := os.Symlink(%q, %q); err != nil { panic(err) }
+		var created bool
+		c.SetInstallFilter(func(path string, isTarget bool) bool {
+			if !created {
+				created = true
+				if err := os.Symlink(%q, %q); err != nil { panic(err) }
+			}
+			return true
+		})
 	})
 }`, target, filepath.Join(prefix, tc.link)),
 			})
@@ -149,7 +144,7 @@ func Main(p *api.Package) {
 					t.Errorf("previous %s not restored: %q, %v", name, data, err)
 				}
 			}
-			writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", "share/new")})
+			writeCLIFiles(t, project, map[string]string{"build.go": installScript("share/new")})
 			runInstallCLI(t, project, state, override, "")
 			if data, err := os.ReadFile(filepath.Join(prefix, "share", "new")); err != nil || string(data) != "new" {
 				t.Fatalf("retry: %q, %v", data, err)
@@ -195,7 +190,7 @@ func TestInstallRejectsReservedMetadataPaths(t *testing.T) {
 					writeCLIFiles(t, project, map[string]string{
 						"vmake.json":           `{"roots":["//a","//b"]}`,
 						"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
-						"a/build.go":           installPrefixScript("", "a.txt"),
+						"a/build.go":           installScript("a.txt"),
 						"a/data.txt":           "A",
 					})
 					pkg, src, retry = filepath.Join(project, "b"), "data", "share"
@@ -304,20 +299,18 @@ func TestInstallRejectsNonRegularOwnershipMarkers(t *testing.T) {
 
 func testInstallRejectsMarker(t *testing.T, kind string, wantType os.FileMode, create func(*testing.T, string)) {
 	t.Helper()
-	for _, mode := range []string{"cli", "package", "default"} {
+	for _, mode := range []string{"cli", "default"} {
 		t.Run(mode+"/"+kind, func(t *testing.T) {
 			root, state := canonicalTempDir(t), canonicalTempDir(t)
 			project, prefix := filepath.Join(root, "project"), filepath.Join(root, "custom")
-			var override, pkg string
+			var override string
 			switch mode {
 			case "cli":
 				override = prefix
-			case "package":
-				pkg = prefix
 			case "default":
 				prefix = filepath.Join(project, "install")
 			}
-			writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(pkg, "new"), "data.txt": "payload"})
+			writeCLIFiles(t, project, map[string]string{"build.go": installScript("new"), "data.txt": "payload"})
 			writeCLIFiles(t, prefix, map[string]string{"keep": "original"})
 			marker := filepath.Join(prefix, installOwnershipMarker)
 			create(t, marker)
@@ -348,192 +341,23 @@ func testInstallRejectsMarker(t *testing.T, kind string, wantType os.FileMode, c
 	}
 }
 
-func TestInstallProtectsPackagePrefixMarker(t *testing.T) {
-	for _, kind := range []string{"file", "recursive", "hardlink"} {
-		t.Run(kind, func(t *testing.T) {
-			root, state := canonicalTempDir(t), canonicalTempDir(t)
-			project, custom := filepath.Join(root, "project"), filepath.Join(root, "custom")
-			prefix := filepath.Join(project, "install")
-			writeCLIFiles(t, prefix, map[string]string{"old": "original", "manifest.json": "previous"})
-			writeCLIFiles(t, custom, map[string]string{installOwnershipMarker: "legacy\n", "keep": "retained"})
-			marker := filepath.Join(custom, installOwnershipMarker)
-			before, err := os.Lstat(marker)
-			if err != nil {
-				t.Fatal(err)
-			}
-			dest, retry := installOwnershipMarker, "share/"+installOwnershipMarker
-			inputs := map[string]string{"data.txt": "payload"}
-			switch kind {
-			case "recursive":
-				dest, retry = ".", "share"
-				inputs = map[string]string{"data.txt/" + installOwnershipMarker: "payload"}
-			case "hardlink":
-				dest = "alias"
-				if err := os.Link(marker, filepath.Join(custom, dest)); err != nil {
-					t.Skipf("hardlinks unavailable: %v", err)
-				}
-			}
-			inputs["build.go"] = installPrefixScript(custom, dest)
-			writeCLIFiles(t, project, inputs)
-			runInstallCLI(t, project, state, "", "reserved")
-			checkNoInstallStaging(t, project, prefix)
-			if after, err := os.Lstat(marker); err != nil || !os.SameFile(before, after) {
-				t.Errorf("marker replaced: %v, %v", after, err)
-			}
-			for path, want := range map[string]string{
-				marker: "legacy\n", filepath.Join(custom, "keep"): "retained",
-				filepath.Join(prefix, "old"): "original", filepath.Join(prefix, "manifest.json"): "previous",
-			} {
-				if got, err := os.ReadFile(path); err != nil || string(got) != want {
-					t.Errorf("changed %s: %q, %v", path, got, err)
-				}
-			}
-			writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(custom, retry)})
-			runInstallCLI(t, project, state, "", "")
-			if got, err := os.ReadFile(filepath.Join(custom, "share", installOwnershipMarker)); err != nil || string(got) != "payload" {
-				t.Errorf("retry: %q, %v", got, err)
-			}
-			if got, err := os.ReadFile(marker); err != nil || string(got) != "legacy\n" {
-				t.Errorf("retry rewrote legacy marker: %q, %v", got, err)
-			}
-		})
-	}
-}
-
-func TestInstallRejectsMarkerBeforeClaimingPackagePrefix(t *testing.T) {
-	root, state := canonicalTempDir(t), canonicalTempDir(t)
-	project, custom := filepath.Join(root, "project"), filepath.Join(root, "custom")
-	if err := os.Mkdir(custom, 0755); err != nil {
-		t.Fatal(err)
-	}
-	prefix := filepath.Join(project, "install")
-	install := func(payload, dest, wantError string) {
-		t.Helper()
-		writeCLIFiles(t, project, map[string]string{
-			"data.txt": payload,
-			"build.go": fmt.Sprintf(`package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid)
-		c.AddInstalls("data.txt", "earlier")
-		c.AddInstalls("data.txt", %q)
-	})
-	p.OnInstall(func(c *api.InstallContext) { c.SetPrefix(%q) })
-}`, dest, custom),
-		})
-		runInstallCLI(t, project, state, "", wantError)
-		checkNoInstallStaging(t, project, prefix)
-	}
-	writeCLIFiles(t, prefix, map[string]string{"old": "original"})
-	install("payload", installOwnershipMarker, "reserved")
-	if entries, err := os.ReadDir(custom); err != nil || len(entries) != 0 {
-		t.Errorf("claimed external prefix before rejecting marker conflict: %v, %v", entries, err)
-	}
-	if got, err := os.ReadFile(filepath.Join(prefix, "old")); err != nil || string(got) != "original" {
-		t.Errorf("changed previous install: %q, %v", got, err)
-	}
-	checkDelivery := func(payload string) {
-		t.Helper()
-		for name, want := range map[string]string{
-			installOwnershipMarker: "vmake\n",
-			"earlier":              payload,
-			"share/.vmake-install": payload,
-		} {
-			if got, err := os.ReadFile(filepath.Join(custom, name)); err != nil || string(got) != want {
-				t.Errorf("package delivery %s: got %q, %v; want %q", name, got, err, want)
-			}
-		}
-	}
-	for range 2 {
-		install("payload", "share/.vmake-install", "")
-		checkDelivery("payload")
-	}
-	manifest := filepath.Join(prefix, "manifest.json")
-	previous, err := os.ReadFile(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	install("updated", installOwnershipMarker, "reserved")
-	checkDelivery("payload")
-	if got, err := os.ReadFile(manifest); err != nil || string(got) != string(previous) {
-		t.Errorf("changed previous manifest: %q, %v", got, err)
-	}
-	install("updated", "share/.vmake-install", "")
-	checkDelivery("updated")
-}
-
-func TestInstallChecksGlobalMetadataBeforeClaimingPackagePrefix(t *testing.T) {
-	root, state := canonicalTempDir(t), canonicalTempDir(t)
-	project, custom := filepath.Join(root, "project"), filepath.Join(root, "custom")
-	writeCLIFiles(t, project, map[string]string{
-		"vmake.json":  `{"roots":["//a","//b"]}`,
-		"a/build.go":  installPrefixScript(custom, "a.txt"),
-		"a/data.txt":  "A",
-		"b/build.go":  installPrefixScript("", "manifest.json.tmp"),
-		"b/data.txt":  "B",
-		"install/old": "original",
-	})
-	runInstallCLI(t, project, state, "", "reserved")
-	checkNoInstallStaging(t, project, filepath.Join(project, "install"))
-	if _, err := os.Lstat(custom); !os.IsNotExist(err) {
-		t.Errorf("created package prefix despite a global metadata conflict: %v", err)
-	}
-	writeCLIFiles(t, project, map[string]string{"b/build.go": installPrefixScript("", "share/manifest.json.tmp")})
-	runInstallCLI(t, project, state, "", "")
-	if got, err := os.ReadFile(filepath.Join(custom, installOwnershipMarker)); err != nil || string(got) != "vmake\n" {
-		t.Errorf("retry marker: %q, %v", got, err)
-	}
-}
-
-func TestInstallChecksMetadataAtResolvedPrefix(t *testing.T) {
-	root, state := canonicalTempDir(t), canonicalTempDir(t)
-	project, delivery, custom := filepath.Join(root, "project"), filepath.Join(root, "delivery"), filepath.Join(root, "custom")
-	writeCLIFiles(t, delivery, map[string]string{installOwnershipMarker: "legacy\n", "manifest.json": "previous"})
-	writeCLIFiles(t, project, map[string]string{
-		"vmake.json": `{"roots":["//a","//b"]}`,
-		"a/build.go": installPrefixScript(custom, "a.txt"),
-		"a/data.txt": "A",
-		"b/build.go": installPrefixScript(delivery, "manifest.json"),
-		"b/data.txt": "B",
-	})
-	if err := os.Symlink(delivery, filepath.Join(project, "install")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-	runInstallCLI(t, project, state, "", "reserved")
-	checkNoInstallStaging(t, project, delivery)
-	if _, err := os.Lstat(custom); !os.IsNotExist(err) {
-		t.Errorf("claimed package prefix before detecting global root alias: %v", err)
-	}
-	for name, want := range map[string]string{installOwnershipMarker: "legacy\n", "manifest.json": "previous"} {
-		if got, err := os.ReadFile(filepath.Join(delivery, name)); err != nil || string(got) != want {
-			t.Errorf("changed previous %s: %q, %v", name, got, err)
-		}
-	}
-	writeCLIFiles(t, project, map[string]string{"b/build.go": installPrefixScript(delivery, "share/manifest.json")})
-	runInstallCLI(t, project, state, "", "")
-	if got, err := os.ReadFile(filepath.Join(delivery, "share", "manifest.json")); err != nil || string(got) != "B" {
-		t.Errorf("retry via alias: %q, %v", got, err)
-	}
-}
-
 func TestInstallCLIOverrideProtectsEffectiveMarker(t *testing.T) {
 	for _, multi := range []bool{false, true} {
 		t.Run(fmt.Sprintf("multi=%t", multi), func(t *testing.T) {
 			root, state := canonicalTempDir(t), canonicalTempDir(t)
-			project, cli, ignored := filepath.Join(root, "project"), filepath.Join(root, "cli"), filepath.Join(root, "ignored")
+			project, cli := filepath.Join(root, "project"), filepath.Join(root, "cli")
 			writeCLIFiles(t, cli, map[string]string{installOwnershipMarker: "legacy\n", "old": "original", "manifest.json": "previous"})
 			pkg := project
 			if multi {
 				writeCLIFiles(t, project, map[string]string{
 					"vmake.json":           `{"roots":["//a","//b"]}`,
 					"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
-					"a/build.go":           installPrefixScript(ignored, "other"),
+					"a/build.go":           installScript("other"),
 					"a/data.txt":           "other",
 				})
 				pkg = filepath.Join(project, "b")
 			}
-			writeCLIFiles(t, pkg, map[string]string{"build.go": installPrefixScript(ignored, installOwnershipMarker), "data.txt": "payload"})
+			writeCLIFiles(t, pkg, map[string]string{"build.go": installScript(installOwnershipMarker), "data.txt": "payload"})
 			runInstallCLI(t, project, state, cli, "reserved")
 			checkNoInstallStaging(t, project, cli)
 			for name, want := range map[string]string{installOwnershipMarker: "legacy\n", "old": "original", "manifest.json": "previous"} {
@@ -541,75 +365,18 @@ func TestInstallCLIOverrideProtectsEffectiveMarker(t *testing.T) {
 					t.Errorf("changed previous %s: %q, %v", name, got, err)
 				}
 			}
-			writeCLIFiles(t, pkg, map[string]string{"build.go": installPrefixScript(ignored, "share/.vmake-install")})
+			writeCLIFiles(t, pkg, map[string]string{"build.go": installScript("share/.vmake-install")})
 			runInstallCLI(t, project, state, cli, "")
 			for name, want := range map[string]string{installOwnershipMarker: "vmake\n", "share/.vmake-install": "payload"} {
 				if got, err := os.ReadFile(filepath.Join(cli, name)); err != nil || string(got) != want {
 					t.Errorf("CLI retry %s: %q, %v", name, got, err)
 				}
 			}
-			if _, err := os.Lstat(ignored); !os.IsNotExist(err) {
-				t.Errorf("overridden package prefix was touched: %v", err)
-			}
 		})
 	}
 }
 
-func TestInstallProtectsNestedPackagePrefixMarker(t *testing.T) {
-	root, state := canonicalTempDir(t), canonicalTempDir(t)
-	project, custom := filepath.Join(root, "project"), filepath.Join(root, "custom")
-	nested := filepath.Join(custom, "share")
-	writeCLIFiles(t, project, map[string]string{
-		"vmake.json":                      `{"roots":["//a","//b"]}`,
-		"a/data.txt/share/.vmake-install": "payload",
-	})
-	for _, tc := range []struct{ dest, prefix string }{
-		{".", nested},
-		{"assets", filepath.Join(custom, installOwnershipMarker)},
-	} {
-		writeCLIFiles(t, project, map[string]string{
-			"a/build.go": installPrefixScript(custom, tc.dest),
-			"b/build.go": installPrefixScript(tc.prefix, "b.txt"),
-		})
-		runInstallCLI(t, project, state, "", "reserved")
-		checkNoInstallStaging(t, project, filepath.Join(project, "install"))
-		if _, err := os.Lstat(custom); !os.IsNotExist(err) {
-			t.Fatalf("claimed overlapping package prefixes %s: %v", tc.prefix, err)
-		}
-	}
-	writeCLIFiles(t, project, map[string]string{
-		"a/build.go": installPrefixScript(custom, "assets"),
-		"b/build.go": installPrefixScript(nested, "b.txt"),
-		"b/data.txt": "B",
-	})
-	runInstallCLI(t, project, state, "", "")
-	if got, err := os.ReadFile(filepath.Join(custom, "assets", "share", installOwnershipMarker)); err != nil || string(got) != "payload" {
-		t.Errorf("retry payload: %q, %v", got, err)
-	}
-	for _, prefix := range []string{custom, nested} {
-		if got, err := os.ReadFile(filepath.Join(prefix, installOwnershipMarker)); err != nil || string(got) != "vmake\n" {
-			t.Errorf("marker at %s: %q, %v", prefix, got, err)
-		}
-	}
-}
-
-func TestInstallAllowsPackagePrefixMetadataNames(t *testing.T) {
-	root, state := canonicalTempDir(t), canonicalTempDir(t)
-	project, custom := filepath.Join(root, "project"), filepath.Join(root, "custom")
-	writeCLIFiles(t, project, map[string]string{"data.txt": "payload"})
-	for _, name := range []string{"manifest.json", "manifest.json.tmp", ".vmake-install.tmp", "share/.vmake-install"} {
-		writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(custom, name)})
-		runInstallCLI(t, project, state, "", "")
-		if got, err := os.ReadFile(filepath.Join(custom, name)); err != nil || string(got) != "payload" {
-			t.Errorf("package prefix %s: %q, %v", name, got, err)
-		}
-		if got, err := os.ReadFile(filepath.Join(custom, installOwnershipMarker)); err != nil || string(got) != "vmake\n" {
-			t.Errorf("root marker after installing %s: %q, %v", name, got, err)
-		}
-	}
-}
-
-func installPrefixScript(prefix, dest string) string {
+func installScript(dest string) string {
 	return fmt.Sprintf(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
@@ -617,8 +384,7 @@ func Main(p *api.Package) {
 		c.Target("app").SetKind(api.TargetVoid)
 		c.AddInstalls("data.txt", %q)
 	})
-	p.OnInstall(func(c *api.InstallContext) { c.SetPrefix(%q) })
-}`, dest, prefix)
+}`, dest)
 }
 
 func TestInstallReusesBuildDeclaration(t *testing.T) {
@@ -627,14 +393,13 @@ func TestInstallReusesBuildDeclaration(t *testing.T) {
 	if err := os.WriteFile(input, []byte("declared once"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	var declarations, installs int
-	pkg := api.NewPackage().SetName("app")
+	var declarations int
+	pkg := api.BindNewTestPackage("app", root)
 	pkg.OnBuild(func(ctx *api.BuildContext) {
 		declarations++
 		ctx.Target("data").SetKind(api.TargetVoid)
 		ctx.AddInstalls("data.txt", "share/data.txt")
 	})
-	pkg.OnInstall(func(*api.InstallContext) { installs++ })
 	buildRes, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: root, Facts: testBuildFacts(t, pkg, "app", root)})
 	if err != nil {
 		t.Fatal(err)
@@ -649,14 +414,14 @@ func TestInstallReusesBuildDeclaration(t *testing.T) {
 	dirs := map[string]*api.PkgDirs{"app": {SourceDir: root, BuildDir: filepath.Join(root, "build")}}
 	result := &BuildResult{AllTargets: targets, Graph: graph, PkgDirs: dirs, BuildCtxs: map[string]*api.BuildContext{"app": declared}}
 	installer := build.NewArtifactInstaller(graph, dirs, filepath.Join(root, "install"))
-	if err := pipeline.InstallOnePackage(ctx, "app", &resolver.PackageNode{Pkg: pkg}, result, installer, nil, map[string]*api.Option{}, ""); err != nil {
+	if err := pipeline.InstallOnePackage(ctx, "app", &resolver.PackageNode{Pkg: pkg}, result, installer); err != nil {
 		t.Fatal(err)
 	}
 	if err := installer.InstallAll(nil); err != nil {
 		t.Fatal(err)
 	}
-	if declarations != 1 || installs != 1 {
-		t.Fatalf("OnBuild=%d OnInstall=%d", declarations, installs)
+	if declarations != 1 {
+		t.Fatalf("OnBuild=%d", declarations)
 	}
 	if data, err := os.ReadFile(filepath.Join(root, "install", "share", "data.txt")); err != nil || string(data) != "declared once" {
 		t.Fatalf("declaration install item: %q, %v", data, err)
@@ -784,7 +549,7 @@ func TestInstallRejectsUnsafeSymlinkedDefaultPrefix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root, state := canonicalTempDir(t), canonicalTempDir(t)
 			project, target := filepath.Join(root, "project"), filepath.Join(root, tc.target)
-			writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", "new"), "data.txt": "data"})
+			writeCLIFiles(t, project, map[string]string{"build.go": installScript("new"), "data.txt": "data"})
 			if err := os.Mkdir(target, 0755); err != nil {
 				t.Fatal(err)
 			}
@@ -827,7 +592,7 @@ func TestInstallAllowsSymlinkedPrefix(t *testing.T) {
 	project, dest := filepath.Join(root, "project"), filepath.Join(root, "dest")
 	writeCLIFiles(t, project, map[string]string{
 		"configs/default.json": `{"version":"1","units":{"app":{"root":"//"}}}`,
-		"build.go":             installPrefixScript(dest, "data.txt"),
+		"build.go":             installScript("data.txt"),
 		"data.txt":             "content",
 	})
 	if err := os.Mkdir(dest, 0755); err != nil {
@@ -853,7 +618,7 @@ func TestInstallAllowsAliasIntoDefaultTree(t *testing.T) {
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
 	project, alias := filepath.Join(root, "project"), filepath.Join(root, "alias")
 	dest := filepath.Join(project, "install", "sub")
-	writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript("", "new"), "data.txt": "data"})
+	writeCLIFiles(t, project, map[string]string{"build.go": installScript("new"), "data.txt": "data"})
 	if err := os.MkdirAll(dest, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -866,130 +631,5 @@ func TestInstallAllowsAliasIntoDefaultTree(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(dest, installOwnershipMarker)); !os.IsNotExist(err) {
 		t.Errorf("unexpected marker in default tree: %v", err)
-	}
-}
-
-func TestInstallPackagePrefixValidation(t *testing.T) {
-	root := canonicalTempDir(t)
-	project, state := filepath.Join(root, "project"), filepath.Join(root, "state")
-	unowned := filepath.Join(root, "unowned")
-	writeCLIFiles(t, project, map[string]string{"data.txt": "data"})
-	writeCLIFiles(t, unowned, map[string]string{"keep": "old"})
-	for _, prefix := range []string{"relative", project, filepath.Join(project, "src"), state, filepath.Join(state, "storage"), unowned} {
-		writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(prefix, "refused")})
-		runInstallCLI(t, project, state, "", "SetPrefix")
-		if !filepath.IsAbs(prefix) {
-			prefix = filepath.Join(project, prefix)
-		}
-		if _, err := os.Lstat(filepath.Join(prefix, "refused")); !os.IsNotExist(err) {
-			t.Errorf("wrote to rejected prefix %q: %v", prefix, err)
-		}
-	}
-	if fs.SymlinksSupported() {
-		alias := filepath.Join(root, "alias")
-		if err := os.Symlink(project, alias); err != nil {
-			t.Fatal(err)
-		}
-		writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(filepath.Join(alias, "src", "new", "sub"), "refused")})
-		runInstallCLI(t, project, state, "", "SetPrefix")
-		if _, err := os.Lstat(filepath.Join(project, "src")); !os.IsNotExist(err) {
-			t.Error("created a directory in the source tree through a prefix alias")
-		}
-	}
-	custom := filepath.Join(root, "custom")
-	writeCLIFiles(t, project, map[string]string{"build.go": installPrefixScript(custom, "share/./data.txt")})
-	runInstallCLI(t, project, state, "", "")
-	writeCLIFiles(t, custom, map[string]string{"retained": "old"})
-	runInstallCLI(t, project, state, "", "")
-	for name, want := range map[string]string{"share/data.txt": "data", "retained": "old", installOwnershipMarker: "vmake\n"} {
-		if data, err := os.ReadFile(filepath.Join(custom, name)); err != nil || string(data) != want {
-			t.Errorf("package prefix %s: %q, %v", name, data, err)
-		}
-	}
-}
-
-func TestInstallPrefixPriority(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		cliFlag bool
-	}{
-		{"package prefix without cli flag", false},
-		{"cli prefix overrides package prefix", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			custom := filepath.Join(root, "custom-prefix")
-			defaultPrefix := filepath.Join(root, "install")
-			cliPrefix := filepath.Join(root, "cli-prefix")
-			for _, file := range []struct{ name, content string }{{"data.txt", "extra data"}, {"app-input", "binary bytes"}} {
-				if err := os.WriteFile(filepath.Join(root, file.name), []byte(file.content), 0644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			buildDir := filepath.Join(root, "build")
-			if err := os.MkdirAll(buildDir, 0755); err != nil {
-				t.Fatal(err)
-			}
-			appName := api.TargetFilename(api.TargetBinary, "app", runtime.GOOS)
-			if err := os.WriteFile(filepath.Join(buildDir, appName), []byte("binary bytes"), 0755); err != nil {
-				t.Fatal(err)
-			}
-
-			installerPrefix := defaultPrefix
-			overridePrefix := ""
-			if tc.cliFlag {
-				overridePrefix = cliPrefix
-				installerPrefix = cliPrefix
-			}
-
-			pkg := api.NewPackage().SetName("app")
-			pkg.OnBuild(func(ctx *api.BuildContext) {
-				ctx.Target("app").SetKind(api.TargetBinary).SetPrebuilt("app-input")
-				ctx.AddInstalls("data.txt", "share/data.txt")
-			})
-			pkg.OnInstall(func(ctx *api.InstallContext) { ctx.SetPrefix(custom) })
-
-			buildRes, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: root, Facts: testBuildFacts(t, pkg, "app", root)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			declared := buildRes.Ctx
-			targets := map[string]map[string]*api.Target{"app": buildRes.Targets}
-			graph, err := build.NewBuildGraph(targets, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ctx := &RuntimeContext{Config: &config.ConfigFile{}}
-			dirs := map[string]*api.PkgDirs{"app": {SourceDir: root, BuildDir: buildDir}}
-			layouts := map[string]*build.PackageLayout{"app": {Dirs: *dirs["app"], BuildKey: "test-key", Ready: true}}
-			placements := map[string]build.ArtifactPlacement{"app:app": {
-				OutputPath:    filepath.Join(buildDir, appName),
-				InstallSubdir: "bin",
-				InstallName:   appName,
-				Kind:          api.TargetBinary,
-			}}
-			result := &BuildResult{AllTargets: targets, Graph: graph, PkgDirs: dirs, Layouts: layouts, TargetPlacements: placements, BuildCtxs: map[string]*api.BuildContext{"app": declared}}
-			installer := build.NewArtifactInstaller(graph, dirs, installerPrefix)
-			if err := pipeline.InstallOnePackage(ctx, "app", &resolver.PackageNode{Pkg: pkg}, result, installer, nil, map[string]*api.Option{}, overridePrefix); err != nil {
-				t.Fatal(err)
-			}
-			if err := installer.InstallAll(nil); err != nil {
-				t.Fatal(err)
-			}
-
-			want := custom
-			unused := defaultPrefix
-			if tc.cliFlag {
-				want, unused = cliPrefix, custom
-			}
-			for _, rel := range []string{filepath.Join("bin", appName), filepath.Join("share", "data.txt")} {
-				if _, err := os.Stat(filepath.Join(want, rel)); err != nil {
-					t.Fatalf("expected %s under %s: %v", rel, want, err)
-				}
-			}
-			if _, err := os.Stat(unused); !os.IsNotExist(err) {
-				t.Fatalf("unexpected install under %s: %v", unused, err)
-			}
-		})
 	}
 }

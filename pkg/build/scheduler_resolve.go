@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
@@ -257,8 +256,8 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 	}
 	resolved.OutputPath = placement.OutputPath
 
-	genRules := node.Target.GenRules()
-	needGenerated := len(genRules) > 0 || (bctx != nil && bctx.GenConfigHeader())
+	genRules := api.BindTargetGenRules(node.Target)
+	needGenerated := len(genRules) > 0 || (bctx != nil && api.BindBuildContextGenConfigHeader(bctx))
 	if needGenerated {
 		generatedDir := pkgInfo.GeneratedDir()
 		resolved.AllIncludes = append(resolved.AllIncludes, generatedDir)
@@ -276,18 +275,6 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 		linkerScript := node.Target.LinkerScript()
 		if linkerScript != "" {
 			linkerScript = pkgInfo.ResolvePath(linkerScript)
-		}
-		if linkerScript == "" && node.Target.UseDepLinkerScript() {
-			var err error
-			linkerScript, err = s.resolveDependencyLinkerScript(node)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if node.Target.UseDepLinkerScript() && linkerScript == "" {
-			return nil, fmt.Errorf("%s: no dependency provides a linker script", node.FullName)
-		}
-		if linkerScript != "" {
 			info, err := os.Stat(linkerScript)
 			if err != nil {
 				return nil, fmt.Errorf("linker script %s: %w", linkerScript, err)
@@ -311,7 +298,21 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 
 func matchTargetSourceFiles(target *api.Target, sourceDir, buildDir string, ignoreErrors bool) ([]string, error) {
 	var sources []string
-	excludes := target.ExcludedFiles()
+	absSourceDir := sourceDir
+	if abs, err := filepath.Abs(sourceDir); err == nil {
+		absSourceDir = filepath.Clean(abs)
+	}
+	var excludes []string
+	for _, rawExcl := range api.BindTargetExcludedFiles(target) {
+		if buildDir == "" && strings.HasPrefix(rawExcl, api.BindBuildDirToken()) {
+			continue
+		}
+		excl := rawExcl
+		if buildDir != "" {
+			excl = expandBuildDirToken(buildDir, rawExcl)
+		}
+		excludes = append(excludes, excl)
+	}
 	for _, rawPattern := range target.Files() {
 		if buildDir == "" && strings.HasPrefix(rawPattern, api.BindBuildDirToken()) {
 			continue
@@ -328,7 +329,7 @@ func matchTargetSourceFiles(target *api.Target, sourceDir, buildDir string, igno
 			return nil, err
 		}
 		for _, f := range files {
-			if !matchesAny(f, excludes) {
+			if !matchesExcludedFile(absSourceDir, f, excludes) {
 				sources = append(sources, f)
 			}
 		}
@@ -338,66 +339,6 @@ func matchTargetSourceFiles(target *api.Target, sourceDir, buildDir string, igno
 
 func targetSourceFiles(target *api.Target, info *PkgInfo) ([]string, error) {
 	return matchTargetSourceFiles(target, info.SourceDir, info.EffectiveBuildDir(), false)
-}
-
-func (s *Scheduler) resolveDependencyLinkerScript(node *BuildNode) (string, error) {
-	resolvePkgScript := func(pkgName string) (string, bool, error) {
-		spec := s.packages[pkgName]
-		script := spec.LinkerScript
-		if script == "" {
-			return "", false, nil
-		}
-		if err := s.ensurePackageGenerated(pkgName); err != nil {
-			return "", false, err
-		}
-		if spec.Info != nil {
-			return spec.Info.ResolvePath(script), true, nil
-		}
-		return script, true, nil
-	}
-
-	if path, ok, err := resolvePkgScript(node.PkgName); err != nil {
-		return "", err
-	} else if ok {
-		return path, nil
-	}
-
-	linkSurf, err := s.graph.linkSurface(node.FullName)
-	if err != nil {
-		return "", err
-	}
-	for idx, pkgs := range linkSurf.LinkerScriptPkgLayers {
-		depth := idx + 1
-		byPath := make(map[string][]string)
-		var pathOrder []string
-		for _, pkgName := range pkgs {
-			path, ok, err := resolvePkgScript(pkgName)
-			if err != nil {
-				return "", err
-			}
-			if !ok {
-				continue
-			}
-			if _, exists := byPath[path]; !exists {
-				pathOrder = append(pathOrder, path)
-			}
-			byPath[path] = append(byPath[path], pkgName)
-		}
-		if len(pathOrder) > 1 {
-			var providers []string
-			for _, p := range pathOrder {
-				for _, pkgName := range byPath[p] {
-					providers = append(providers, fmt.Sprintf("%s (%s)", pkgName, p))
-				}
-			}
-			sort.Strings(providers)
-			return "", fmt.Errorf("%s: ambiguous ProvidedLinkerScript at dependency depth %d: %s", node.FullName, depth, strings.Join(providers, ", "))
-		}
-		if len(pathOrder) == 1 {
-			return pathOrder[0], nil
-		}
-	}
-	return "", nil
 }
 
 func targetFilename(kind api.TargetKind, name, targetOS string) string {
@@ -415,16 +356,62 @@ func (s *Scheduler) targetOS(pkgName string) string {
 }
 
 func objectPath(target, src, workDir string) (string, error) {
+	return objectPathForPackage(target, src, workDir, "", "")
+}
+
+func objectPathForPackage(target, src, workDir, srcCodeDir, buildDir string) (string, error) {
 	root, err := filepath.Abs(workDir)
 	if err != nil {
 		return "", err
 	}
-	rel, err := filepath.Rel(root, resolveWorkPath(root, src))
-	if err != nil {
-		return "", fmt.Errorf("object source path %s: %w", src, err)
+	cleanRoot := filepath.Clean(root)
+	cleanSrc := filepath.Clean(resolveWorkPath(cleanRoot, src))
+
+	var key string
+	var baseName string
+	switch {
+	case hasPathPrefix(cleanSrc, cleanRoot):
+		rel, err := filepath.Rel(cleanRoot, cleanSrc)
+		if err != nil {
+			return "", fmt.Errorf("object source path %s: %w", src, err)
+		}
+		key = filepath.ToSlash(rel)
+		baseName = filepath.Base(rel)
+	case srcCodeDir != "":
+		if absCode, err := filepath.Abs(srcCodeDir); err == nil {
+			cleanCode := filepath.Clean(absCode)
+			if hasPathPrefix(cleanSrc, cleanCode) {
+				if rel, err := filepath.Rel(cleanCode, cleanSrc); err == nil {
+					key = "$src/" + filepath.ToSlash(rel)
+					baseName = filepath.Base(rel)
+				}
+			}
+		}
 	}
-	hash := sha256.Sum256([]byte(target + "\x00" + filepath.ToSlash(rel)))
-	name := strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel)) + ".o"
+	if key == "" && buildDir != "" {
+		if absBuild, err := filepath.Abs(resolveWorkPath(cleanRoot, buildDir)); err == nil {
+			cleanBuild := filepath.Clean(absBuild)
+			if hasPathPrefix(cleanSrc, cleanBuild) {
+				if rel, err := filepath.Rel(cleanBuild, cleanSrc); err == nil {
+					key = "$build/" + filepath.ToSlash(rel)
+					baseName = filepath.Base(rel)
+				}
+			}
+		}
+	}
+	if key == "" {
+		rel, err := filepath.Rel(cleanRoot, cleanSrc)
+		if err != nil {
+			key = "$abs/" + filepath.ToSlash(cleanSrc)
+			baseName = filepath.Base(cleanSrc)
+		} else {
+			key = filepath.ToSlash(rel)
+			baseName = filepath.Base(rel)
+		}
+	}
+
+	hash := sha256.Sum256([]byte(target + "\x00" + key))
+	name := strings.TrimSuffix(baseName, filepath.Ext(baseName)) + ".o"
 	return filepath.Join(subdirObjects, digestDir(hex.EncodeToString(hash[:])), name), nil
 }
 
@@ -438,6 +425,29 @@ func (s *Scheduler) checkLibDependencies(resolved *ResolvedTarget) {
 			vlog.Verbose("  NOTE %s: library dependency %s provides build ordering/includes only; it is not merged into the %s output", resolved.Node.FullName, filepath.Base(artifact), kind)
 		}
 	}
+}
+
+func matchesExcludedFile(absSourceDir, candidate string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return false
+	}
+	var absCandidate string
+	for _, p := range patterns {
+		if glob.MatchPath(p, candidate) {
+			return true
+		}
+		isAbs := filepath.IsAbs(filepath.FromSlash(p)) || strings.HasPrefix(filepath.ToSlash(p), "/")
+		if !isAbs {
+			continue
+		}
+		if absCandidate == "" {
+			absCandidate = filepath.ToSlash(filepath.Clean(resolveWorkPath(absSourceDir, candidate)))
+		}
+		if glob.MatchPath(filepath.ToSlash(p), absCandidate) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchesAny(path string, patterns []string) bool {
@@ -455,7 +465,7 @@ func (s *Scheduler) generateConfigHeader(pkgName string, bctx *api.BuildContext,
 	if s.graph != nil {
 		curContainer = s.graph.PkgMeta[pkgName].Container
 	}
-	for _, depName := range bctx.ImportConfigs() {
+	for _, depName := range api.BindBuildContextImportConfigs(bctx) {
 		if depCtx := s.packages[depName].BuildCtx; depCtx != nil {
 			cross := false
 			if s.graph != nil {

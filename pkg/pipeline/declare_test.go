@@ -26,22 +26,21 @@ func testToolchain() *toolchain.Toolchain {
 }
 
 func TestDeclarePackageTargetsDeclarativeWiring(t *testing.T) {
-	node := localNode("pkg")
+	node := localNode("pkg", "other")
+	other := localNode("other")
 	var sawBuildDir string
-	var sawCC string
-	var depOutput = "sentinel"
-	var depSrcDir = "sentinel"
+	var sawToolchain string
+	var depSourceDir = "sentinel"
 	node.Pkg.OnBuild(func(ctx *api.BuildContext) {
-		sawBuildDir = ctx.BuildDir()
-		sawCC = ctx.CC()
-		depOutput = ctx.DepOutput("other:tgt")
-		depSrcDir = ctx.DepSrcDir("other")
+		sawBuildDir = ctx.BuildPath()
+		sawToolchain = ctx.ToolchainName()
+		depSourceDir = ctx.DepSourceDir("other")
 		ctx.Target("app").SetKind(api.TargetBinary)
 	})
 
 	ctx := &RuntimeContext{
 		Config:   &config.ConfigFile{},
-		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"pkg": node}},
+		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"pkg": node, "other": other}},
 	}
 	srcDir := t.TempDir()
 	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
@@ -54,16 +53,16 @@ func TestDeclarePackageTargetsDeclarativeWiring(t *testing.T) {
 	if sawBuildDir != dirs.BuildDir {
 		t.Errorf("BuildDir during declaration = %q, want %q", sawBuildDir, dirs.BuildDir)
 	}
-	if sawCC != "cc" {
-		t.Errorf("CC during declaration = %q, want toolchain wired", sawCC)
+	if sawToolchain != "test" {
+		t.Errorf("ToolchainName during declaration = %q, want test", sawToolchain)
 	}
-	if depOutput != "" {
-		t.Errorf("DepOutput in dry-run = %q, want empty stub", depOutput)
+	if tc := api.BindBuildContextToolchain(buildCtx); tc == nil || tc.Tools.CC != "cc" {
+		t.Errorf("toolchain wired on BuildContext = %+v, want CC=cc", tc)
 	}
-	if depSrcDir != "" {
-		t.Errorf("DepSrcDir in dry-run = %q, want empty stub", depSrcDir)
+	if depSourceDir != "" {
+		t.Errorf("DepSourceDir in dry-run = %q, want empty stub", depSourceDir)
 	}
-	if _, ok := buildCtx.GetTargets()["app"]; !ok {
+	if _, ok := api.BindBuildContextTargets(buildCtx)["app"]; !ok {
 		t.Error("declared target app missing from returned BuildContext")
 	}
 }
@@ -71,8 +70,7 @@ func TestDeclarePackageTargetsDeclarativeWiring(t *testing.T) {
 func TestDeclarePackageTargetsSkipsConfigDefines(t *testing.T) {
 	node := localNode("pkg")
 	node.Pkg.OnBuild(func(ctx *api.BuildContext) {
-		ctx.GenerateConfigDefines()
-		ctx.ImportConfig("dep")
+		ctx.GenerateConfigDefines("dep")
 		ctx.Target("app").SetKind(api.TargetBinary)
 	})
 
@@ -90,7 +88,7 @@ func TestDeclarePackageTargetsSkipsConfigDefines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	target := buildCtx.GetTargets()["app"]
+	target := api.BindBuildContextTargets(buildCtx)["app"]
 	if target == nil {
 		t.Fatal("target app missing")
 	}
@@ -142,7 +140,7 @@ func TestDeclareTargetsDryRunTargetOutputTokens(t *testing.T) {
 	if gotCrossNamed != "$target_output(//dep:fw#bin)" {
 		t.Errorf("cross named = %q", gotCrossNamed)
 	}
-	pack := buildCtx.GetTargets()["pack"]
+	pack := api.BindBuildContextTargets(buildCtx)["pack"]
 	if pack == nil {
 		t.Fatal("pack target missing")
 	}
@@ -235,21 +233,21 @@ func TestInspectProjectDeclaresEachUnitOnce(t *testing.T) {
 }
 
 func TestDeclareTargetsEnforcesImportConfigVisibilityAndConfigDefines(t *testing.T) {
-	t.Run("ImportConfig export visibility violation", func(t *testing.T) {
+	t.Run("GenerateConfigHeader export visibility violation", func(t *testing.T) {
 		root := t.TempDir()
 		r := resolver.NewResolver(nil, root)
 		app := localNode("//app")
 		app.Source.Dir = root
 		app.Pkg.OnBuild(func(ctx *api.BuildContext) {
-			ctx.ImportConfig("vendor/sdk/secret")
+			ctx.GenerateConfigHeader("vendor/sdk/secret")
 			ctx.Target("app").SetKind(api.TargetVoid)
 		})
 		secret := &resolver.PackageNode{
 			ID:        "vendor/sdk/secret",
 			Container: "vendor/sdk",
 			Exported:  false,
-			Source:    buildscript.NewSource("vendor/sdk/secret", filepath.Join(root, "build.go"), root, api.SourceRemote),
-			Pkg:       api.NewPackage().SetName("vendor/sdk/secret"),
+			Source:    buildscript.NewSource("vendor/sdk/secret", filepath.Join(root, "build.go"), root, true),
+			Pkg:       api.BindNewTestPackage("vendor/sdk/secret", ""),
 		}
 		g := r.Graph()
 		g.Packages["//app"] = app
@@ -272,8 +270,8 @@ func TestDeclareTargetsEnforcesImportConfigVisibilityAndConfigDefines(t *testing
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build", "k1")}
-		if _, err := DeclareTargets(ctx, "//app", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"}); err == nil || !strings.Contains(err.Error(), "ImportConfig") {
-			t.Fatalf("DeclareTargets err = %v, want ImportConfig visibility rejection", err)
+		if _, err := DeclareTargets(ctx, "//app", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"}); err == nil || !strings.Contains(err.Error(), "GenerateConfigHeader") {
+			t.Fatalf("DeclareTargets err = %v, want GenerateConfigHeader visibility rejection", err)
 		}
 	})
 
@@ -292,7 +290,7 @@ func TestDeclareTargetsEnforcesImportConfigVisibilityAndConfigDefines(t *testing
 		})
 		app.Pkg.OnBuild(func(ctx *api.BuildContext) {
 			if badMacro {
-				ctx.SetCfgVals(map[string]any{"mode": "bad-name"})
+				api.BindSetBuildContextValues(ctx, map[string]any{"mode": "bad-name"})
 			}
 			ctx.GenerateConfigDefines()
 			ctx.Target("app").SetKind(api.TargetVoid)
@@ -326,7 +324,7 @@ func TestDeclareTargetsEnforcesImportConfigVisibilityAndConfigDefines(t *testing
 		if err != nil {
 			t.Fatalf("DeclareTargets valid macro err: %v", err)
 		}
-		if defs := bctx.GetTargets()["app"].Defines(); len(defs) != 0 {
+		if defs := api.BindBuildContextTargets(bctx)["app"].Defines(); len(defs) != 0 {
 			t.Fatalf("declarative target defines = %v, want empty", defs)
 		}
 	})

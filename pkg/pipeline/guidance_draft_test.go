@@ -82,7 +82,11 @@ func TestGuidanceWorkbenchDoesNotExecuteCommands(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Root: "//app", Global: &config.GlobalConfig{Toolchain: "host"}}}}
 	ran := false
-	ctx.DepGraph.Packages["//app"].Pkg.OnBuild(func(c *api.BuildContext) { _ = c.RunEnv(nil, "unused-nonexistent-program"); ran = true })
+	ctx.DepGraph.Packages["//app"].Pkg.OnBuild(func(c *api.BuildContext) {
+		act := api.BindNewActionContext(c, "", "")
+		act.Run("unused-nonexistent-program")
+		ran = true
+	})
 	guidanceSession(t, ctx)
 	if ran {
 		t.Fatal("consumer discovery allowed command execution")
@@ -105,15 +109,19 @@ func TestGuidanceReadOnlyCheck(t *testing.T) {
 					c.KConfig("probe").SetSrcDir(tmp).AddPreset("probe_defconfig").SetDefaultPreset("probe_defconfig")
 				})
 				dep.OnBuild(func(c *api.BuildContext) {
+					if op == "cmake" {
+						c.SetCMakeBuildDir(filepath.Join(tmp, "cmake"))
+					}
+					act := api.BindNewActionContext(c, tmp, filepath.Join(tmp, "build"))
 					switch op {
 					case "ensure":
-						c.EnsureConfig(tmp)
+						act.EnsureConfig(tmp)
 					case "make":
-						_ = c.Make("-C", tmp, "probe_defconfig")
+						act.Make("-C", tmp, "probe_defconfig")
 					case "run":
-						_ = c.RunEnv(nil, "unused")
+						act.Run("unused")
 					case "cmake":
-						c.SetCMakeBuildDir(filepath.Join(tmp, "cmake")).CMakeConfigure()
+						act.CMakeConfigure()
 					}
 					c.Target("probe").SetKind(api.TargetVoid)
 				})

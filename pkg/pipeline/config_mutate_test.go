@@ -59,7 +59,7 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 	localApp := "//app"
 	localLeaf := "//local-leaf"
 
-	facadePkg := api.NewPackage().SetName(extFacade)
+	facadePkg := api.BindNewTestPackage(extFacade, "")
 	facadePkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("enabled").SetDefault(true)
 	})
@@ -69,13 +69,13 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 		}
 		ctx.SetDefault("//lvgl", "mem_size", 8192)
 	})
-	leafPkg := api.NewPackage().SetName(extLeaf)
+	leafPkg := api.BindNewTestPackage(extLeaf, "")
 	leafPkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("mem_size").SetDefault(4096).SetInternal(true)
 		ctx.Option("public_flag").SetDefault(true)
 	})
-	appPkg := api.NewPackage().SetName(localApp)
-	localLeafPkg := api.NewPackage().SetName(localLeaf)
+	appPkg := api.BindNewTestPackage(localApp, "")
+	localLeafPkg := api.BindNewTestPackage(localLeaf, "")
 	localLeafPkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.Option("secret").SetDefault(4096).SetInternal(true)
 	})
@@ -84,10 +84,10 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 	r := resolver.NewResolver(nil, tmp)
 	r.Graph().Containers[api.LocalContainerID] = &resolver.ContainerNode{ID: api.LocalContainerID, Kind: resolver.SourceKindLocal, Dir: tmp}
 	r.Graph().Containers[extContainer] = &resolver.ContainerNode{ID: extContainer, Kind: resolver.SourceKindNative, Dir: tmp}
-	r.Graph().Packages[localApp] = &resolver.PackageNode{ID: localApp, Container: api.LocalContainerID, Kind: resolver.SourceKindLocal, Source: buildscript.NewSource(localApp, tmp+"/build.go", tmp, api.SourceLocal), Pkg: appPkg, Deps: []string{extFacade, localLeaf}}
-	r.Graph().Packages[localLeaf] = &resolver.PackageNode{ID: localLeaf, Container: api.LocalContainerID, Kind: resolver.SourceKindLocal, Source: buildscript.NewSource(localLeaf, tmp+"/build.go", tmp, api.SourceLocal), Pkg: localLeafPkg}
-	r.Graph().Packages[extFacade] = &resolver.PackageNode{ID: extFacade, Container: extContainer, Kind: resolver.SourceKindNative, Source: buildscript.NewSource(extFacade, tmp+"/build.go", tmp, api.SourceRemote), Pkg: facadePkg, Deps: []string{extLeaf}}
-	r.Graph().Packages[extLeaf] = &resolver.PackageNode{ID: extLeaf, Container: extContainer, Kind: resolver.SourceKindNative, Source: buildscript.NewSource(extLeaf, tmp+"/build.go", tmp, api.SourceRemote), Pkg: leafPkg}
+	r.Graph().Packages[localApp] = &resolver.PackageNode{ID: localApp, Container: api.LocalContainerID, Kind: resolver.SourceKindLocal, Source: buildscript.NewSource(localApp, tmp+"/build.go", tmp, false), Pkg: appPkg, Deps: []string{extFacade, localLeaf}}
+	r.Graph().Packages[localLeaf] = &resolver.PackageNode{ID: localLeaf, Container: api.LocalContainerID, Kind: resolver.SourceKindLocal, Source: buildscript.NewSource(localLeaf, tmp+"/build.go", tmp, false), Pkg: localLeafPkg}
+	r.Graph().Packages[extFacade] = &resolver.PackageNode{ID: extFacade, Container: extContainer, Kind: resolver.SourceKindNative, Source: buildscript.NewSource(extFacade, tmp+"/build.go", tmp, true), Pkg: facadePkg, Deps: []string{extLeaf}}
+	r.Graph().Packages[extLeaf] = &resolver.PackageNode{ID: extLeaf, Container: extContainer, Kind: resolver.SourceKindNative, Source: buildscript.NewSource(extLeaf, tmp+"/build.go", tmp, true), Pkg: leafPkg}
 	r.Graph().Roots = []string{localApp}
 	r.Graph().Order = []string{extLeaf, extFacade, localLeaf, localApp}
 
@@ -166,16 +166,16 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 			"graphics": "//sdk/graphics",
 		},
 	}
-	facadePkg := api.NewPackage().SetName(extFacade)
-	hiddenPkg := api.NewPackage().SetName(extHidden)
-	appPkg := api.NewPackage().SetName(localApp)
+	facadePkg := api.BindNewTestPackage(extFacade, "")
+	hiddenPkg := api.BindNewTestPackage(extHidden, "")
+	appPkg := api.BindNewTestPackage(localApp, "")
 
 	r := resolver.NewResolver(nil, tmp)
 	r.Graph().Containers[api.LocalContainerID] = &resolver.ContainerNode{ID: api.LocalContainerID, Kind: resolver.SourceKindLocal, Dir: tmp}
 	r.Graph().Containers[extContainer] = &resolver.ContainerNode{ID: extContainer, Kind: resolver.SourceKindNative, Dir: tmp, Manifest: manifest}
-	r.Graph().Packages[localApp] = &resolver.PackageNode{ID: localApp, Container: api.LocalContainerID, Kind: resolver.SourceKindLocal, Exported: true, Source: buildscript.NewSource(localApp, tmp+"/build.go", tmp, api.SourceLocal), Pkg: appPkg, Deps: []string{extFacade}}
-	r.Graph().Packages[extFacade] = &resolver.PackageNode{ID: extFacade, Container: extContainer, RelPath: "sdk/graphics", Kind: resolver.SourceKindNative, Exported: true, Source: buildscript.NewSource(extFacade, tmp+"/build.go", tmp, api.SourceRemote), Pkg: facadePkg, Deps: []string{extHidden}}
-	r.Graph().Packages[extHidden] = &resolver.PackageNode{ID: extHidden, Container: extContainer, RelPath: "system/freertos/lvgl", Kind: resolver.SourceKindNative, Exported: false, Source: buildscript.NewSource(extHidden, tmp+"/build.go", tmp, api.SourceRemote), Pkg: hiddenPkg}
+	r.Graph().Packages[localApp] = &resolver.PackageNode{ID: localApp, Container: api.LocalContainerID, Kind: resolver.SourceKindLocal, Exported: true, Source: buildscript.NewSource(localApp, tmp+"/build.go", tmp, false), Pkg: appPkg, Deps: []string{extFacade}}
+	r.Graph().Packages[extFacade] = &resolver.PackageNode{ID: extFacade, Container: extContainer, RelPath: "sdk/graphics", Kind: resolver.SourceKindNative, Exported: true, Source: buildscript.NewSource(extFacade, tmp+"/build.go", tmp, true), Pkg: facadePkg, Deps: []string{extHidden}}
+	r.Graph().Packages[extHidden] = &resolver.PackageNode{ID: extHidden, Container: extContainer, RelPath: "system/freertos/lvgl", Kind: resolver.SourceKindNative, Exported: false, Source: buildscript.NewSource(extHidden, tmp+"/build.go", tmp, true), Pkg: hiddenPkg}
 	r.Graph().Roots = []string{localApp}
 	r.Graph().Order = []string{extHidden, extFacade, localApp}
 
@@ -235,16 +235,15 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	ctx.Config.UnsetOption(extFacade, "secret_knob")
 
 	bctxFacadeImport := api.NewBuildContext(extFacade, map[string]any{"fps": true, "secret_knob": true})
-	bctxFacadeImport.SetOptions(ctx.facts().options[extFacade])
+	api.BindSetBuildContextOptions(bctxFacadeImport, ctx.facts().options[extFacade])
 	bctxImport := api.NewBuildContext(localApp, map[string]any{})
-	bctxImport.SetOptions(map[string]*api.Option{})
-	bctxImport.ImportConfig(extFacade)
-	bctxImport.GenerateConfigDefines()
+	api.BindSetBuildContextOptions(bctxImport, map[string]*api.Option{})
+	bctxImport.GenerateConfigDefines(extFacade)
 	bctxImport.Target("app").SetKind(api.TargetBinary)
 	applyBuildContextConfig(bctxImport, r.Graph().Packages[localApp], ctx, localApp, map[string]*api.BuildContext{extFacade: bctxFacadeImport}, true)
-	for _, d := range bctxImport.GetTargets()["app"].Defines() {
+	for _, d := range api.BindBuildContextTargets(bctxImport)["app"].Defines() {
 		if strings.Contains(d, "SECRET_KNOB") {
-			t.Fatalf("ImportConfig leaked cross-container internal option define %q", d)
+			t.Fatalf("GenerateConfigDefines leaked cross-container internal option define %q", d)
 		}
 	}
 
@@ -260,18 +259,18 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	bctxHidden := api.NewBuildContext(extHidden, nil)
 	bctxHidden.Target("lvgl").SetKind(api.TargetStatic)
 	if _, err := build.NewBuildGraph(map[string]map[string]*api.Target{
-		localApp:  bctxApp.GetTargets(),
-		extFacade: bctxFacade.GetTargets(),
-		extHidden: bctxHidden.GetTargets(),
+		localApp:  api.BindBuildContextTargets(bctxApp),
+		extFacade: api.BindBuildContextTargets(bctxFacade),
+		extHidden: api.BindBuildContextTargets(bctxHidden),
 	}, meta); err == nil || !strings.Contains(err.Error(), "non-exported") {
 		t.Fatalf("NewBuildGraph external dep on non-exported = %v, want non-exported error", err)
 	}
 	bctxAppOK := api.NewBuildContext(localApp, nil)
 	bctxAppOK.Target("app").SetKind(api.TargetBinary).AddDeps(extFacade)
 	if _, err := build.NewBuildGraph(map[string]map[string]*api.Target{
-		localApp:  bctxAppOK.GetTargets(),
-		extFacade: bctxFacade.GetTargets(),
-		extHidden: bctxHidden.GetTargets(),
+		localApp:  api.BindBuildContextTargets(bctxAppOK),
+		extFacade: api.BindBuildContextTargets(bctxFacade),
+		extHidden: api.BindBuildContextTargets(bctxHidden),
 	}, meta); err != nil {
 		t.Fatalf("NewBuildGraph via exported facade failed: %v", err)
 	}

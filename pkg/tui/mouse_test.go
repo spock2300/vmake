@@ -12,7 +12,11 @@ import (
 )
 
 func mouseTestModel(opts map[string]*api.Option) Model {
-	m := testModel(mkSources("app"), nil, map[string]map[string]*api.Option{"app": opts}, map[string]map[string]any{}, "/w", "host", nil, nil, nil)
+	return mouseTestModelWithKConfig(opts, nil)
+}
+
+func mouseTestModelWithKConfig(opts map[string]*api.Option, kconfigs map[string][]*api.KConfigEntry) Model {
+	m := testModel(mkSources("app"), nil, map[string]map[string]*api.Option{"app": opts}, map[string]map[string]any{}, "/w", "host", nil, nil, kconfigs)
 	m.language = languageEnglish
 	m.width, m.height = 100, 28
 	m.jumpToMatch("app", "")
@@ -166,9 +170,8 @@ func TestMousePresetAndMenuconfigActions(t *testing.T) {
 			if withOptions {
 				opts["enabled"] = mkOpt("enabled", api.OptionBool, false).SetGroup("Build")
 			}
-			m := mouseTestModel(opts)
-			entry := (&api.KConfigEntry{}).AddPreset("first_defconfig").AddPreset("second_defconfig").SelectPreset("first_defconfig")
-			m.catalog().KConfigs["app"] = []*api.KConfigEntry{entry}
+			entry := (&api.KConfigEntry{}).AddPreset("first_defconfig").AddPreset("second_defconfig").SetDefaultPreset("first_defconfig")
+			m := mouseTestModelWithKConfig(opts, map[string][]*api.KConfigEntry{"app": {entry}})
 			mouseTestClickText(t, &m, "first_defconfig")
 			if m.currentPreset() != "second_defconfig" || m.ed().PkgModifiedCount("app") != 1 || m.focusArea != 1 || !m.ed().HasChanges() {
 				t.Fatalf("preset click did not cycle and mark changes: preset=%q focus=%d changes=%t", m.currentPreset(), m.focusArea, m.ed().HasChanges())
@@ -180,8 +183,7 @@ func TestMousePresetAndMenuconfigActions(t *testing.T) {
 		})
 	}
 	t.Run("menuconfig_without_presets", func(t *testing.T) {
-		m := mouseTestModel(nil)
-		m.catalog().KConfigs["app"] = []*api.KConfigEntry{{}}
+		m := mouseTestModelWithKConfig(nil, map[string][]*api.KConfigEntry{"app": {{}}})
 		if cmd := mouseTestClickText(t, &m, "menuconfig"); cmd == nil || !m.runningMenuconfig {
 			t.Fatal("menuconfig-only row is not clickable")
 		}
@@ -189,9 +191,8 @@ func TestMousePresetAndMenuconfigActions(t *testing.T) {
 }
 
 func TestMousePresetChangesSurviveOptionResetAndClearOnRevert(t *testing.T) {
-	m := mouseTestModel(map[string]*api.Option{"enabled": mkOpt("enabled", api.OptionBool, false)})
-	entry := (&api.KConfigEntry{}).AddPreset("first_defconfig").AddPreset("second_defconfig").SelectPreset("first_defconfig")
-	m.catalog().KConfigs["app"] = []*api.KConfigEntry{entry}
+	entry := (&api.KConfigEntry{}).AddPreset("first_defconfig").AddPreset("second_defconfig").SetDefaultPreset("first_defconfig")
+	m := mouseTestModelWithKConfig(map[string]*api.Option{"enabled": mkOpt("enabled", api.OptionBool, false)}, map[string][]*api.KConfigEntry{"app": {entry}})
 	mouseTestClickText(t, &m, "first_defconfig")
 	if !m.ed().HasChanges() {
 		t.Fatal("changing the preset did not mark unsaved changes")

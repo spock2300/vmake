@@ -12,7 +12,7 @@ import (
 )
 
 func newTestPackage(repoName, pkgName, url string) *api.Package {
-	return api.NewPackage().SetRepo(repoName).SetName(pkgName).SetGit(url)
+	return api.BindNewPackageRef(repoName, pkgName).SetGit(url)
 }
 
 func runGit(t *testing.T, dir string, args ...string) {

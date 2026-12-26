@@ -3,13 +3,10 @@ package api
 import (
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 
-	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/internal/scriptwatch"
 )
 
@@ -22,11 +19,6 @@ const (
 	TargetObject TargetKind = "object"
 	TargetVoid   TargetKind = "void"
 )
-
-// Ext returns the artifact extension for this host, i.e. ExtFor(runtime.GOOS).
-func (k TargetKind) Ext() string {
-	return k.ExtFor(runtime.GOOS)
-}
 
 // ExtFor returns the artifact extension for targetOS. The target OS, not the
 // host, decides: vmake cross-compiles from Linux to embedded Linux, so naming
@@ -54,11 +46,6 @@ func (k TargetKind) ExtFor(targetOS string) string {
 	default:
 		return ""
 	}
-}
-
-// Prefix returns the artifact prefix for this host, i.e. PrefixFor(runtime.GOOS).
-func (k TargetKind) Prefix() string {
-	return k.PrefixFor(runtime.GOOS)
 }
 
 // PrefixFor returns the artifact prefix for targetOS.
@@ -120,28 +107,7 @@ func (t OptionType) String() string {
 type ConfigFunc func(ctx *ConfigContext)
 type ConfigureDepsFunc func(ctx *DepConfigContext)
 type BuildFunc func(ctx *BuildContext)
-type InstallFunc func(ctx *InstallContext)
 type CleanFunc func(ctx *CleanContext)
-type PackageFunc func(p *Package)
-
-type SourceOrigin int
-
-const (
-	SourceLocal SourceOrigin = iota
-	SourceRemote
-)
-
-type PackageMeta struct {
-	repo string
-	name string
-}
-
-func (m *PackageMeta) FullName() string {
-	if m.repo == "" {
-		return m.name
-	}
-	return m.repo + "/" + m.name
-}
 
 type PkgDirs struct {
 	SourceDir  string
@@ -165,7 +131,6 @@ func BindTargetOutputTokenPrefix() string { return targetOutputTokenPrefix }
 type buildGenerator struct {
 	relPath string
 	run     func() ([]byte, error)
-	exec    func() error
 }
 
 type scriptModuleBinding struct {
@@ -174,7 +139,8 @@ type scriptModuleBinding struct {
 }
 
 type Package struct {
-	PackageMeta
+	repo               string
+	name               string
 	gitURLs            []string
 	homepage           string
 	description        string
@@ -186,9 +152,7 @@ type Package struct {
 	configFuncs        []ConfigFunc
 	configureDepsFuncs []ConfigureDepsFunc
 	buildFuncs         []BuildFunc
-	installFuncs       []InstallFunc
 	cleanFuncs         []CleanFunc
-	packageFunc        PackageFunc
 	scriptDir          string
 	patches            []string
 	scriptDigest       string
@@ -203,13 +167,23 @@ func NewPackage() *Package {
 	}
 }
 
-func (p *Package) AddRequires(deps ...any) *Package {
-	p.GetRequires().declare(p.FullName(), "AddRequires", Condition{}, "", deps...)
+func (p *Package) fullName() string {
+	if p == nil {
+		return ""
+	}
+	if p.repo == "" {
+		return p.name
+	}
+	return p.repo + "/" + p.name
+}
+
+func (p *Package) AddRequires(deps ...string) *Package {
+	p.getRequires().declare(p.fullName(), "AddRequires", Condition{}, "", deps...)
 	return p
 }
 
-func (p *Package) AddSourceRequires(deps ...any) *Package {
-	p.GetSourceRequires().declare(p.FullName(), "AddSourceRequires", Condition{}, "", deps...)
+func (p *Package) AddSourceRequires(deps ...string) *Package {
+	p.getSourceRequires().declare(p.fullName(), "AddSourceRequires", Condition{}, "", deps...)
 	return p
 }
 
@@ -228,21 +202,8 @@ func (p *Package) OnBuild(fn BuildFunc) *Package {
 	return p
 }
 
-func (p *Package) OnInstall(fn InstallFunc) *Package {
-	p.installFuncs = append(p.installFuncs, fn)
-	return p
-}
-
 func (p *Package) OnClean(fn CleanFunc) *Package {
 	p.cleanFuncs = append(p.cleanFuncs, fn)
-	return p
-}
-
-func (p *Package) OnPackage(fn PackageFunc) *Package {
-	if p.packageFunc != nil {
-		fatalScript(p.name, "OnPackage", "already registered (single-slot callback); merge the implementations into one")
-	}
-	p.packageFunc = fn
 	return p
 }
 
@@ -271,7 +232,7 @@ func (p *Package) AddVersion(version, ref string) *Package {
 	return p
 }
 
-func (p *Package) SetVersions(versions map[string]string) *Package {
+func (p *Package) setVersions(versions map[string]string) *Package {
 	p.versions = versions
 	return p
 }
@@ -281,17 +242,17 @@ func (p *Package) SetSubmodules(v bool) *Package {
 	return p
 }
 
-func (p *Package) SetRepo(repo string) *Package {
+func (p *Package) setRepo(repo string) *Package {
 	p.repo = repo
 	return p
 }
 
-func (p *Package) SetName(name string) *Package {
+func (p *Package) setName(name string) *Package {
 	p.name = name
 	return p
 }
 
-func (p *Package) SetScriptDir(dir string) *Package {
+func (p *Package) setScriptDir(dir string) *Package {
 	p.scriptDir = dir
 	return p
 }
@@ -301,12 +262,12 @@ func (p *Package) AddPatches(paths ...string) *Package {
 	return p
 }
 
-func (p *Package) SetPatches(paths ...string) *Package {
+func (p *Package) setPatches(paths ...string) *Package {
 	p.patches = paths
 	return p
 }
 
-func (p *Package) GetVersions() []string {
+func (p *Package) getVersions() []string {
 	versions := make([]string, 0, len(p.versions))
 	for v := range p.versions {
 		versions = append(versions, v)
@@ -314,20 +275,20 @@ func (p *Package) GetVersions() []string {
 	return versions
 }
 
-func (p *Package) SelectVersion(constraint string) (string, error) {
-	versions := p.GetVersions()
+func (p *Package) selectVersion(constraint string) (string, error) {
+	versions := p.getVersions()
 	if len(versions) == 0 {
-		return "", fmt.Errorf("no versions available for %s", p.FullName())
+		return "", fmt.Errorf("no versions available for %s", p.fullName())
 	}
 	version, ok := MatchVersion(versions, constraint)
 	if !ok {
-		return "", fmt.Errorf("no version matching %s for %s (available: %v)", constraint, p.FullName(), versions)
+		return "", fmt.Errorf("no version matching %s for %s (available: %v)", constraint, p.fullName(), versions)
 	}
 	return version, nil
 }
 
-func (p *Package) SelectVersionMulti(constraints []string) (string, error) {
-	return BindSelectVersion(p.FullName(), p.GetVersions(), constraints)
+func (p *Package) selectVersionMulti(constraints []string) (string, error) {
+	return BindSelectVersion(p.fullName(), p.getVersions(), constraints)
 }
 
 func BindSelectVersion(name string, versions, constraints []string) (string, error) {
@@ -352,31 +313,26 @@ func BindSelectVersion(name string, versions, constraints []string) (string, err
 	return selected, nil
 }
 
-func (p *Package) GitURLs() []string           { return p.gitURLs }
-func (p *Package) Homepage() string            { return p.homepage }
-func (p *Package) Description() string         { return p.description }
-func (p *Package) License() string             { return p.license }
-func (p *Package) Versions() map[string]string { return p.versions }
-func (p *Package) Submodules() bool            { return p.submodules }
-func (p *Package) GetRequires() *Requires {
+func (p *Package) getRequires() *Requires {
 	if p.requires.sealed {
 		snapshot := p.requires
 		return &snapshot
 	}
 	return &p.requires
 }
-func (p *Package) GetSourceRequires() *Requires {
+func (p *Package) getSourceRequires() *Requires {
 	if p.sourceRequires.sealed {
 		snapshot := p.sourceRequires
 		return &snapshot
 	}
 	return &p.sourceRequires
 }
-func (p *Package) GetRef(version string) string    { return p.versions[version] }
-func (p *Package) GetPatches() []string            { return p.patches }
-func (p *Package) RecipeDir() string               { return p.scriptDir }
-func (p *Package) hostGetPackageFunc() PackageFunc { return p.packageFunc }
-
+func (p *Package) getRef(version string) string { return p.versions[version] }
+func (p *Package) Patches() []string            { return slices.Clone(p.patches) }
+func (p *Package) RecipeDir() string            { return p.scriptDir }
+func (p *Package) RecipePath(elem ...string) string {
+	return joinRequiredBasePath(p.fullName(), "RecipePath", "recipe directory is not set", p.RecipeDir(), elem...)
+}
 func normalizeScriptPanic(pkgName string, r any) *BuildScriptError {
 	if existing, ok := r.(*BuildScriptError); ok {
 		if existing.Package == "" {
@@ -415,7 +371,7 @@ func execFuncs[T any](pkgName, dir string, scope func(string, func()), funcs []T
 func (p *Package) ScriptModuleDir(modulePath string) string {
 	mod, ok := p.lookupScriptModule(modulePath)
 	if !ok || mod.dir == "" {
-		fatalScript(p.FullName(), "ScriptModuleDir", "script module %q is not mounted in this package", modulePath)
+		fatalScript(p.fullName(), "ScriptModuleDir", "script module %q is not mounted in this package", modulePath)
 	}
 	return mod.dir
 }
@@ -423,11 +379,11 @@ func (p *Package) ScriptModuleDir(modulePath string) string {
 func (p *Package) ScriptModulePackage(modulePath, relPkg string) string {
 	mod, ok := p.lookupScriptModule(modulePath)
 	if !ok {
-		fatalScript(p.FullName(), "ScriptModulePackage", "script module %q is not mounted in this package", modulePath)
+		fatalScript(p.fullName(), "ScriptModulePackage", "script module %q is not mounted in this package", modulePath)
 	}
 	rel, err := normalizeScriptModuleRelPkg(relPkg)
 	if err != nil {
-		fatalScript(p.FullName(), "ScriptModulePackage", "%v", err)
+		fatalScript(p.fullName(), "ScriptModulePackage", "%v", err)
 	}
 	cid := mod.containerID
 	if cid == "" || cid == LocalContainerID {
@@ -468,47 +424,6 @@ func normalizeScriptModuleRelPkg(relPkg string) (string, error) {
 		return "", fmt.Errorf("invalid relative package path %q: %w", relPkg, err)
 	}
 	return trimmed, nil
-}
-
-type InstalledPackage struct {
-	Name       string
-	Version    string
-	InstallDir string
-	IncludeDir string
-	LibDir     string
-	BinDir     string
-	Libs       []string
-	Deps       []string
-}
-
-func (ip *InstalledPackage) UpdateLibDir() {
-	ip.LibDir = fs.DetectLibDir(ip.InstallDir)
-}
-
-func NewInstalledPackage(name, version, installDir string, libs []string) *InstalledPackage {
-	return &InstalledPackage{
-		Name:       name,
-		Version:    version,
-		InstallDir: installDir,
-		IncludeDir: filepath.Join(installDir, "include"),
-		LibDir:     fs.DetectLibDir(installDir),
-		BinDir:     filepath.Join(installDir, "bin"),
-		Libs:       libs,
-	}
-}
-
-func ApplyKConfigPatches(configPath string, patches map[string]string) error {
-	if len(patches) == 0 {
-		return nil
-	}
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return fmt.Errorf("read %s: %w", configPath, err)
-	}
-	if err := os.WriteFile(configPath, []byte(BindPatchedKConfig(string(data), patches)), 0644); err != nil {
-		return fmt.Errorf("write %s: %w", configPath, err)
-	}
-	return nil
 }
 
 func BindPatchedKConfig(text string, patches map[string]string) string {

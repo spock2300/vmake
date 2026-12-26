@@ -17,27 +17,27 @@ Phase 2: 配置准备 (pipeline.CollectStaticConfig + pipeline.ApplyConfigured)
     │
 Phase 3: pipeline.RunBuild → RunMultiUnitBuild（单单元与多单元共用）
     ├── BuildMultiUnitPlan → LoadedWorkspace.evaluate → 每单元 ApplyConfigured、prepareBuildUnit
-    │   └── resolveNeeded → 校验配置与派生值 → OnApply → 芯片、工具链、构建轴和全局 flags
+    │   └── resolveNeeded → 校验配置与派生值 → 求值 OnConfig 条件规则、芯片、工具链、构建轴和全局 flags
     ├── 可选 --unit：按跨单元依赖扩展所选单元
     ├── prepareSharedSources
     │   ├── 汇总活动单元所需包 → prepareAllPackages → applyPatchesToNeeded
     │   ├── verifyLocked / writeLockfile → 每个单元分别设置 PackageLayout
     │   └── planKConfigs → 按实际文件合并要求并恢复已保存的配置
-    ├── declareAllActiveUnits → executeOnBuild → 生成 Target
+    ├── declareAllActiveUnits → executeOnBuild → 生成 Target（返回后冻结 BuildContext）
     ├── executeActiveUnits → 构建依赖图、选择构建和安装闭包、执行 BuildJob
     │   └── Scheduler.BuildAll（按所选 TargetClosure 拓扑顺序串行执行）
-    │       ├── ensurePackageGenerated（含可选配置头文件）
+    │       ├── ensurePackageGenerated（含可选配置头文件、WriteBuildFile 与 GenerateFile）
     │       ├── resolveTarget → prepareTarget（含 GenRule）
     │       ├── compileAll（并行编译源文件）
-    │       ├── finalizeTarget（链接与后处理、prebuilt 或 Void 回调）
-    │       └── publishTarget（发布产物到 InstallDir）
+    │       ├── finalizeTarget（链接与后处理、prebuilt 或 TargetVoid SetBuildFunc(*api.ActionContext)）
+    │       └── publishTarget（发布产物到包暂存安装目录）
     ├── 一次性写入 compile_commands.json
     │
-    [构建完成后：vmake test 以 IncludeTests=true 构建，再执行测试二进制]
+    [构建完成后：vmake test 以 IncludeTests=true 构建，再执行测试二进制（并对 SetSkip(reason) 的 TargetBinary / TargetVoid 测试目标记录 SKIP）]
     │
 (Optional) Install
     事务化备份并重建 `--prefix` 或默认安装前缀（失败或中断自动回滚上一版交付）
-    → 复用构建期 OnBuild 声明并执行 OnInstall 回调收集安装项
+    → 直接复用构建期冻结的 BuildContext 声明（不重放 OnBuild）
     → ArtifactInstaller.InstallAll → 安装目标产物 → 生成 manifest.json 并提交事务
 ```
 
@@ -51,7 +51,7 @@ Phase 3: pipeline.RunBuild → RunMultiUnitBuild（单单元与多单元共用�
 - 解析决策：`pkg/resolver.LockQuery`（`PinFor`/`IgnoredFor`/`LockEntry`/`Decide`）是 target/float/pin/lock/native 优先级的唯一实现；`pkg/pipeline.lockDecisions`/`projectLock` 是锁文件投影与 `--locked` 比较的唯一入口。
 - 增量动作：`pkg/build.plannedAction` + `runPlannedAction` 统一 compile/link/void 的签名、执行与记录（`actionRecordVersion = 5`）；输入按内容哈希，构建链产物（link 的 object、依赖产物、prebuilt 源，`plannedAction.StatInputs`）与输出按 size/mtime/mode 校验；增量 `TargetVoid` 独立记录去注释规范化 `ScriptDigest` 与 `AddActionInput` 摘要，使 `--explain` 明确区分脚本/辅助包变更与动作输入变更；`Compiler.planCompile` 是编译命令的唯一推导，`compile_commands.json` 使用同一计划的 display 命令。
 - 包激活：`pkg/pipeline.ActivatePackage` 是唯一激活路径，调用方通过 `ActivationOptions.Callbacks` 绑定依赖查询。`declareTargetsWithSpec` 在检查时提供占位回调，`activateAndDeclarePackage` 在构建时提供真实回调。
-- 脚本方法面与阶段求值：`TestScriptMethodManifestMatchesVisibleSurface` 按 `pkg/api/script_methods.go` 的 allowlist/pending 清单检查注册类型（含提升方法）。新增或删除导出方法必须显式分类。宿主阶段执行统一经 `pkg/api/bind.go` 的类型化 `api.BindEval*` 求值器（`BindEvalConfig`/`BindEvalApply`/`BindEvalShowIf`/`BindEvalConfigureDeps`/`BindEvalBuild`/`BindEvalInstall`/`BindEvalClean`）；`BindInitScriptPackage` 在 `Main` 和 `OnPackage` 返回后封存包定义。
+- 脚本符号与方法面、阶段求值：`pkg/api/yaegi_symbols.go` 锁定 59 项正向导出符号白名单（`pkg/toolchain` 仅向扩展插件开放，构建脚本与 `script.module` 辅助包不可导入）；`TestScriptMethodManifestMatchesVisibleSurface` 按 `pkg/api/script_methods.go` 的 `scriptMethodAllowlist` 检查注册类型可见方法（`scriptMethodPending` 保持为空）。宿主阶段执行统一经 `pkg/api/bind.go` 的类型化 `api.BindEval*` 求值器（`BindEvalConfig`/`BindEvalConfigureDeps`/`BindEvalBuild`/`BindEvalAction`/`BindEvalClean`）；`BindInitScriptPackage` 在 `Main` 返回后封存包定义，`BuildContext` 在 `OnBuild` 返回时冻结。
 - 根/needed：`pkg/pipeline.ComputeNeeded` 是构建 needed 的唯一计算；`RootsFromEdges` 是 deps/inspect 报告图的唯一根计算。
 - 全局 flags：`toolchain.BindToolchainGlobalFlags` 只保存 toolchain/extension globals；项目 flags 由 `pipeline.aggregateGlobalFlags` 显式合并，`build.HashGlobalFlags` 哈希显式值。
 - 配置求值与编辑：`pkg/config.ConfigEngine` 是唯一求值引擎（单遍拓扑求值 `[]ConfigTier`、8 值 `Provenance`、活动 `ChipProfile`、toolchain/platform/build axes 与非致命 `Diagnostics`/`BlockingError()`）；1..N 单元编辑与持久化统一走 `pkg/config.ConfigSession`（绑定不可变 `*config.Catalog` 与四回调 `config.Ports`，内聚 `Set`/`Revert`/`Clear`/`Reset`/`ApplyBatch`/`RefreshDraft`/`CommitContext`、`ExplanationView`、**直接启停** `TogglePackage` 与全语法树 `ActivateUnit`），`pkg/tui` 不复制目录元数据也不维护影子 provenance。构建从 `RuntimeContext.Values()`/`PackageValues()` 读结算后的值；inspect 用 `EffectiveConfig.Export` 导出声明的选项，而不是平台回退值。交互会话用单元计划显示消费关系；配置失败的单元保留真实名称与只读诊断，无可编辑单元时禁止保存。无头编辑按单元合批、按输入顺序校验（支持 `--unset` 修复坏配置），不运行展示预览。`ConfigSession.Changes()` 由原叶与草稿的持久化差异产生；`CommitContext` 先运行发布前草稿门禁并基于打开时读到的继承文件解析新基准，再发布并更新会话。`config.PublishFile` 检查选择器、叶与有效继承链，在同目录临时文件替换前再次核对，失败不推进基准。交互保存由命令注入 `tui.Input.Save`（`tui.Input.Session` 承载会话），成功才退出；冲突不自动合并，确认重载后通过 `openProject` 和原工程锁重新建立会话，成功才替换草稿。`Ctrl+D` 从 `Changes()` 定位修改，`F1` 查看帮助，`u` 列出单元。临时覆盖经 `LoadedWorkspace.ApplyEphemeralOverrides` 在内存统一发布，保留磁盘摘要。不遵守工程锁的外部写入仍可能发生在最后核对与替换之间。
@@ -59,7 +59,7 @@ Phase 3: pipeline.RunBuild → RunMultiUnitBuild（单单元与多单元共用�
 - 包位置与制品：`repo.SourceStore` 与正交模型 `RecipeDir ⊥ SourceSpec`（`InPlace` / `Git`）统一管理 `.vmake_deps/src/<canonical-key>/` 源码物化与 `.vmake_deps/out/<canonical-key>/<keyDir>/` 远程输出（详见 `ADR-0008`）；`build.PlacementFor`（`Scheduler.placementFor` 委托）统一产物、PE import library、暂存与安装路径，`TargetFacts` 同时携带解析后的 `VersionScriptPath`，`inspect`/`check-symbols`/`test` 复用同一构造器；ELF/`nm` 符号审计收归 `pkg/symcheck`（`Audit` + `ReadExportsFunc`），`vmake.json` `script.exports` 校验收归 `pkg/buildscript.Manifest.ValidateScriptExports`。
 - 依赖字符串：构建图、`pkg/pipeline` 边投影和命令层共用 `build.ParseDependencyRef`（`parseDependencyRef` 的导出形式）解析目标依赖。`build.BuildTargetGraph`(单一入口:`Strict: true` 严格构建图、`Strict: false` 无错审计图,供 `pipeline.BuildUnifiedGraph` 与 `(*ProjectInspection).CheckDeps` 共用,见 ADR-0009)共享 `pkg/build/graph.go` 的 `graphBuilder` 和 `depResolver`,统一目标存在性校验、`Unmaterialized` 容忍、`internal/` 可见性与环诊断(DD-22、DD-36)。
 - 阶段写模型与不可变工作区：`LoadedWorkspace`（`pkg/pipeline/loaded_workspace.go`）持有不可变 `Resolver`/`DepGraph` 与全工程单次 `OnConfig` 结果（不修改共享 `*api.KConfigEntry` 或 `DepGraph.Packages[*].Deps`）；各 unit 独立保存过滤后的 `activeDeps`/`activeOrder`/`kconfigPresets`/`applyGlobalFlags`，不再有 `Configuration` 回滚镜像、`CloneForUnit` 或 `snapshotEagerDeps`/`restoreEagerDeps`。
-- 检查命令会话与统一 1..N 声明：`cmd/vmake/inspect_session.go:openInspection` 作为无状态请求运行器统一根解析（`app.resolveProjectRoot`）、输出流静音、只读 `storage.Inspect` 锁生命周期（不污染 `app.session`）、`openProject` 与 1..N `pipeline.InspectProject`（缓存每个构建单元的最终声明；`declareTargetsWithSpec` 通过 `applyBuildContextConfig(..., false)` 校验 `ImportConfig` 可见性与 `GenerateConfigDefines` 宏合法性且不重复注入 `-D`；宿主工具包先按无编译器布局声明，仅当发现非 Void 目标且编译器绑定改变目录时重声明该包一次）。inspect/check-symbols/deps graph|check 均不区分单/多 unit 分支，只保留输出 schema、诊断文案与错误映射。
+- 检查命令会话与统一 1..N 声明：`cmd/vmake/inspect_session.go:openInspection` 作为无状态请求运行器统一根解析（`app.resolveProjectRoot`）、输出流静音、只读 `storage.Inspect` 锁生命周期（不污染 `app.session`）、`openProject` 与 1..N `pipeline.InspectProject`（缓存每个构建单元的最终声明；`declareTargetsWithSpec` 通过 `applyBuildContextConfig(..., false)` 校验 `GenerateConfigDefines`/`GenerateConfigHeader` 跨包导入可见性与 C 宏合法性且不重复注入 `-D`；宿主工具包先按无编译器布局声明，仅当发现非 Void 目标且编译器绑定改变目录时重声明该包一次）。inspect/check-symbols/deps graph|check 均不区分单/多 unit 分支，只保留输出 schema、诊断文案与错误映射。
 
 
 ### Clean Pipeline
@@ -92,7 +92,7 @@ vmake clean
 | `--config` | `-c` | 选择配置文件 |
 | `--set` | `-s` | 临时覆盖 `[@unit:][pkg:]option=value` |
 | `--unit` | | 选择构建单元，保留上游依赖 |
-| `--package` / `--target` | | 选择活动目标并保留依赖（构建和安装，不适用于 `vmake test`） |
+| `--package` / `--target` | | 选择活动目标并保留依赖（适用于 `build`、`rebuild` 与 `test`；安装复用同一过滤闭包） |
 | `--toolchain` | | 覆盖工具链 |
 | `--install` | `-i` | 构建后安装 |
 | `--prefix` | `-p` | 安装前缀（默认: `./install/`） |
@@ -153,8 +153,8 @@ vmake clean
 - 普通本地包与项目内的 `vmake.json` 路径模块使用项目根或项目内最近的嵌套工作树。位于项目根之外的显式路径模块目录只有在目录本身就是 Git 工作树根且 `HEAD^{commit}` 有效时才记录真实提交：解析器以该目录为 Git 工作目录并把发现上限设在父目录，要求顶层等于该目录，从不向父目录查找仓库。符号链接先解析到规范路径（指向独立根时记录其提交，指向外层仓库普通子目录时仍为 `local-path`）；带有效反向引用的 linked worktree 可记录提交，外置 Git 元数据或反向引用无法确认所属工作树时显式拒绝。非 Git、子目录、unborn HEAD（或 Git 退出码 1 的无可用提交）时，普通本地包的 `version` 和 `ref` 都是 `unknown`，路径模块的 `ref` 是 `local-path`；`.git` 存在但 `rev-parse` 因仓库损坏、对象损坏、权限不可读或其它非 1 退出码失败时必须传播错误（带目标路径、退出码与有界 stderr 摘要），不再降级为无提交。调用方无需自行验证 HEAD，解析结果已给出用于定位模块的 `root`/`path`/容器字段。外层仓库的 HEAD、标签和修改状态不参与记录。
 - Native 容器: 记录一次 `source: "native"`，`url` 来自 `ContainerNode.URL`，`ref` 优先取版本映射，否则取 commit。成员的独立 `SetGit` 源码另记为 `source: "git"`。
 - 活跃包导入的外部脚本辅助容器也写入清单。
-- Registry 包: `source: "registry"`，`url` 来自首个 `GitURLs()`，`ref` 来自 `node.Pkg.Versions()[version]`
-- 安装前只清理 `--prefix` 或默认前缀；包内 `InstallContext.SetPrefix` 指向的其他目录不会被清理
+- Registry 包: `source: "registry"`，`url` 来自首个 Git URL，`ref` 来自对应版本的 ref 映射
+- 安装前在一个原子事务内清理并重建 `--prefix` 或默认 `<project>/install` 前缀
 
 CLI: `vmake manifest show <path>` / `vmake manifest checkout <path> [name]`
 
@@ -166,12 +166,12 @@ CLI: `vmake manifest show <path>` / `vmake manifest checkout <path> [name]`
 
 ```
 Resolver.ResolveProject → 解析入口和模块约束 → 按路径加载 build.go
-    └── PreparePackage → yaegi 执行 Main 和 OnPackage → *api.Package
+    └── PreparePackage → yaegi 执行 Main → *api.Package
         └── recurseDeps → Graph（Containers、Packages、Order）
 ```
 
 1. 解析根模块清单 `vmake.json`（入口依次取配置覆盖、清单 `roots`、本地 `dev_roots`、存在根 `build.go` 时的 `["//"]`）。`Resolver.loadContainerPackageSource` 按包来源（`local` / `native` / `registry`）和路径加载 `build.go`，不递归扫描未引用目录。
-2. `buildscript.LoadBuildScriptWithTrustMeta` 在信任检查后加载脚本；查询命令经 `InspectBuildScript` 使用只读绑定。`gosrc.ListGoFiles` 按宿主平台和禁用 CGO 的条件筛选 Go 文件，`gosrc.CheckScriptFile` 拒绝 `syscall`/`flag`/`testing` 与 `os.File.Chdir`，`gosrc.MergeGoSources` 合并源码，yaegi 通过受控 stdlib、ScriptFS（含 panic 版 `log` logger）与 `os/exec` 绑定解释执行。只读绑定（`internal/yaegibase.NewReadOnly`）拒绝写/删/建目录/符号链接/重命名、进程执行、网络客户端、`Chdir`、`os.Exit`/`syscall`、`os.Process` 信号/等待/释放/句柄方法（含 JSON 注入的 `exec.Cmd.Process`）、`log.Logger` 致命方法、有副作用的 `api` 函数与 `reflect`，并用显式安全结构包装 `exec.Cmd`、`os.Process`、`net/http` 数据/客户端与模板类型，禁止 `ParseMultipartForm`/`Write`/`WriteProxy`/`Execute`/`Parse*` 等宿主写盘或写入 writer 路径；HTTP 纯数据方法（Header 规范化/Clone、BasicAuth/SetBasicAuth、Cookie 解析/String/Valid、Response.Cookies/Location、内存 ParseForm/FormValue/PostFormValue、Method*/Status* 常量、Clone(ctx)/WithContext(ctx)）保持与标准库一致；纯模板 helper（含写入受限 writer 的 HTMLEscape/JSEscape）、安全字符串/错误类型与元数据方法保留，Execute/ExecuteTemplate/Parse*/AddParseTree 仍拒绝；纯 stdlib 常量（含 go/constant 包装）与安全包纯数据函数保留；`toolchain.Manager` 替换为所有方法均拒绝的包装，杜绝 `RegisterRepo`/`SelectToolchain` 触发安装、解压、git-lfs、子进程或网络；其余暴露的 `api`/`toolchain`/stdlib 类型均为数据/声明或只读路径；同时保留相对 ScriptFS 读取和环境变量查询；它不是 OS 沙箱。`ReadOnlyScripts` 传入 `api` 相位状态，只读阶段拒绝宿主机命令、立即生成写入、零值/未初始化上下文以及 `OnBuild` 返回后使用保存上下文的后台 goroutine；查询时远程信任检查只读且不创建锁文件。查询命令的 `LockPolicy.ReadOnlyScripts` 与只复用本地树的 `LockPolicy.ReadOnly` 源码策略相互独立；只读脚本回调通过 ScriptFS 目录作用域提供脚本目录而不切换进程工作目录。每次脚本回调由 `internal/scriptwatch` 记录；`--script-timeout` 到期或中断宽限期结束时，当前报告先原子收尾再受控退出。
+2. `buildscript.LoadBuildScriptWithTrustMeta` 在信任检查后加载脚本；查询命令经 `InspectBuildScript` 使用只读绑定。`gosrc.ListGoFiles` 按宿主平台和禁用 CGO 的条件筛选 Go 文件，`gosrc.CheckScriptFile` 拒绝 `syscall`/`flag`/`testing`、`os.File.Chdir` 与 `github.com/spock2300/vmake/pkg/toolchain` 导入，`gosrc.MergeGoSources` 合并源码，yaegi 通过受控 stdlib、ScriptFS（含 panic 版 `log` logger）与 `os/exec` 绑定解释执行。只读绑定（`internal/yaegibase.NewReadOnly`）拒绝写/删/建目录/符号链接/重命名、进程执行、网络客户端、`Chdir`、`os.Exit`/`syscall`、`os.Process` 信号/等待/释放/句柄方法（含 JSON 注入的 `exec.Cmd.Process`）、`log.Logger` 致命方法、有副作用的 `api` 函数与 `reflect`，并用显式安全结构包装 `exec.Cmd`、`os.Process`、`net/http` 数据/客户端与模板类型，禁止 `ParseMultipartForm`/`Write`/`WriteProxy`/`Execute`/`Parse*` 等宿主写盘或写入 writer 路径；HTTP 纯数据方法（Header 规范化/Clone、BasicAuth/SetBasicAuth、Cookie 解析/String/Valid、Response.Cookies/Location、内存 ParseForm/FormValue/PostFormValue、Method*/Status* 常量、Clone(ctx)/WithContext(ctx)）保持与标准库一致；纯模板 helper（含写入受限 writer 的 HTMLEscape/JSEscape）、安全字符串/错误类型与元数据方法保留，Execute/ExecuteTemplate/Parse*/AddParseTree 仍拒绝；纯 stdlib 常量（含 go/constant 包装）与安全包纯数据函数保留；其余暴露的 59 项 `api` 正名单类型与受控 stdlib 均为数据/声明或只读路径；同时保留相对 ScriptFS 读取和环境变量查询；它不是 OS 沙箱。`ReadOnlyScripts` 传入 `api` 相位状态，只读阶段拒绝宿主机命令、零值/未初始化上下文以及 `OnBuild` 返回后使用保存上下文的后台 goroutine；查询时远程信任检查只读且不创建锁文件。查询命令的 `LockPolicy.ReadOnlyScripts` 与只复用本地树的 `LockPolicy.ReadOnly` 源码策略相互独立；只读脚本回调通过 ScriptFS 目录作用域提供 `RecipeDir()` 而不切换进程工作目录。每次脚本回调由 `internal/scriptwatch` 记录；`--script-timeout` 到期或中断宽限期结束时，当前报告先原子收尾再受控退出。
 3. `resolver.Resolver` 递归发现 `AddRequires`、`AddRequiresIf` 和 `AddRequiresBy` 各分支声明的纯包 ID(无内联版本约束;版本约束集中声明在各模块的 `vmake.json` `modules` / `sources`),生成双层 `Graph`(`Containers` 模块容器表 + `Packages` 构建包图与拓扑排序)
 4. `Resolver.ResolveProject` 在 Phase 1 内完成全部容器与构建包解析:原生模块容器(`<repo>/<module>`)在 Phase 1 选定版本并通过 `EnsureSource`(ResolveOnly)物化浅工作树以按路径加载其 `build.go`;registry 包与 `SetGit` 独立上游源码的下载物化延迟到 Phase 3 `prepareAllPackages`（`SourceStore.Materialize`）
 
@@ -185,24 +185,22 @@ Resolver.ResolveProject → 解析入口和模块约束 → 按路径加载 buil
 OnConfig 回调 ──▶ 收集 Option 定义 ──▶ 合并全局选项
 ```
 
-1. 执行所有 `OnConfig` 回调，收集 `Option` 定义
-2. `api.MergeGlobalOptions` 合并全局选项定义（内置 `optimization`/`debug_info`/`assertions` 轴与 `toolchain`，加上用户定义）；同阶段收集所有已解析包（本地与远程）的 `ChipProfile`，并把 profile 中的芯片名称加入全局 `chip` choice。`ConfigAccessor.MergeGlobals` 将全局定义与值合并进脚本上下文作为回退（不覆盖已有值）
-3. `api.BindValidateRequires` 校验所有条件，包括未选中或没有依赖的分支。`ApplyConfigured` 运行各包的 `OnApply`，每包按选项名排序；过滤依赖后再为 needed 包计算生效的 flags。不能假定 `OnApply` 每次命令只调用一次。
-4. `BindEvalConfig` 保存选项与 Kconfig 声明的独立副本。`OnApply`、`ShowIf` 和运行期上下文均不持有共享可变选项；只有 `OnConfig` 能声明选项。`Eval` 保存独立的选项定义，`RuntimeContext.Values()` 在单元配置稳定后复用结果，`Globals()`、`Packages()` 等公开读取接口返回副本。
+1. 执行所有 `OnConfig` 回调，收集 `Option`、`KConfig`、`ChipProfile`、`SetHostPackage`/`SetCompilerIndependent` 及 `When` 规则定义
+2. 合并全局选项定义（内置 `optimization`/`debug_info`/`assertions` 轴与 `toolchain`，加上用户定义）；同阶段收集所有已解析包（本地与远程）的 `ChipProfile`，并把 profile 中的芯片名称加入全局 `chip` choice
+3. `api.BindValidateRequires` 校验所有条件，包括未选中或没有依赖的分支。各构建单元在过滤依赖并运行 `OnConfigureDeps`（`SetDefault` 对同阶段后续未显式覆盖的读取立即生效）后，求值 needed 包的 `OnConfig` 声明式全局 flags、`SetDefaultVisibilityHidden`、`RejectIf` 与 `RequireUnit` 规则
+4. `BindEvalConfig` 保存选项与 Kconfig 声明的独立副本；只有顶层 `OnConfig` 能声明选项。`Eval` 保存独立的选项定义，`RuntimeContext.Values()` 在单元配置稳定后复用结果，`Globals()`、`Packages()` 等公开读取接口返回副本
 
 源码：`cmd/vmake/project.go:openProject`, `pkg/pipeline/phases.go`, `pkg/api/bind.go`, `pkg/config/engine.go`
 
 **ConfigContext 方法**（`pkg/api/context.go`）：
-- `GlobalOption(name)` — 获取/声明全局选项定义
-- `Toolchains()` — 获取可用工具链列表
-- `ToolchainOption()` — 创建工具链选择选项（自动填充可用工具链）
-- `SetConfigValue(name, val)` — 设置配置值
-- `AddGlobalCFlags(flags...)` — 添加全局 C 编译器标志（OnConfig 与 OnApply 中均可声明，构建准备阶段仅汇总 needed 包）
-- `AddGlobalCxxFlags(flags...)` — 添加全局 C++ 编译器标志（OnConfig 与 OnApply 中均可声明，构建准备阶段仅汇总 needed 包）
-- `AddGlobalLdFlags(flags...)` — 添加全局链接器标志（OnConfig 与 OnApply 中均可声明，构建准备阶段仅汇总 needed 包）
-- `AddGlobalLinks(links...)` — 添加全局链接库（与上述 flags 同时机生效）
-- `SetProvidedLinkerScript(path)` — 声明链接脚本供消费者 target 使用（重复调用触发 Fatal）
-- `KConfig(name)` - 声明本包唯一的 KConfig 条目
+- `Option(name)` / `LookupOption(name)` / `GlobalOption(name)` — 声明或查找包级/全局选项定义（顶层 `OnConfig`）
+- `Toolchains()` / `ToolchainOption()` — 获取可用工具链列表或创建全局工具链选择选项
+- `When(cond, fn)` — 在声明式条件 `cond` 下嵌套 `AddGlobal*`、`SetDefaultVisibilityHidden`、`RejectIf` 与 `RequireUnit`
+- `AddGlobalCFlags(flags...)` / `AddGlobalCxxFlags(flags...)` / `AddGlobalDefines(defines...)` / `AddGlobalLdFlags(flags...)` / `AddGlobalLinks(links...)` — 添加全局编译/链接标志与链接库（构建准备阶段仅汇总 needed 包）
+- `SetDefaultVisibilityHidden()` — 启用本包 `-fvisibility=hidden`
+- `RejectIf(cond, reason)` / `RequireUnit(units...)` — 声明包内选项约束与跨单元配置依赖
+- `SetChipProfile(profile)` / `SetCompilerIndependent(v)` / `SetHostPackage(v)` — 声明芯片画像、无编译器包或宿主工具包
+- `KConfig(name)` — 声明本包唯一的 KConfig 条目
 
 ### Phase 3: 构建执行
 
@@ -231,25 +229,27 @@ VMake 将 Go 工程的模块化与有向无环图(DAG)规则落地到 C/C++ 构�
 1. **双层严格 DAG（禁止环形依赖）**：`AddRequires`、`OnBuild`（`AddDeps` / `AddPrivateDeps` / `AddObjectInputs` / `UseRequires`）统一汇入包级与 Target 级依赖图。无论同包 Target 环还是跨包反向 Target 环（`pkgA:t1 -> pkgB:t2` 且 `pkgB:t3 -> pkgA:t4`）均直接报错，并剥离上游无关节点，精确输出最短闭环链路（`a -> b -> c -> a`）。
 2. **`internal/` 目录包可见性**：路径段包含 `internal` 的构建包（本地 `//...` 或原生模块容器内 `<repo>/<module>/...`），仅允许同一模块容器内该 `internal` 父目录前缀树下的包引用，越权引用在 `AddRequires`、`AddDeps`/`AddPrivateDeps`/`AddObjectInputs` 均报错。
 3. **包路径自包含与头文件边界（`AddPublicIncludes` + `AddPrivateDeps` + 直接依赖校验）**：禁止跨包 `../` 访问其他包源码/预编译产物/私有目录（同包 `AddFiles(UseTargetOutput(...))` 除外）；编译产生或增量复用的 `.d` 依赖文件（以及未编译冷树上的直接 `#include` 扫描）要求跨包头文件必须来自编译面可达依赖的 `AddPublicIncludes` 或 `InstallDir/include`（`AddPrivateDeps` 在二跳截断、`AddObjectInputs` 不授予头文件权限），且源文件直接 `#include` 的头文件所属包必须是本 Target 的直接编译依赖（不蹭传递依赖）。
-4. **工作区根 `vmake.json` 原生包级 `visibility` 策略**（`pkg/buildscript/visibility.go`、`pkg/pipeline/visibility.go`）：仅在工作区根 `vmake.json` 生效（远程模块/容器内同名 `visibility` 字段解析但忽略），未知字段与非法配置以 `VMAKE_E_VISIBILITY_CONFIG` 严格 fail-closed。支持 `default`（必填 `"allow"`/`"deny"`）、非嵌套 `groups` 与 `rules[{name, from, allow?, deny?}]`；模式仅支持包级精确路径、子树 `<prefix>/...`、本地全集 `//...`（含根包 `//`）、工作区全集 `...` 与规则内 `group:<name>`。在 `FilterDeps` 后按各 unit 活跃图独立求值（不检查未激活条件分支与传递闭包；同包及跨 unit 同包默认豁免；目标级边含 `AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires`/`UseTargetOutput`/跨 unit target output 与 `SetTest(true)` 均归一化为包对 `from -> to`）：命中规则集合 R 为空时本地源走 `default`、远程源默认豁免；R 非空时对全部命中规则取 AND（`deny` 优先于 `allow`，省略 `allow` 与空数组 `[]` 语义不同，不再回退 `default`）。`build`/`rebuild`/`test`/`check-symbols`/`deps check`（含 `--json` 结构化 `kind:"visibility"` issue）/`config check` 在任何编译或安装前以 `VMAKE_E_VISIBILITY` 非 0 失败；查询命令 `inspect`（含 `--batch`）与 `query` 保留完整模型数据，仅将违规作为按 `(unit, from, to, rule)` 排序的 `severity:"error"` 诊断附加并保持退出 0。
+4. **工作区根 `vmake.json` 原生包级 `visibility` 策略**（`pkg/buildscript/visibility.go`、`pkg/pipeline/visibility.go`）：仅在工作区根 `vmake.json` 生效（远程模块/容器内同名 `visibility` 字段解析但忽略），未知字段与非法配置以 `VMAKE_E_VISIBILITY_CONFIG` 严格 fail-closed。支持 `default`（必填 `"allow"`/`"deny"`）、非嵌套 `groups` 与 `rules[{name, from, allow?, deny?}]`；模式仅支持包级精确路径、子树 `<prefix>/...`、本地全集 `//...`（含根包 `//`）、工作区全集 `...` 与规则内 `group:<name>`。在 `FilterDeps` 后按各 unit 活跃图独立求值（不检查未激活条件分支与传递闭包；同包及跨 unit 同包默认豁免；目标级边含 `AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires`/`UseTargetOutput`/跨 unit target output 与 `SetTest(true)` 均归一化为包对 `from -> to`）：命中规则集合 R 为空时本地源走 `default`、远程源默认豁免；R 非空时对全部命中规则取 AND（`deny` 优先于 `allow`，省略 `allow` 与空数组 `[]` 语义不同，不再回退 `default`）。`build`/`rebuild`/`test`/`check-symbols`/`deps check`（含 `--json` 结构化 `kind:"visibility"` issue）/`config check` 在任何编译或安装前以 `VMAKE_E_VISIBILITY` 非 0 失败；巡检命令 `inspect`（含 `--batch`）与 `deps graph` 保留完整模型数据，仅将违规作为按 `(unit, from, to, rule)` 排序的 `severity:"error"` 诊断附加并保持退出 0。
 5. **可见性预检顺序与残余边界**（`pkg/pipeline/multi_unit.go:PrepareBuild`）：`build`/`rebuild`/`test` 在活跃 unit 配置求值（允许执行 `OnConfig`/`OnConfigureDeps`）之后、`prepareSharedSources` 之前检查包级 `FilterDeps` 后边；包级拒绝不物化或拉取源码、不应用 patches、不写 `.vmake/vmake.lock`、不创建 `build/`、不删除已有 `build/compile_commands.json`、不编译/安装，也不写报告。目标级归一化边检查紧随 `declareAllActiveUnits`（允许执行 `OnBuild` 与所需 layout 计算）之后、`writeLockfile`/`MkdirAll(build)`/删除 `compile_commands.json`/编译安装之前；目标级拒绝可能已完成本地/已可算 layout、远程或 SetGit 源码准备与 patches、Kconfig 恢复及 `OnBuild`，但仍不得写 lock、创建 `build/`、删除 `compile_commands.json`、编译/安装或写报告。报告持久化延后到 visibility 预检通过后（`buildreport.Begin` 只建立内存报告；配置解析后、`PrepareBuild` 回调前将配置身份 `Stage` 到内存报告而不落盘，`Bind`/`Finish` 才落盘，因此预检回调内 timeout/SIGINT 的终态报告仍保留完整 `configFile`/`configSha256`/`toolchain`/`global`/axes）。`--install` 的非法 prefix（路径/所有权）在 `PrepareBuild` 前只读校验，先于源码物化/`OnBuild` 失败；完整 `PrepareInstallPrefix`（加锁/恢复中断安装）在 visibility 通过后执行，非 visibility 预检失败仍执行以保留中断安装恢复，visibility 拒绝跳过该准备与恢复（待下次非 visibility 失败或完整安装恢复）为已记录残余。命令级初始化仍会在预检前创建 `.vmake/_locks/project.lock`、`$VMAKE_CACHE/_locks/lifecycle.lock` 并在缺失时初始化 `.gitignore`；`rebuild` 仍在预检前执行 `executeCleanLocal`（可能运行 `OnClean` 并清理活动 `BuildDir`），因此“阻断 rebuild 仍可能先 clean 旧产物”是已记录残余风险（lock 写入、`build/` 创建/报告落盘与 `compile_commands.json` 删除仍延后到预检通过）。
 
 CLI 子命令（不触发编译、不改写 `.gitignore`）：
 - `vmake deps graph [--targets] [--format text|dot|mermaid] [--all] [--json] [--locked] [--offline] [--unit ...] [-s ...]` — 输出包级或 Target 级统一依赖图；Target 边在 JSON 携带 `kinds`（`public`/`private`/`object-input`），在 text/dot/mermaid 中标注非公开边；多 unit 配置按 active unit 投影，节点/边带 `@<unit>:` 前缀，JSON 额外输出 `units[]`
 - `vmake deps check [--json] [--locked] [--offline] [-s ...]` — 静态审计双层 DAG、`internal/` 可见性、根 `vmake.json` `visibility` 策略、悬空依赖、非法 `AddObjectInputs`、非测试→测试依赖、跨包路径越界及头文件边界违规
 
-**BuildContext 方法**（`pkg/api/context.go`）：
-- `Exec(name, args...)` — 构建阶段执行命令；失败中止脚本，由执行边界回收并返回错误
-- `TargetOutput(ref, name...)` — 解析同包、直接依赖或跨 unit（`@<unit>:<pkg>:<target>`）的目标产物；产物路径未知时返回内部符号引用
-- `DepOutput(depRef)` — 获取依赖目标输出文件路径
-- `DepBuildDir(depRef)` — 获取依赖构建目录
-- `DepSrcDir(depRef)` — 获取依赖包的上游源码根（`ctx.SourceDir()`，含 link 树）
-- `DepPackageDir(depRef)` — 获取直接依赖包的包目录（本地/原生为配方目录，registry 为上游源码目录；非直接依赖报错）
-- `GenerateConfigHeader()` — 启用配置头文件自动生成
-- `GenerateConfigDefines()` — 启用配置宏定义自动生成
-- `ImportConfig(names...)` — 注册可导入的包名
-- `SyncConfigDefines(names...)` — 快捷方式：`GenerateConfigDefines` + `ImportConfig`
-- `OnBuild` 是纯声明阶段：只登记目标、编译/链接属性、依赖、延迟动作（`WriteBuildFile`/`GenerateFile`/`Generate`/`SetBuildFunc`）、安装项与 `ctx.Warn` 告警；真实命令执行属于 `SetBuildFunc`。所有巡检命令（`inspect`、`deps graph|check`、`check-symbols`）通过 `openInspection` 统一启用 `ReadOnlyScripts`，以受限只读解释器运行 `Main`/`OnConfig`/`OnBuild` 等阶段；宿主 API 执行/写入（含零值上下文与 `OnBuild` 后的延迟 goroutine）、读写/执行/联网/切目录/退出违规均以 `read-only inspection` 错误非 0 退出（`inspect` 为 `VMAKE_E_INSPECT`），不再退化为目标声明警告；查询时 `--yes` 不写入远程信任存储。`vmake inspect --no-targets` 不执行 `OnBuild`，仅解析配置与包集合（见 ADR-0009）。
+**BuildContext 与 ActionContext 职责边界**（`pkg/api/context.go`、`pkg/api/action_context.go`）：
+- `BuildContext`（`OnBuild` 纯声明，返回即冻结）：
+  - `Target(name)`、`SetDefaultFlags(cflags, cxxflags, ldflags)`、`ImportExternalBuildPlan(path)`
+  - `DepSourceDir(depRef)` / `LookupDepSourceDir(depRef)` — 获取或非致命查询直接依赖包（`AddRequires` 或 `AddSourceRequires`）的上游源码根（`SourceDir()`）
+  - `TargetMeta(ref, key)` — 读取同包、直接依赖或跨单元目标上通过 `Target.SetMeta` 声明的结构化元数据
+  - `GenerateConfigHeader(importPkgs...)` / `GenerateConfigDefines(importPkgs...)` — 生成 `generated/autoconf.h` 或注入 `-DCONFIG_*` 宏（可选合并 `importPkgs`）
+  - `RecipeDir()`/`RecipePath(...)`、`SourceDir()`/`SourcePath(...)`、`BuildPath(elem...)`、`StagingDir()`/`StagingPath(elem...)`/`SetStagingDir(dir)`、`CMakeBuildDir()`/`SetCMakeBuildDir(dir)`/`SetCMakeBuildType(cfg)`
+  - `WriteBuildFile(rel, content)`、`GenerateFile(rel, fn)`、`AddInstalls(src, dest)`、`SetInstallFilter(fn)`
+  - 目标产物消费统一在 `*Target` 上通过 `t.UseTargetOutput(ref, name...)` / `t.UseOptionalTargetOutput(ref, name...)` 声明
+- `ActionContext`（`TargetVoid` `SetBuildFunc(func(act *api.ActionContext) error)` 执行期）：
+  - `BuildDir()`/`BuildPath(...)`、`StagingDir()`/`StagingPath(...)`、`RecipeDir()`/`RecipePath(...)`、`SourceDir()`/`SourcePath(...)`、`CMakeBuildDir()`
+  - `CC()`/`CXX()`/`AR()`/`ObjCopy()`/`ObjDump()`/`NM()`/`Size()`/`ToolPrefix()`/`Env()`
+  - `Run(name, args...)`、`Cmd(name, args...)`、`Make(args...)`、`EnsureConfig(srcDir)`、`CMakeConfigure`/`CMakeBuild`/`CMakeInstall`
+- 所有巡检命令（`inspect`、`deps graph|check`、`check-symbols`）通过 `openInspection` 统一启用 `ReadOnlyScripts`，以受限只读解释器运行 `Main`/`OnConfig`/`OnConfigureDeps`/`OnBuild` 等阶段；宿主 API 执行/写入（含零值上下文与 `OnBuild` 后的延迟 goroutine）、读写/执行/联网/切目录/退出违规均以 `read-only inspection` 错误非 0 退出（`inspect` 为 `VMAKE_E_INSPECT`），不再退化为目标声明警告；查询时 `--yes` 不写入远程信任存储。`vmake inspect --no-targets` 不执行 `OnBuild`，仅解析配置与包集合（见 ADR-0009、ADR-0017）。
 
 **BuildEnv / BuildJob**（`pkg/build/job.go`）：
 ```
@@ -299,7 +299,7 @@ AddRequires      Graph                git ls-remote        TargetVoid.BuildFunc(
 4. 构建、测试、查询、清理、更新等解析工程的命令持有独占工程锁（`.vmake/_locks/project.lock`），同工程构建串行；每棵树用独立的 `tree_<hash>.lock` 串行物化，每个缓存 bare 仓库用 `cache_<urlhash 前16位>.lock` 串行写入与 checkout
 5. `Scheduler` 按依赖 DAG 拓扑顺序串行执行所选目标，包括 `TargetVoid`；目标内部并行编译（ADR-0015）
 
-对于 `TargetVoid` 类型的目标（第三方包），Scheduler 调用 `Target.BuildFunc()` 并传入 `*api.Package`，执行 CMake/Autotools 等构建命令。
+对于 `TargetVoid` 类型的目标（第三方包），Scheduler 调用 `SetBuildFunc` 注册的 `ActionFunc` 并传入 `*api.ActionContext`，执行 CMake/Autotools/Make 等构建命令。
 
 源码：`pkg/resolver/resolver.go`, `pkg/repo/source_store.go`, `pkg/repo/source.go`, `pkg/repo/objectcache.go`, `pkg/build/scheduler.go`
 
@@ -433,7 +433,6 @@ vmake (cliApp.root)
 │   ├── unpin      # 取消项目级版本 pin
 │   ├── fetch      # 按 vmake.lock 物化依赖源码并填充共享 git 对象缓存（支持 --all、--offline）
 │   ├── graph      # 输出包或目标依赖图
-│   ├── why        # 解释依赖路径
 │   └── check      # 审计依赖图和头文件边界
 ├── ext            # 扩展仓库管理
 │   ├── add        # 添加扩展仓库
@@ -448,9 +447,6 @@ vmake (cliApp.root)
 ├── cache          # 共享 git 对象缓存
 │   ├── list       # 列出缓存的 upstream 仓库
 │   └── remove     # 删除单个缓存命名空间
-├── query          # 依赖树查询
-│   ├── targets    # 列出 needed 包（含远程）的构建 target（不构建）
-│   └── config     # 显示某包生效的选项值与生成的宏定义
 ├── manifest       # 安装清单管理
 │   ├── show       # 显示清单内容
 │   └── checkout   # 按记录版本 checkout
@@ -473,7 +469,7 @@ vmake (cliApp.root)
 
 ## 统一依赖系统
 
-[条件依赖决策](adr/0010-conditional-package-reachability.md)与[配置引导及 JSON](CONFIG_EXPLAIN.md)：`LoadedWorkspace.Workbench` 提供可见声明的惰性索引和隔离严格检查。`ScopeSession.Explain` 读取当前预览，`Analyze` 只在显式请求时逆向推导并试改。CLI 和 TUI 不自行解释脚本，`ApplySuggestion` 只发布到草稿，保存仍由配置会话提交。
+[条件依赖决策](adr/0010-conditional-package-reachability.md)与[配置引导及 JSON](CONFIG_EXPLAIN.md)：`(*LoadedWorkspace).InteractiveSession` 与 `*config.ConfigSession` 基于不可变 `*config.Catalog` 提供可见声明的惰性索引和隔离严格检查。`ScopeSession.Explain` 读取当前预览，`Analyze` 只在显式请求时逆向推导并试改。CLI 和 TUI 不自行解释脚本，`ApplySuggestion` 只发布到草稿，保存仍由配置会话提交。
 
 包依赖用于解析，目标依赖用于构建。`AddDeps` 支持以下引用：
 
@@ -484,7 +480,7 @@ vmake (cliApp.root)
 | 通配依赖 | `AddDeps("//lib:*")` 或 `AddDeps("official/zlib:*")` | 默认非测试目标及其传递包依赖 |
 | 整个构建包 | `AddDeps("//lib")` 或 `AddDeps("official/zlib")` | 与 `pkg:*` 相同 |
 
-VMake 使用规范包路径引用(`//`、`//<path>`、`<repo>/<module>[/<path>]`、`<repo>/<pkg>`),不再支持无前缀短名模糊匹配;所有包/容器 ID 路径段（以及 `.vmake_deps` 源键、工作树 key 与 `SourceStore.scopedDir`）通过统一的跨平台 segment 校验（`internal/pathseg`）：拒绝空段、`.`、`..`、`/`/`\` 段内分隔、控制字符、Windows 非法字符 `<>:"|?*`、尾随点/空格及 Windows 保留设备名（CON/PRN/AUX/NUL/COM1-9/LPT1-9，大小写不敏感含扩展名）；`CanonicalSourceKey`/`treePath`/`TreeDir` 对非法 key 返回空/错误，不再直接拼接未校验段或为 `//` 绕过本地路径校验;在外部原生模块容器 `<repo>/<module>` 内,以 `//` 开头的引用自动锚定到当前容器根(`//sub` → `<repo>/<module>/sub`)。`DepOutput`/`DepBuildDir`/`DepSrcDir`、`TargetOutput`、`ImportConfig` 使用同一规范解析规则。`AddDeps` 会静默跳过空字符串;其余声明时即 fatal(`ParseDepRef`)的引用包括:含空白、多个 `:`、`:` 后缺目标名、`:*` 或非法包路径。跨单元引用 `@<unit>:<pkg>:<target>` 通过 `UseTargetOutput` 声明，不能传给 `AddDeps`。目标/包不存在或循环依赖在构建图时报错。
+VMake 使用规范包路径引用(`//`、`//<path>`、`<repo>/<module>[/<path>]`、`<repo>/<pkg>`),不再支持无前缀短名模糊匹配;所有包/容器 ID 路径段（以及 `.vmake_deps` 源键、工作树 key 与 `SourceStore.scopedDir`）通过统一的跨平台 segment 校验（`internal/pathseg`）：拒绝空段、`.`、`..`、`/`/`\` 段内分隔、控制字符、Windows 非法字符 `<>:"|?*`、尾随点/空格及 Windows 保留设备名（CON/PRN/AUX/NUL/COM1-9/LPT1-9，大小写不敏感含扩展名）；`CanonicalSourceKey`/`treePath`/`TreeDir` 对非法 key 返回空/错误，不再直接拼接未校验段或为 `//` 绕过本地路径校验;在外部原生模块容器 `<repo>/<module>` 内,以 `//` 开头的引用自动锚定到当前容器根(`//sub` → `<repo>/<module>/sub`)。`DepSourceDir`、`LookupDepSourceDir`、`UseTargetOutput`、`GenerateConfigDefines(importPkgs...)`/`GenerateConfigHeader(importPkgs...)` 使用同一规范解析规则。`AddDeps` 会静默跳过空字符串;其余声明时即 fatal(`ParseDepRef`)的引用包括:含空白、多个 `:`、`:` 后缺目标名、`:*` 或非法包路径。跨单元引用 `@<unit>:<pkg>:<target>` 通过 `UseTargetOutput` 声明，不能传给 `AddDeps`。目标/包不存在或循环依赖在构建图时报错。
 
 ### 解析流程
 
@@ -557,12 +553,12 @@ PackageNode
 
 ```
 Source
-├── Path   string          // build.go 文件路径
-├── Name   string          // 包名（如 "official/zlib"）
-├── Dir    string          // 包目录
-├── Origin api.SourceOrigin // SourceLocal 或 SourceRemote
-├── Repo   string          // 脚本来源的远程仓库名（如 "official"），本地脚本为空
-└── Link   *SourceLink     // 本地源码 link：Path/Commit/Native/LocalSource
+├── Path   string      // build.go 文件路径
+├── Name   string      // 包名（如 "official/zlib"）
+├── Dir    string      // 配方目录（build.go 所在目录）
+├── Remote bool        // 是否为远程来源（native / registry）
+├── Repo   string      // 脚本来源的远程仓库名（如 "official"），本地脚本为空
+└── Link   *SourceLink // 本地源码 link：Path/Commit/Native/LocalSource
 ```
 
 ### BuildGraph (`pkg/build/graph.go`)
@@ -590,9 +586,9 @@ BuildNode
 
 ```
 PkgBuildMeta
-├── Origin         api.SourceOrigin // 包来源（本地/远程）
-├── Deps           []string         // 包级依赖列表
-└── Unmaterialized bool             // 源码未物化标记（审计模式保留包级边并跳过目标缺失报错）
+├── Remote         bool     // 是否为远程包
+├── Deps           []string // 包级依赖列表
+└── Unmaterialized bool     // 源码未物化标记（审计模式保留包级边并跳过目标缺失报错）
 ```
 
 ### ConfigFile (`pkg/config/store.go`)
@@ -608,7 +604,6 @@ ConfigFile
 ├── Roots       []string // 可选多个本地入口包 ID（覆盖 vmake.json roots）
 ├── Global      *GlobalConfig
 ├── Entries     map[string]*EntryConfig
-├── Shared      *SharedConfig
 └── Units       map[string]*UnitConfig
 
 GlobalConfig
@@ -621,18 +616,15 @@ EntryConfig
 └── SelectedPreset string                  // 选中的 KConfig preset 名称
 ```
 
-### Package 附加方法与导出函数
+### Package 附加方法
 
-`Package` 提供的额外方法（用于构建脚本）：
+`Package` 提供的配方与补丁方法（用于构建脚本）：
 
-- `AddPatches(paths...)` — 添加 git patch 文件（相对于 `RecipeDir()`），构建前自动应用
-- `SetPatches(paths...)` — 设置 git patch 文件（覆盖）
-- `SetScriptDir(dir)` — 设置构建脚本目录
-- `SelectVersionMulti(constraints)` — 多约束版本选择
+- `AddPatches(paths...)` / `Patches()` — 添加或读取 git patch 文件（相对于 `RecipeDir()`），构建前自动应用
+- `RecipeDir()` / `RecipePath(elem...)` — 配方目录（`build.go` 所在目录）与路径拼接
+- `ScriptModuleDir(modulePath)` / `ScriptModulePackage(modulePath, relPkg)` — 已挂载脚本模块目录与规范包 ID
 
-配置头文件由 `BuildContext.GenerateConfigHeader()` 启用，`BuildContext.GenConfigHeader()` 查询开关。`SelectedPreset()` 属于 `KConfigEntry`。
-
-导出函数 `ApplyKConfigPatches(configPath, patches)` — 对 `.config` 文件应用按行替换的补丁。
+配置头文件与宏定义由 `BuildContext.GenerateConfigHeader(importPkgs...)` / `GenerateConfigDefines(importPkgs...)` 启用。
 
 源码：`pkg/api/package.go`
 
@@ -671,63 +663,55 @@ EntryConfig
 
 VMake 内置 KConfig 配置管理，用于 Linux 内核、U-Boot 等 Kconfig-based 项目的配置流程。Kconfig 源文件与 `.config` 的语法见 [KCONFIG_SYNTAX.md](KCONFIG_SYNTAX.md)，语言实现与决策见 [adr/0003-kconfig-pipeline.md](adr/0003-kconfig-pipeline.md)。
 
-一个 `KConfigEntry` 有三种模式，按优先级选择：
+一个 `KConfigEntry` 有两种模式：
 
-1. **脚本接管**：`SetTree`、`OnEval`、`OnLoad` 任一存在 → 脚本负责树、求值和渲染；`SetRoot` 被忽略并记录日志。
-2. **内置解析**：`SetRoot` 存在且没有上述回调 → vmake 用 `pkg/kconfig` 解析，安装树和 load/eval/render。
-3. **外部 preset/menuconfig**：没有 `SetRoot` 也没有回调 → 沿用 `EnsureConfig` / `SetMenuconfigCmd`。
+1. **内置解析**：声明 `SetRoot(dir)` → vmake 用 `pkg/kconfig` 直接解析求值 `Kconfig` 树，在 `vmake config` 中渲染并在构建期填充 `KConfigResult`。
+2. **外部 preset/menuconfig**：不设置 `SetRoot` → 由 `ActionContext.EnsureConfig`（调用 `make <preset>`）与 `SetMenuconfigCmd` 驱动。
 
 ### KConfigEntry
 
 ```go
 type KConfigEntry struct {
-    name, description, configPath, srcDir, menuconfigCmd string
+    name, description, configPath, buildConfigPath, srcDir, menuconfigCmd string
     menuconfigArgs []string
     presets        []string
     defaultPreset  string
-    selectedPreset string
     patchValues    map[string]string
-    tree           *KConfigTree
-    evalFn         func(map[string]string) EvalResult
-    renderFn       func(map[string]string) RenderResult
-    loadFn         func(string) LoadResult
     rootDir        string
     prefix         string
     seedFn         func() string
-    seedText       string
     env            map[string]string
+    allowShell     bool
+    shellTimeout   time.Duration
     hidden         []string
     forced         map[string]string
     renderTextFn   func(map[string]string, string) RenderResult
 }
 ```
 
-流式 API：
+流式 API（17 项公开方法）：
 
 - `SetDescription(desc)` — 设置描述
-- `SetConfigPath(path)` — 设置 SrcDir 内相对 .config 路径（拒绝绝对路径/`..`/反斜杠/volume/控制字符，以及规范化后的 symlink 逃逸/环）
+- `SetConfigPath(path)` — 设置 KConfig 源码目录（`SourceDir()` 或 `SetSrcDir`）内相对 .config 路径（拒绝绝对路径/`..`/反斜杠/volume/控制字符，以及规范化后的 symlink 逃逸/环）
 - `SetSrcDir(dir)` — 设置源码目录（允许 `..` 共享目录）
-- `SetMenuconfigCmd(program, args...)` — 分开设置 menuconfig 程序和参数，在 SrcDir 执行；preset 使用所选工具链的 make
+- `SetMenuconfigCmd(program, args...)` — 分开设置 menuconfig 程序和参数，在 KConfig 源码目录下执行；preset 使用所选工具链的 make
 - `SetBuildConfigPath(path)` — 把配置文件放到 `BuildDir()` 下，路径和有效输入进入构建键
 - `AddPreset(name)` — 添加 preset（make 目标名）
 - `SetDefaultPreset(presetName)` — 设置默认 preset
-- `SelectPreset(name)` — 设置选中 preset
 - `SetKConfigPatches(patches)` — 设置 post-defconfig 补丁（`map[string]string`）
 - `SetRoot(dir)` — 内置解析的入口目录（该目录下的 `Kconfig`）
 - `SetPrefix(prefix)` — `.config` 前缀，默认 `CONFIG_`
-- `SetSeed(fn)` — 没有 profile 文本时使用的 `.config`
+- `SetSeed(fn)` — 没有 profile 文本时使用的 `.config`（在 `RecipeDir()` 执行并恢复 cwd）
 - `SetEnv(env)` — `$(VAR)`/`$(shell,...)` 的显式环境；shell 子进程另只带最小宿主运行键，`$(VAR)` 可只读回退宿主环境
 - `SetAllowShell(allow)` / `SetShellTimeout(timeout)` — 显式开启 `$(shell,...)` 与超时（默认禁用/30s）；失败不缓存
 - `source`/`rsource`/`osource`/`orsource` — 限制在 Repo 根内，拒绝环、越界 symlink/路径，深度上限 64、文件数上限 10000
 - `SetHiddenSymbols(names...)` — 从编辑器树中移除，但仍参与解析
 - `SetForcedValues(values)` — 求值后钉住值，绕过硬性可见性
-- `SetTree(tree)` / `OnEval` / `OnRender` / `OnLoad` — 脚本接管的旧接口；设置 `SetTree`/`OnEval`/`OnLoad` 启用脚本回调模式（`OnRender` 配合 `SetTree` 使用），这是受信任脚本逃生口，不经过内置解析器的 shell/source 检查，回调在 `RecipeDir()` 运行并恢复 cwd；`SetConfigPath` 校验仍对所有 KConfig 条目生效
-- `$(shell,...)` 默认禁用/超时/最小环境与 `source` 根包含限制仅作用于内置解析器（`SetRoot`），脚本回调模式不受这两类检查约束
-- `OnRenderText(fn)` — 组合默认渲染的文本钩子
+- `OnRenderText(fn)` — 组合默认渲染的文本钩子（在 `RecipeDir()` 执行并恢复 cwd）
 
 ### 内置解析
 
-`SetRoot` 后，TUI 按作用域和包缓存 `kconfig.BindEditor` 的树与回调；载入 profile 用 `Reset`+`Apply`，改值走增量 `Apply`。构建侧在 `ActivatePackage` 中、`OnBuild` 之前调用 `kconfig.AttachBuiltin`，按共享意图或 profile 文本 → `<SrcDir>/<ConfigPath>` → seed 的优先级取文本，填充 `api.KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本通过 `ctx.KConfigResult(name)` 读取。
+`SetRoot` 后，TUI 按作用域和包缓存 `kconfig.BindEditor` 的树与回调；载入 profile 用 `Reset`+`Apply`，改值走增量 `Apply`。构建侧在 `ActivatePackage` 中、`OnBuild` 之前调用 `kconfig.AttachBuiltin`，按共享意图或 profile 文本 → `<KConfigSourceDir>/<ConfigPath>` → seed 的优先级取文本，填充 `api.KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本通过 `ctx.KConfigResult(name)` 读取。
 
 `OnRenderText` 在保存和构建两条路径上都组合默认文本：保存时收到编辑后的 values 与默认渲染；构建时收到文本中解析出的 values 与该文本。`SetForcedValues` 在解析后应用，构建策略符号因此不会因为上游 `if` 隐藏而失效。
 
@@ -739,24 +723,14 @@ type KConfigEntry struct {
 
 ### EnsureConfig 抽象
 
-`BuildContext.EnsureConfig(srcDir) bool` 是 KConfig 构建的核心抽象:
+`ActionContext.EnsureConfig(srcDir) bool` 是 KConfig 外部预设构建的核心抽象:
 
 1. 先看同一配置文件的合并意图：已有保存文本时使用恢复结果；仅指定预设时本次构建第一次 `EnsureConfig` 调用生成它，不因残留文件跳过。无显式要求时才复用已有非空配置。
 2. 配置缺失或为空时，以 `KCONFIG_CONFIG` 指向该文件执行 `make <selectedPreset>`（默认路径不设置该变量）
-3. 应用 `SetKConfigPatches` 中定义的 post-defconfig 补丁（按行前缀匹配替换）
+3. 应用 `SetKConfigPatches` 中定义的 post-defconfig 补丁（按行前缀匹配替换，经宿主 `api.BindPatchedKConfig` 与恢复保存文本、内置解析共享同一文本转换）
 4. 返回 `true`（已重新生成配置）
 
 需要生成但未选择 preset、make 失败或补丁失败时，通过 `fatalScript` 中止脚本执行，不返回 error；未生成时返回 `false`。
-
-### ApplyKConfigPatches
-
-`api.ApplyKConfigPatches(configPath, patches)` 是包级导出函数，对 `.config` 文件应用按行替换的补丁：
-
-- 读取 `.config` 文件
-- 对每一行，按 `patchValues` 中各 key 做行前缀匹配（key 含 `=` 时直接前缀匹配，否则按 `key=` 匹配），命中则整行替换为对应的 value
-- 写回 `.config` 文件
-
-`EnsureConfig` 生成预设后调用该函数；恢复保存文本及内置解析共用相同的 `api.BindPatchedKConfig` 文本转换，按共享要求的补丁表处理。
 
 ### Kconfig 文件恢复规则
 
@@ -785,7 +759,7 @@ type KConfigEntry struct {
 
 ## GenRule 系统
 
-Target 支持 `AddBinHeader(inputs ...any)` 方法，创建 `GenRuleBinHeader` 类型的 GenRule。GenRule 在构建阶段由 scheduler 处理，将输入文件作为二进制头文件嵌入到目标中。
+Target 支持 `AddBinHeader(inputs ...string)` 方法，在构建阶段由 scheduler 处理，将输入文件作为二进制头文件嵌入到目标中。
 
 ```go
 ctx.Target("app").AddBinHeader("assets/logo.bin")
@@ -797,32 +771,23 @@ ctx.Target("app").AddBinHeader("assets/logo.bin")
 
 Target 支持在链接后执行自定义后处理步骤，用于嵌入式/RTOS 场景的二进制格式转换和分析。
 
-### PostLinkStep
-
-```go
-type PostLinkStep struct {
-    Tool string   // 工具名（如 "objcopy"、"size"）
-    Args []string // 参数模板（{output} 占位符 → 链接输出路径）
-}
-```
-
 ### API 方法
 
 - `AddPostLink(tool, args...)` — 添加自定义后链接步骤
-- `AddPostLinkOutputs(paths...)` — 显式声明额外产物，支持 `{output}`；缺失时重新链接并运行全部步骤，安装阶段使用同一声明列表
-- `AddPostLinkDeps(files...)` — 声明 post-link 步骤依赖的输入文件（SourceDir 相对路径）；内容变化或缺失会使动作成功记录失效，触发 relink + 重跑全部 post-link
-- `AddPostLinkHex()` — 添加 `objcopy -O ihex` 生成 .hex 文件
-- `AddPostLinkBin()` — 添加 `objcopy -O binary` 生成 .bin 文件
+- `AddOutputs(paths...)` / `AddNamedOutput(name, path)` — 统一声明额外产物（含 `{output}` 后链接产物，相对路径锚定到 `BuildDir()`）；缺失时重新链接并运行全部步骤，安装阶段使用同一声明列表
+- `AddPostLinkDeps(files...)` — 声明 post-link 步骤依赖的输入文件（`RecipeDir()` 相对路径或绝对路径）；内容变化或缺失会使动作成功记录失效，触发 relink + 重跑全部 post-link
+- `AddPostLinkHex()` — 添加 `objcopy -O ihex` 生成 .hex 文件（自动注册具名输出 `"hex"`）
+- `AddPostLinkBin()` — 添加 `objcopy -O binary` 生成 .bin 文件（自动注册具名输出 `"bin"`）
 - `AddPostLinkSize()` — 添加 `size {output}` 显示段大小
 - `AddPostLinkStrip()` — 添加 `strip -o {output}.stripped {output}`，生成去除符号的 `.stripped` 副本
 
 ### 执行流程
 
-在 `Scheduler.finalizeTarget` 中，原生/prebuilt 目标先校验完整的链接动作记录；失效时链接或实现 prebuilt，再执行全部 `PostLinkStep`。没有后处理的 prebuilt 保持符号链接；有后处理时先复制源产物，保护外部构建系统的文件：
+在 `Scheduler.finalizeTarget` 中，原生/prebuilt 目标先校验完整的链接动作记录；失效时链接或实现 prebuilt，再执行全部后链接步骤。没有后处理的 prebuilt 保持符号链接；有后处理时先复制源产物，保护外部构建系统的文件：
 
 1. 将参数中的 `{output}` 替换为链接输出路径
 2. 执行每个步骤的工具命令
-3. `Target.PostLinkOutputs()` 声明的输出产物由 `installTarget`（`ArtifactInstaller`，`vmake build --install`）随主产物一起安装；不从 `PostLinkStep.Args` 推断输出。安装前会先检查主产物路径：主产物不存在时该 target 整体跳过，因此 `TargetVoid` 等没有主产物文件的 target 声明的 post-link 输出不会被安装。
+3. 目标声明的后链接产物由 `installTarget`（`ArtifactInstaller`，`vmake build --install`）随主产物一起安装；不从 `AddPostLink` 参数推断输出。安装前会先检查主产物路径：主产物不存在时该 target 整体跳过。
 
 原生 target 的 post-link 与链接作为一个完整动作提交成功记录。输入、命令或工具变化，产物缺失或 size/mtime 变化，都会重新链接并运行全部步骤；后处理失败后不复用半完成产物。产物按 stat 身份校验；链接的 object、依赖产物与本包 build/install 目录内的 prebuilt 源同样按 stat 身份，`AddPostLinkDeps` 等用户文件仍按内容校验、不依赖 mtime。`publishTarget` 在目标动作 up-to-date 且暂存副本存在时不再对比内容。
 
@@ -902,11 +867,12 @@ func Main(ctx *plugin.Context) {
 - `AddGlobalCFlags(flags...)`: 添加全局 C 编译标志
 - `AddGlobalCxxFlags(flags...)`: 添加全局 C++ 编译标志
 - `AddGlobalLdFlags(flags...)`: 添加全局链接标志
+- `AddGlobalLinks(links...)`: 添加全局链接库（`-l`）
 - `DownloadFile(url, dest)`: 下载文件
 - `ExtractToDir(archive, dest, format)`: 解压归档（支持 tar.gz/tar.xz/tar.bz2/zip）
 - `RunGitLFS(repoDir, args...)`: 执行 Git LFS 命令
 
-插件不参与编译过程：没有编译回调，也不向 `build.go` 暴露 API。插件收集的全局标志在 `Main` 返回后统一发布到 `toolchain.Manager`，单个插件失败不影响其它插件。
+插件不参与编译过程：没有编译回调，也不向 `build.go` 暴露 API（`github.com/spock2300/vmake/pkg/toolchain` 经 `toolchain.PluginYaegiSymbols()` 仅挂载于扩展插件解释器，不在构建脚本中暴露）。插件收集的全局标志与链接库在 `Main` 返回后统一发布到 `toolchain.Manager`，单个插件失败不影响其它插件。
 
 ### 扩展工具函数
 

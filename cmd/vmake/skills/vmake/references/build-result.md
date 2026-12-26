@@ -137,13 +137,12 @@ under `-q`; fast stages print no heartbeat.
 ## Test report
 
 A visibility rejection (`VMAKE_E_VISIBILITY`) during preflight returns before report persistence, creating neither `build/` nor a report and leaving any previous build/test reports and `build/compile_commands.json` unchanged. Otherwise `vmake test` writes `build/vmake-test.json` with `command: "test"`: it builds
-test targets, then runs every target that is `IsTest()`, `IsDefault()`, and
-`TargetBinary`. `artifacts` is empty because test runs never install. The build
+test targets, then runs every `IsTest()` + `IsDefault()` `TargetBinary` (and records declaratively skipped `IsTest()` + `IsDefault()` `TargetBinary` or `TargetVoid` targets that called `SetSkip(reason)`). `artifacts` is empty because test runs never install. The build
 report from an earlier `vmake build` is left byte-for-byte intact for every test
 outcome.
 
-- Single-unit preflight requires a host-runnable root (or project platform if there are no roots). Multi-unit builds skip project preflight. In both cases each default binary test target must be host-runnable; if the build succeeds with none, the test count is zero and `status` is `succeeded`.
-- Each `tests[]` entry carries `exitCode` (0 on success, 77 when skipped with
+- Single-unit preflight requires a host-runnable root (or project platform if there are no roots). Multi-unit builds skip project preflight. In both cases each default test target must be host-runnable; if the build succeeds with none, the test count is zero and `status` is `succeeded`.
+- Each `tests[]` entry carries `exitCode` (0 on success or declarative `SetSkip(reason)`, 77 when skipped at runtime with
   `notRun: true` and `skipReason: "skipped (exit 77)"`, the process exit code
   on failure, -1 when a signal terminated it, 1 when unavailable), `signal`
   (omitted unless a signal terminated the process; platform wording such as

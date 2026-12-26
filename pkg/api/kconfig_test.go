@@ -8,7 +8,7 @@ import (
 
 func TestEnsureConfigDelegatesToRuntimeCallback(t *testing.T) {
 	ctx := NewBuildContext("fw", nil)
-	if ctx.EnsureConfig(t.TempDir()) {
+	if BindNewActionContext(ctx, "", "").EnsureConfig(t.TempDir()) {
 		t.Fatal("nil callback should return false")
 	}
 
@@ -20,7 +20,8 @@ func TestEnsureConfigDelegatesToRuntimeCallback(t *testing.T) {
 		},
 	})
 	dir := t.TempDir()
-	if !ctx.EnsureConfig(dir) {
+	act := BindNewActionContext(ctx, dir, dir)
+	if !act.EnsureConfig(dir) {
 		t.Fatal("expected EnsureConfig to return true from callback")
 	}
 	if calledDir != dir {
@@ -30,31 +31,35 @@ func TestEnsureConfigDelegatesToRuntimeCallback(t *testing.T) {
 
 func TestKConfigEntryShellOptionsAndClone(t *testing.T) {
 	entry := (&KConfigEntry{}).SetAllowShell(true).SetShellTimeout(2 * time.Second)
-	if !entry.AllowShell() {
+	spec := BindKConfigSpec(entry)
+	if !spec.AllowShell {
 		t.Error("AllowShell = false after SetAllowShell(true)")
 	}
-	if entry.ShellTimeout() != 2*time.Second {
-		t.Errorf("ShellTimeout = %s, want 2s", entry.ShellTimeout())
+	if spec.ShellTimeout != 2*time.Second {
+		t.Errorf("ShellTimeout = %s, want 2s", spec.ShellTimeout)
 	}
 	clone := BindCloneKConfigs([]*KConfigEntry{entry})[0]
-	if !clone.AllowShell() || clone.ShellTimeout() != 2*time.Second {
-		t.Errorf("clone lost shell options: allow=%v timeout=%s", clone.AllowShell(), clone.ShellTimeout())
+	cloneSpec := BindKConfigSpec(clone)
+	if !cloneSpec.AllowShell || cloneSpec.ShellTimeout != 2*time.Second {
+		t.Errorf("clone lost shell options: allow=%v timeout=%s", cloneSpec.AllowShell, cloneSpec.ShellTimeout)
 	}
 	clone.SetAllowShell(false).SetShellTimeout(time.Second)
-	if !entry.AllowShell() || entry.ShellTimeout() != 2*time.Second {
+	spec = BindKConfigSpec(entry)
+	if !spec.AllowShell || spec.ShellTimeout != 2*time.Second {
 		t.Error("clone mutation changed the original entry")
 	}
 	defaults := &KConfigEntry{}
-	if defaults.AllowShell() {
+	defSpec := BindKConfigSpec(defaults)
+	if defSpec.AllowShell {
 		t.Error("AllowShell default = true, want false")
 	}
-	if defaults.ShellTimeout() != 30*time.Second {
-		t.Errorf("ShellTimeout default = %s, want 30s", defaults.ShellTimeout())
+	if defSpec.ShellTimeout != 30*time.Second {
+		t.Errorf("ShellTimeout default = %s, want 30s", defSpec.ShellTimeout)
 	}
 	for _, timeout := range []time.Duration{0, -time.Second} {
 		defaults.SetShellTimeout(timeout)
-		if defaults.ShellTimeout() != 30*time.Second {
-			t.Errorf("ShellTimeout after SetShellTimeout(%s) = %s, want 30s", timeout, defaults.ShellTimeout())
+		if got := BindKConfigSpec(defaults).ShellTimeout; got != 30*time.Second {
+			t.Errorf("ShellTimeout after SetShellTimeout(%s) = %s, want 30s", timeout, got)
 		}
 	}
 }
@@ -70,7 +75,7 @@ func TestSetConfigPathAcceptsLocalRelativePaths(t *testing.T) {
 	} {
 		entry := NewConfigContextWithPackage("strictpkg", NewPackage()).KConfig("cfg")
 		entry.SetConfigPath(raw)
-		if got := entry.ConfigPath(); got != want {
+		if got := BindKConfigSpec(entry).ConfigPath; got != want {
 			t.Errorf("SetConfigPath(%q) = %q, want %q", raw, got, want)
 		}
 	}
@@ -86,7 +91,7 @@ func TestSetConfigPathRejectsInvalidPaths(t *testing.T) {
 			entry := NewConfigContextWithPackage("strictpkg", NewPackage()).KConfig("cfg")
 			entry.SetConfigPath(".config")
 			expectBuildScriptError(t, func() { entry.SetConfigPath(raw) }, "SetConfigPath")
-			if got := entry.ConfigPath(); got != ".config" {
+			if got := BindKConfigSpec(entry).ConfigPath; got != ".config" {
 				t.Errorf("rejected path changed ConfigPath to %q", got)
 			}
 		})
@@ -111,7 +116,7 @@ func TestSetConfigPathScriptErrorMentionsSrcDir(t *testing.T) {
 
 func TestSetSrcDirStillAllowsParent(t *testing.T) {
 	entry := (&KConfigEntry{}).SetSrcDir("..")
-	if entry.SrcDir() != ".." {
-		t.Errorf("SrcDir = %q, want ..", entry.SrcDir())
+	if got := BindKConfigSpec(entry).SrcDir; got != ".." {
+		t.Errorf("SrcDir = %q, want ..", got)
 	}
 }

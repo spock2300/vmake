@@ -3,14 +3,13 @@ package resolver
 import (
 	"testing"
 
-	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 )
 
 func TestSourceKindNamesAndCompatibilitySpelling(t *testing.T) {
-	local := NewPackageNode("//app", "//", "app", SourceKindLocal, &buildscript.Source{Origin: api.SourceLocal}, nil)
-	native := NewPackageNode("hl/sdk/sub", "hl/sdk", "sub", SourceKindNative, &buildscript.Source{Origin: api.SourceRemote}, nil)
-	registry := NewPackageNode("official/zlib", "official", "zlib", SourceKindRegistry, &buildscript.Source{Origin: api.SourceRemote}, nil)
+	local := NewPackageNode("//app", "//", "app", SourceKindLocal, &buildscript.Source{Remote: false}, nil)
+	native := NewPackageNode("hl/sdk/sub", "hl/sdk", "sub", SourceKindNative, &buildscript.Source{Remote: true}, nil)
+	registry := NewPackageNode("official/zlib", "official", "zlib", SourceKindRegistry, &buildscript.Source{Remote: true}, nil)
 
 	cases := []struct {
 		node *PackageNode

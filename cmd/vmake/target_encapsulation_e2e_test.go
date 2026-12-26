@@ -116,7 +116,7 @@ func Main(p *api.Package) {
 			SetDefault(false).
 			AddInputs("gen.tmpl").
 			AddOutputs(genOut).
-			SetBuildFunc(func(_ *api.Package) error {
+			SetBuildFunc(func(_ *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(genOut), 0755); err != nil {
 					return err
 				}
@@ -486,7 +486,7 @@ func Main(p *api.Package) {
 		shPath := pack.UseTargetOutput("@fw://lib:on_demand_sh")
 		pack.AddInputs(shPath).
 			AddOutputs(packOut).
-			SetBuildFunc(func(_ *api.Package) error {
+			SetBuildFunc(func(_ *api.ActionContext) error {
 				if _, err := os.Stat(shPath); err != nil {
 					return err
 				}
@@ -502,7 +502,7 @@ func Main(p *api.Package) {
 		tshPath := tpack.UseTargetOutput("@fw://lib:test_only_sh")
 		tpack.AddInputs(tshPath).
 			AddOutputs(tpackOut).
-			SetBuildFunc(func(_ *api.Package) error {
+			SetBuildFunc(func(_ *api.ActionContext) error {
 				if _, err := os.Stat(tshPath); err != nil {
 					return err
 				}

@@ -99,9 +99,9 @@ func TestFilterDepsUnknownDepErrors(t *testing.T) {
 }
 
 func TestValidateSourceNodeConstraintsConflictFatal(t *testing.T) {
-	pkg := api.NewPackage().SetRepo("official").SetName("zlib")
+	pkg := api.BindNewPackageRef("official", "zlib")
 	pkg.SetGit("https://example.invalid/zlib.git")
-	pkg.SetVersions(map[string]string{
+	api.BindSetPackageVersions(pkg, map[string]string{
 		"1.2.0": "v1.2.0",
 		"1.5.0": "v1.5.0",
 		"1.9.0": "v1.9.0",

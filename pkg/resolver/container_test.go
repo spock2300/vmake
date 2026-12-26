@@ -106,7 +106,7 @@ func TestResolveNativeContainerWithoutRootBuildGoLazily(t *testing.T) {
 	if len(subA.Deps) != 1 || subA.Deps[0] != "testnative/mother/sub_b" {
 		t.Fatalf("sub_a deps = %v, want [testnative/mother/sub_b]", subA.Deps)
 	}
-	if subA.Source.Origin != api.SourceRemote || subA.Source.Repo != "testnative" {
+	if !subA.Source.Remote || subA.Source.Repo != "testnative" {
 		t.Fatalf("sub_a source = %+v", subA.Source)
 	}
 }
@@ -425,10 +425,8 @@ func TestResolveRegistryContainerAndSourcesConstraint(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("https://example.invalid/module.git")
-		p.AddVersion("1.0.0", "v1.0.0")
-	})
+	p.SetGit("https://example.invalid/module.git")
+	p.AddVersion("1.0.0", "v1.0.0")
 }
 `,
 	})

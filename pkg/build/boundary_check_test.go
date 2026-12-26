@@ -603,12 +603,12 @@ func TestLinkedRemoteHeaderBoundariesAndContractLinkage(t *testing.T) {
 		"app":            filepath.Join(root, "app"),
 	}
 	pkgMeta := map[string]PkgBuildMeta{
-		"sdk/uniface":    {Origin: api.SourceRemote, Linked: true, VisPath: "sdk/uniface"},
-		"sdk/core":       {Origin: api.SourceRemote, Linked: true, VisPath: "sdk/core"},
-		"sdk/mid":        {Origin: api.SourceRemote, Linked: true, Deps: []string{"sdk/core"}, VisPath: "sdk/mid"},
-		"sdk/boot":       {Origin: api.SourceRemote, Linked: true, Deps: []string{"sdk/uniface"}, VisPath: "sdk/boot"},
-		"sdk/boot_trans": {Origin: api.SourceRemote, Linked: true, Deps: []string{"sdk/mid"}, VisPath: "sdk/boot_trans"},
-		"app":            {Origin: api.SourceLocal, VisPath: "@local/app"},
+		"sdk/uniface":    {Remote: true, Linked: true, VisPath: "sdk/uniface"},
+		"sdk/core":       {Remote: true, Linked: true, VisPath: "sdk/core"},
+		"sdk/mid":        {Remote: true, Linked: true, Deps: []string{"sdk/core"}, VisPath: "sdk/mid"},
+		"sdk/boot":       {Remote: true, Linked: true, Deps: []string{"sdk/uniface"}, VisPath: "sdk/boot"},
+		"sdk/boot_trans": {Remote: true, Linked: true, Deps: []string{"sdk/mid"}, VisPath: "sdk/boot_trans"},
+		"app":            {Remote: false, VisPath: "@local/app"},
 	}
 
 	sContract := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
@@ -812,7 +812,7 @@ func TestHeaderBoundaryPublicIncludeRuleWhitelist(t *testing.T) {
 		return api.NewTargetRegistry().Target("lib").
 			SetKind(api.TargetStatic).
 			AddFiles("src/lib.c").
-			AddPublicIncludes("include", "@pub_*.h")
+			AddPublicIncludeFiles("include", "pub_*.h")
 	}
 
 	sOk := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{

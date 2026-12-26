@@ -11,25 +11,25 @@ import (
 )
 
 type BuildResult struct {
-	filteredPlan     *MultiUnitPlan
-	MultiUnit        bool
-	Units            []UnitBuildResult
-	Targets          []build.TargetResult
-	Stats            build.StatsSnapshot
-	InstallFiles     []build.InstalledFile
-	AllTargets       map[string]map[string]*api.Target
-	Graph            *build.BuildGraph
-	PkgDirs          map[string]*api.PkgDirs
-	Layouts          map[string]*build.PackageLayout
-	GlobalValues     map[string]any
-	TcName           string
-	TargetOS         string
-	Axes             api.BuildAxes
-	InstalledPkgs    map[string]*api.InstalledPackage
-	BuildCtxs        map[string]*api.BuildContext
-	TargetPlacements map[string]build.ArtifactPlacement
-	BuildClosure     build.TargetClosure
-	InstallClosure   build.TargetClosure
+	filteredPlan      *MultiUnitPlan
+	MultiUnit         bool
+	Units             []UnitBuildResult
+	Targets           []build.TargetResult
+	Stats             build.StatsSnapshot
+	InstallFiles      []build.InstalledFile
+	AllTargets        map[string]map[string]*api.Target
+	Graph             *build.BuildGraph
+	PkgDirs           map[string]*api.PkgDirs
+	Layouts           map[string]*build.PackageLayout
+	GlobalValues      map[string]any
+	TcName            string
+	TargetOS          string
+	Axes              api.BuildAxes
+	InstalledVersions map[string]string
+	BuildCtxs         map[string]*api.BuildContext
+	TargetPlacements  map[string]build.ArtifactPlacement
+	BuildClosure      build.TargetClosure
+	InstallClosure    build.TargetClosure
 }
 
 func (r *BuildResult) ExternalStages() int {
@@ -200,20 +200,20 @@ func executePlan(rc *runContext, cfg *configStage, src *sourceStage, decl *decla
 	stats := scheduler.Stats().Snapshot()
 
 	return &BuildResult{
-		Targets:          rc.session.TargetResults(),
-		Stats:            stats,
-		AllTargets:       decl.allTargets,
-		Graph:            plan.graph,
-		PkgDirs:          src.pkgDirs,
-		Layouts:          src.layouts,
-		GlobalValues:     maps.Clone(rc.cfg.GlobalValues),
-		TcName:           rc.cfg.TcName,
-		TargetOS:         rc.cfg.Platform.OSOrHost(),
-		Axes:             rc.cfg.Axes,
-		InstalledPkgs:    src.installedPkgs(),
-		BuildCtxs:        decl.buildCtxs,
-		TargetPlacements: rc.session.TargetPlacements(),
-		BuildClosure:     plan.closures.Build,
-		InstallClosure:   plan.closures.Install,
+		Targets:           rc.session.TargetResults(),
+		Stats:             stats,
+		AllTargets:        decl.allTargets,
+		Graph:             plan.graph,
+		PkgDirs:           src.pkgDirs,
+		Layouts:           src.layouts,
+		GlobalValues:      maps.Clone(rc.cfg.GlobalValues),
+		TcName:            rc.cfg.TcName,
+		TargetOS:          rc.cfg.Platform.OSOrHost(),
+		Axes:              rc.cfg.Axes,
+		InstalledVersions: src.installedVersions(),
+		BuildCtxs:         decl.buildCtxs,
+		TargetPlacements:  rc.session.TargetPlacements(),
+		BuildClosure:      plan.closures.Build,
+		InstallClosure:    plan.closures.Install,
 	}, err
 }

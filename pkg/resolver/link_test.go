@@ -126,10 +126,8 @@ func TestResolveLinkedNativeAllowsPatchesOnOwnGitMemberAndSupportsMemberLink(t *
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit(%q)
-		p.AddPatches("patches/fix.patch")
-	})
+	p.SetGit(%q)
+	p.AddPatches("patches/fix.patch")
 }
 `, upstream),
 	})
@@ -167,10 +165,8 @@ func TestResolveLinkedRegistryKeepsWrapper(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit(%q)
-		p.AddVersion("1.0.0", "v1")
-	})
+	p.SetGit(%q)
+	p.AddVersion("1.0.0", "v1")
 }
 `, upstream)
 	writeProjectFiles(t, reg, map[string]string{"packages/z/zlib/build.go": buildGo})

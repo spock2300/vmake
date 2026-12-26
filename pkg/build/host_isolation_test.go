@@ -100,11 +100,11 @@ int main(void) { puts("app-ok"); return 0; }
 		"//hosttool": {SourceDir: hostToolDir, BuildDir: filepath.Join(hostToolDir, "build")},
 		"//app":      {SourceDir: appDir, BuildDir: filepath.Join(appDir, "build")},
 	}
-	hostLibPkg := api.NewPackage().SetName("//hostlib")
+	hostLibPkg := api.BindNewTestPackage("//hostlib", "")
 	api.NewConfigContextWithPackage("//hostlib", hostLibPkg).SetHostPackage(true)
-	hostToolPkg := api.NewPackage().SetName("//hosttool")
+	hostToolPkg := api.BindNewTestPackage("//hosttool", "")
 	api.NewConfigContextWithPackage("//hosttool", hostToolPkg).SetHostPackage(true)
-	appPkg := api.NewPackage().SetName("//app")
+	appPkg := api.BindNewTestPackage("//app", "")
 
 	packages := map[string]*api.Package{
 		"//hostlib":  hostLibPkg,

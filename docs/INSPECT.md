@@ -14,13 +14,13 @@ When inspecting targets, a host package first declares them with its compiler-in
 
 Every query command — `inspect` (with or without `--no-targets`), `deps graph|check`
 and `check-symbols` — loads and runs build scripts with the restricted read-only
-interpreter during all phases (`Main`, `OnPackage`, `OnConfig`, `OnApply`,
-seed hooks and `OnBuild`). Allowed capabilities are pure Go data and
-computation, reading files relative to ScriptFS or absolute paths (for example
+interpreter during all phases (`Main`, `OnConfig`, `OnConfigureDeps`,
+seed/render hooks and `OnBuild`). Allowed capabilities are pure Go data and
+computation, reading files relative to ScriptFS (`RecipeDir()`) or absolute paths (for example
 `os.ReadFile`/`os.ReadDir`/`os.Stat` and `filepath`), read-only environment
 queries (`os.Getenv`/`LookupEnv`/`Environ`), pure `api` helpers
-(`ConfigToDefines`/`ConfigToHeader`) and declaration APIs (targets, dependencies,
-installs and deferred generators).
+(`Condition`/`RequireCase` constructors, `TargetFilename`, `HostExeName`, `MatchPatterns`) and declaration APIs (targets, dependencies,
+installs and deferred `WriteBuildFile`/`GenerateFile` generators).
 
 Writes, deletes, directory or symlink creation, rename, path `open`/`create`
 entry points (`os.WriteFile`/`OpenFile`/`Create`/`Mkdir`/`Remove`/`Rename`/
@@ -29,16 +29,15 @@ clients and other network entry points, `os.Chdir` and `(*os.File).Chdir`,
 `os.Exit`/`syscall`, `os.Process` signal/wait/release/with-handle methods
 (including `exec.Cmd.Process` populated through `encoding/json`),
 `log.Logger` fatal/exit methods, side-effecting `api` helpers (`CopyFile`,
-`CopyDir*`, `WriteConfigHeader`, `ApplyKConfigPatches`, `NewBuildContext`,
-`NewCleanContext`) and `reflect` calls are rejected with a `read-only
-inspection` error. API host execution and immediate generator writes are also
+`CopyDir*`) and `reflect` calls are rejected with a `read-only
+inspection` error. API host execution is also
 rejected for read-only script phases, including zero-value or uninitialized
-`BuildContext`/`CleanContext` values and a saved `BuildContext` used after its
+`ActionContext`/`CleanContext` values and a saved `BuildContext` mutated after its
 `OnBuild` callback returns (for example from a background goroutine). Query
 commands exit non-zero on a read-only violation; for `inspect` the envelope
 reports `status: "error"` with a `VMAKE_E_INSPECT` diagnostic. A read-only
 violation during `OnBuild` is not downgraded to a target-declaration warning.
-`syscall` imports and `os.File.Chdir` selectors are also rejected before
+`syscall` imports, `os.File.Chdir` selectors, and `github.com/spock2300/vmake/pkg/toolchain` imports (unmounted from build scripts in VMake 2.0) are also rejected before
 evaluation. Read-only bindings expose explicit data-only wrappers for
 `exec.Cmd`, `os.Process`, `net/http` request/response/header/cookie/client and
 `text/template`/`html/template`; host-type methods that write, execute, parse
@@ -50,14 +49,7 @@ functions (`HTMLEscape`, `HTMLEscapeString`, `HTMLEscaper`, `JSEscape`,
 `JSEscapeString`, `JSEscaper`, `URLQueryEscaper`, `IsTrue`) and pure template
 metadata/creation methods plus `html/template` safe-string/error types and
 `text/template.ExecError` are available with standard semantics; writers passed
-to escaping helpers are limited to the read-only constrained writer surface. `toolchain.Manager` is replaced by a deny-all wrapper:
-`RegisterRepo`, `SelectToolchain`, `GetToolchain`, `ListToolchains`,
-`RegisterToolchain`, `ResolveToolPath` and all other Manager methods fail with
-`read-only inspection`, so read-only queries cannot trigger toolchain
-installation, archive extraction, git-lfs, subprocesses or network downloads;
-pure toolchain data/read helpers (`Toolchain`, `ToolchainDef`, `Tools`,
-`LoadToolchainDef`, `ScanRepoToolchains`, `ValidateToolchain`,
-`ResolveToolPath`, `GetBuiltinHost`) remain available. The HTTP data wrappers
+to escaping helpers are limited to the read-only constrained writer surface. The HTTP data wrappers
 match standard `net/http` pure semantics (`Header` canonicalization and
 `Get`/`Set`/`Add`/`Values`/`Del`/`Clone`; `BasicAuth`/`SetBasicAuth`;
 `Cookie`/`Cookies`/`CookiesNamed`/`AddCookie`, `Cookie.String`/`Valid`,
@@ -85,7 +77,7 @@ custom `Error` callbacks still work), `text/tabwriter`,
 `go/format.Node` are rejected as `read-only inspection`, `go/parser`
 `ParseFile`/`ParseExprFrom`/`ParseDir` reject the `Trace` mode, and `go/printer`
 is excluded because its internal error paths write host stderr/stdout.
-Writer-consuming functions only receive the constrained writer surface. All other exposed `api`, `toolchain` and stdlib types were audited:
+Writer-consuming functions only receive the constrained writer surface. All other exposed `api` and stdlib types were audited:
 declaration/data methods stay in-memory or read-only, while host
 execution/write methods are gated or wrapped. In ordinary trusted
 builds `log.Logger.Fatal*` still fails with the generic script-disallowed error
@@ -103,8 +95,8 @@ This is an interpreter capability limit, not an OS sandbox. It does not
 restrict absolute or project-external reads, direct process-level operations
 outside the defined API, or native code, and there is no query-time opt-in to
 execute side effects. Run queries only on trusted projects. Put build-time file
-writes, code generation and commands in `SetBuildFunc`, deferred generators,
-`OnInstall` or `OnClean` so real builds perform them; do not write files or run
+writes, code generation and commands in `SetBuildFunc`, deferred generators (`WriteBuildFile`/`GenerateFile`),
+or `OnClean` so real builds perform them; do not write files or run
 commands directly from `OnBuild`.
 
 The declaration step also reports needed packages whose source tree is not on disk
@@ -141,11 +133,7 @@ configuration is evaluated as if the project had those values, but nothing is
 persisted. The effective overrides are echoed in `data.overrides`, using the
 option's natural JSON type.
 
-`[package]` may be a full package name or a trailing path segment that is
-unique among resolved packages (for example `kernel/debug` for
-`vendor/sdk/kernel`). The same rule applies to `vmake config --set` and every
-other command that accepts `--set`; an ambiguous segment is rejected as an
-unknown package.
+`[package]` must be a canonical package ID (`//`, `//app`, `vendor/sdk/kernel`); trailing path segments are not matched. The same rule applies to `vmake config --set` and every other command that accepts `--set`; an unknown package is rejected.
 
 ## Toolchain overrides
 
@@ -168,7 +156,7 @@ config**:
   [@unit:]//<pkg>:toolchain=<name>`, or `-s [@unit:]<pkg>:toolchain=<name>`.
   This beats `--toolchain` and every global selection below.
 - `--toolchain <name>` on `build`/`test`/`rebuild`/`doctor`/`check-symbols`
-  (not available on `inspect`/`query`). It beats a global `-s toolchain=` value.
+  (not available on `inspect`). It beats a global `-s toolchain=` value.
 - `-s [@unit:]toolchain=<name>` / `--set [@unit:]toolchain=<name>`. Repeating
   the same global key uses the last value.
 - Project `toolchain` option in the active configuration
@@ -633,8 +621,8 @@ stderr.
 | `roots` | array | `root`/`roots` from the active configuration when set, else `vmake.json` `roots` (or `dev_roots` when building locally without `roots`, or `["//"]` when root `build.go` exists), otherwise needed local packages that no needed package depends on, sorted |
 | `containers` | array? | Resolved module containers (`{id, kind, repo?, version?, commit?, url?, dir?, linked?, linkPath?, scriptModule?, usages?}`), sorted by ID; `usages` is a sorted subset of `["packages", "scripts"]` (omitted when empty) |
 | `packages` | array | One entry per resolved package, sorted by name (each entry carries `container` identifying its owning container); omitted for multi-unit configs, where each unit carries its own `packages` |
-| `units` | array? | Multi-unit configs only: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, packages, graph}` entries for the active unit closure (rooted at `install: true` units plus transitively referenced `install: false` sub-units via `OnConfig` `RequireUnit`/`RequireUnitIf`, `OnConfigureDeps` `RequireUnit`, or cross-unit `UseTargetOutput`; `--no-targets` uses the `RequireUnit`/`RequireUnitIf` closure when declared and falls back to all declared units otherwise; `--unit` selects named units). Omitted for single-unit configs |
-| `inactiveUnits` | array? | Multi-unit configs only: sorted names of `install: false` units skipped because no active unit referenced them via `RequireUnit`/`RequireUnitIf` or cross-unit `UseTargetOutput`. Omitted for single-unit configs or when empty |
+| `units` | array? | Multi-unit configs only: topologically ordered per-unit `{name, install, roots, dependsOn, optimization, debugInfo, assertions, toolchain, toolchainInfo?, global, packages, graph}` entries for the active unit closure (rooted at `install: true` units plus transitively referenced `install: false` sub-units via `OnConfig` `RequireUnit` / `ctx.When(..., func(ctx *api.ConfigContext) { ctx.RequireUnit(...) })`, `OnConfigureDeps` `RequireUnit`, or cross-unit `UseTargetOutput`; `--no-targets` uses the `RequireUnit` closure when declared and falls back to all declared units otherwise; `--unit` selects named units). Omitted for single-unit configs |
+| `inactiveUnits` | array? | Multi-unit configs only: sorted names of `install: false` units skipped because no active unit referenced them via `RequireUnit` or cross-unit `UseTargetOutput`. Omitted for single-unit configs or when empty |
 | `graph` | array | Package dependency edges `{from, to}`, sorted by `from` then `to` (merges `AddRequires` and target `AddDeps`/`AddPrivateDeps`/`AddObjectInputs`/`UseRequires` edges; `--no-targets` reports `AddRequires` edges only). Each edge also carries optional `kinds` (`require`, `target`) and `via` (the declaring call sites), the same attribution `vmake deps graph --json` reports |
 | `compileDatabase` | string | `<root>/build/compile_commands.json` (the expected path, even before a build) |
 | `compileDatabasePresent` | bool | Whether `<root>/build/compile_commands.json` currently exists; presence only, not freshness |
@@ -655,7 +643,7 @@ project-wide settings the build merges in, which target `cFlags`/`cxxFlags`/
 The four flag arrays concatenate every `AddGlobalCFlags`,
 `AddGlobalCxxFlags`, `AddGlobalLdFlags` and `AddGlobalLinks` declaration from
 the needed packages. Packages appear in resolution order, and within one
-package all `OnConfig` declarations come before its `OnApply` declarations.
+package unconditional and `ctx.When(...)` declarations follow their `OnConfig` declaration order.
 Values are copied verbatim: not sorted, shell-split, variable-expanded or
 de-duplicated, so a flag declared twice appears twice. Packages pruned by
 `FilterDeps` contribute nothing, matching the build. The arrays exclude mode-axis
@@ -690,8 +678,8 @@ of these files.
 | `url` | string? | Resolved source URL for remote packages |
 | `path` | string? | Local packages: source directory relative to `root` (slash-separated) |
 | `sourceDir` | string? | Absolute source directory; a linked package reports its local working tree |
-| `packageDir` | string? | Absolute package root directory (the directory containing `build.go` for local/native packages, the upstream source directory for registry packages) |
-| `srcDir` | string? | Absolute active source tree (`ctx.SourceDir()`), including `SetGit` worktrees and linked trees |
+| `packageDir` | string? | Absolute recipe directory (`RecipeDir()` across local, native, and registry packages — the directory containing `build.go`) |
+| `srcDir` | string? | Absolute active upstream/package source tree (`ctx.SourceDir()`), including `SetGit`/registry checkouts and linked trees (equal to `packageDir` for plain in-place packages) |
 | `sourcePresent` | bool | Whether the expected source tree exists and is non-empty (see `VMAKE_W_SOURCE_MISSING`) |
 | `linked` | bool? | Present and true when `vmake pkg link` supplies the package source |
 | `linkPath` | string? | Absolute linked source path when `linked` is true |
@@ -707,7 +695,7 @@ of these files.
 | `explicitScope` | object? | Map `optionName -> "unit" \| "cli"` for non-global package options explicitly overridden in the unit/extends config or CLI `-s`; omitted when none |
 | `optionDefs` | object? | Declared package options keyed by option name with `{type, default?, min?, max?, showIf?, description?, values?, group?, internal?, advanced?}` (`min`/`max` present when `SetRange` is declared; `showIf` is a `{op, option?, values?, children?}` `Condition` tree when `SetShowIf` is declared); omitted when none |
 | `rejectRules` | array? | Declarative intra-package `OnConfig` `RejectIf` constraints, each `{condition, reason}`; omitted when none |
-| `unitRequires` | array? | Declarative `OnConfig` `RequireUnit` / `RequireUnitIf` cross-unit dependencies, each `{condition?, units}`; omitted when none |
+| `unitRequires` | array? | Declarative `OnConfig` `RequireUnit` (including conditional `ctx.When`) cross-unit dependencies, each `{condition?, units}`; omitted when none |
 | `deps` | array | Package dependency names, sorted (includes cross-package target edges unless `--no-targets` is set); always present |
 | `targets` | array? | Declared targets; present only for needed packages and omitted when the package declares none, its source tree is missing, or inspect runs with `--no-targets` |
 
@@ -724,13 +712,13 @@ flag arrays keep the order the buildscript declared.
 | `cFlags`, `cxxFlags`, `ldFlags`, `publicCFlags`, `publicCxxFlags`, `publicLdFlags` | array? | Declared target compiler and linker flags and public exported flags, raw strings in declaration order; omitted when empty |
 | `links`, `publicLinks` | array? | Declared link libraries (`-l`) and public exported link libraries |
 | `linkerScript` | string? | Declared linker script path (`SetLinkerScript`); omitted when empty |
-| `keepGlobalSymbols` | string? | Symbols preserved by `AddKeepGlobalSymbols`; omitted when empty |
+| `keepGlobalSymbols` | string? | Symbol file declared by `SetKeepGlobalSymbols`; omitted when empty |
 | `deps` | array? | Declared public target dependencies (`AddDeps` / `UseRequires`, as `pkg:target`, `pkg:*`, or bare same-package name) |
 | `privateDeps` | array? | Declared private target dependencies (`AddPrivateDeps` and intra-unit `UseTargetOutput`); omitted when empty |
 | `objectInputs` | array? | Declared relocatable object inputs (`AddObjectInputs` on `TargetObject`/`TargetStatic`); omitted when empty |
 | `unitDeps` | array? | Cross-unit target output edges (`UseTargetOutput("@<unit>:<pkg>:<target>")`); omitted when empty |
 | `inputs`, `outputs` | array? | Declared action inputs (including symbolic `$target_output(...)` references from `UseTargetOutput`) and outputs |
-| `namedOutputs` | object? | Declared logical output names mapped to paths (from `AddNamedOutput`, `AddNamedPostLinkOutput`, and auto-registered `"bin"`/`"hex"` from `AddPostLinkBin`/`AddPostLinkHex`); omitted when empty |
+| `namedOutputs` | object? | Declared logical output names mapped to paths (from `AddNamedOutput` and auto-registered `"bin"`/`"hex"` from `AddPostLinkBin`/`AddPostLinkHex`); omitted when empty |
 | `meta` | object? | Declared typed target metadata (`string`/`bool`/`int`) from `Target.SetMeta`; omitted when empty |
 | `actionInputs` | object? | Declared structured action parameters from `AddActionInput`; omitted when empty |
 | `postLinkOutputs` | array? | Declared post-link output patterns |
@@ -743,15 +731,13 @@ flag arrays keep the order the buildscript declared.
 
 `installs` is package-level: every target of a package that called
 `AddInstalls` in `OnBuild` carries the same entries, because the API does not
-associate extra install items with a target. `source` is exactly as declared
-(usually relative to the package `SourceDir()`), and `dest` is relative to the
-install prefix. `OnInstall` is not executed during inspection, so entries
-declared there are absent.
+associate extra install items with a target. `source` is as declared
+(relative to `RecipeDir()` across all package origins; use `ctx.SourcePath(...)` for an upstream `SetGit` or registry checkout), and `dest` is relative to the
+install prefix.
 
 `installPath` uses `target.InstallDir` when set and otherwise the kind's
 default directory (`bin` for binaries, `lib` for static and shared libraries).
-It is relative to the install prefix; `--prefix` and package
-`InstallContext.SetPrefix` are not resolved.
+It is relative to the install prefix; `--prefix` is not resolved.
 
 Targets are listed only for needed packages; a package pruned by `FilterDeps`
 has no `targets`, even though it remains in `packages` and the graph. A needed

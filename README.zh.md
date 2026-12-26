@@ -8,7 +8,7 @@ VMake 是一个 agent-first 的 C/C++ 构建系统，用 Go 语言开发。构�
 
 - **简洁的 API 设计**：通过方法链 (Fluent API) 实现声明式构建配置
 - **灵活的选项系统**：支持布尔、字符串、整数和枚举类型的配置选项
-- **条件构建支持**：通过 `If`、`When` 等方法实现条件编译
+- **条件构建支持**：通过声明式 `api.Condition`（`AddRequiresIf`、`ConfigContext.When` / `RejectIf`、`Option.SetShowIf`）及 `OnBuild` 中的 `ctx.Bool` / `ctx.String` / `ctx.Int` / `ctx.Matches` 实现条件依赖与条件编译
 - **多模块支持**：原生支持多模块项目的构建管理
 - **第三方包管理**：支持 Registry（包装 CMake/Autotools）和 Native（vmake 原生包）两种仓库类型，通过 AddRequires 声明依赖，自动下载、版本匹配和构建。CMake 工程优先使用 `CMakeConfigure`／`CMakeBuild`／`CMakeInstall`，由 API 管理工具链、目录、全局标志和并行规则。
 - **扩展插件系统**：CLI 命令扩展和交叉编译工具链管理
@@ -40,7 +40,7 @@ vmake 可在 Windows 上原生运行，并支持在 Windows 主机上进行 ARM 
    检出内容都与仓库逐字节一致。
 2. **面向目标平台的工具链** —— 裸机固件请选择 ARM GNU 工具链，原生 Windows 二进制请选择
    MinGW-w64；ARM 构建不需要本机 MinGW C 编译器。请安装构建脚本会用到的宿主工具：
-   Windows 上 CMake 默认使用 Ninja；`ctx.Make()`、preset 生成和默认 menuconfig 需要所选
+   Windows 上 CMake 默认使用 Ninja；`act.Make()`、preset 生成和默认 menuconfig 需要所选
    工具链的 `make` 程序。普通 C/C++ 构建，以及已有配置的自定义 menuconfig 程序，不需要
    默认 make；显式配置的 MAKE 仍会被校验。Git for Windows 既不带 C 编译器也不带 make。
 
@@ -130,10 +130,12 @@ func Main(p *api.Package) {
     })
 
     p.OnBuild(func(ctx *api.BuildContext) {
-        ctx.Target("app").
+        t := ctx.Target("app").
             SetKind(api.TargetBinary).
-            AddFiles("src/main.c").
-            AddDefines(ctx.If("debug", "DEBUG"))
+            AddFiles("src/main.c")
+        if ctx.Bool("debug") {
+            t.AddDefines("DEBUG")
+        }
     })
 }
 ```
@@ -250,19 +252,17 @@ ctx.Target("app").
 ### 核心方法
 
 ```go
-// 配置选项
-ctx.Option(name string) *Option
+// 在 OnConfig(ctx *api.ConfigContext) 中声明选项与条件规则
+ctx.Option(name string) *api.Option
+ctx.GlobalOption(name string) *api.Option
+ctx.When(cond api.Condition, fn func(ctx *api.ConfigContext)) *api.ConfigContext
+
+// 在 OnBuild(ctx *api.BuildContext) 中读取选项与声明目标
 ctx.Bool(name string) bool
 ctx.String(name string) string
 ctx.Int(name string) int
-
-// 条件判断
-ctx.If(option string, then ...string) []string
-ctx.When(option string, values ...any) bool
-ctx.Select(option string, mapping map[string]string) []string
-
-// 目标配置
-ctx.Target(name string) *Target
+ctx.Matches(cond api.Condition) bool
+ctx.Target(name string) *api.Target
 ```
 
 ## 扩展插件
@@ -414,7 +414,7 @@ vmake skill path                                      # 显示安装路径
 
 包目录中的 `.vmake/` 会遮蔽上层项目。未指定 `-C`/`--project` 时，vmake 会把
 调用目录本身当作项目根，因而找不到同级包和上层配置。需要项目根的命令（`build`、
-`inspect`、`query` 等）现在会在执行任何工作之前拒绝这种情况：以退出码 2 结束并打印
+`inspect`、`deps` 等）现在会在执行任何工作之前拒绝这种情况：以退出码 2 结束并打印
 
 ```
 current directory <包目录> has a .vmake marker shadowing the enclosing project <上层项目根>; run vmake -C <上层项目根> ... or remove <包目录>/.vmake
@@ -461,7 +461,7 @@ current directory <包目录> has a .vmake marker shadowing the enclosing projec
 | `test_data/15_multi_unit_build` | boot 和 app 两个构建单元共享 SDK 并跨单元引用产物 |
 | `test_data/18_config_header` | 配置头文件自动生成（GenerateConfigHeader） |
 | `test_data/19_config_defines` | 配置宏定义自动生成（GenerateConfigDefines） |
-| `test_data/20_config_propagate` | 配置跨包传播（ImportConfig） |
+| `test_data/20_config_propagate` | 配置跨包传播（`GenerateConfigDefines` / `GenerateConfigHeader`） |
 | `test_data/21_root_package` | 根包选择（`vmake.json` 指定 `//app`） |
 | `test_data/22_version_script` | 版本脚本链接器集成 |
 | `test_data/23_link_strategy` | 链接策略测试 |

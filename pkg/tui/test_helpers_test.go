@@ -16,6 +16,17 @@ func testModel(
 	globalValues map[string]any,
 	kconfigs map[string][]*api.KConfigEntry,
 ) Model {
+	var initialPresets map[string]string
+	for pkg, entries := range kconfigs {
+		if len(entries) > 0 {
+			if def := api.BindKConfigSpec(entries[0]).DefaultPreset; def != "" {
+				if initialPresets == nil {
+					initialPresets = make(map[string]string)
+				}
+				initialPresets[pkg] = def
+			}
+		}
+	}
 	return NewModel(Input{
 		WorkDir: workDir,
 		Session: config.NewSession(config.SessionSpec{
@@ -32,6 +43,7 @@ func testModel(
 				Values:           values,
 				GlobalValues:     globalValues,
 				CurrentToolchain: currentToolchain,
+				InitialPresets:   initialPresets,
 			}},
 		}),
 	})

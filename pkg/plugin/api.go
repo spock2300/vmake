@@ -28,6 +28,7 @@ type Context struct {
 	AddGlobalCFlags   func(flags ...string)
 	AddGlobalCxxFlags func(flags ...string)
 	AddGlobalLdFlags  func(flags ...string)
+	AddGlobalLinks    func(links ...string)
 	DownloadFile      func(url, dest string) error
 	ExtractToDir      func(archive, dest, format string) error
 	RunGitLFS         func(repoDir string, args ...string) error

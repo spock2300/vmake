@@ -68,7 +68,7 @@ func TestGuidanceSeed(t *testing.T) {
 		t.Fatalf("strict: %v %v", issues, err)
 	}
 	seed = "CONFIG_A=n\n"
-	got, want := entry.SeedText(), before.SeedText()
+	got, want := api.BindKConfigSeedText(entry), api.BindKConfigSeedText(&before)
 	if got != want {
 		t.Errorf("CheckDraft changed shared KConfigEntry; live seed=%q, untouched copy=%q", got, want)
 	}
@@ -212,10 +212,10 @@ func TestGuidancePrivateDiagnostic(t *testing.T) {
 		ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: map[string]string{"api": "//api"}}, Dir: t.TempDir(), LocalPath: true}
 		for _, id := range []string{pub, priv} {
 			dir := t.TempDir()
-			src := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+			src := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, true)
 			src.Container = "org/sdk"
 			src.RelPath = strings.TrimPrefix(id, "org/sdk/")
-			n := resolver.NewPackageNode(id, "org/sdk", src.RelPath, resolver.SourceKindNative, src, api.NewPackage().SetName(id))
+			n := resolver.NewPackageNode(id, "org/sdk", src.RelPath, resolver.SourceKindNative, src, api.BindNewTestPackage(id, ""))
 			n.Exported = id == pub
 			ctx.DepGraph.Packages[id] = n
 		}
@@ -267,10 +267,10 @@ func guidanceSDK(t *testing.T, ctx *RuntimeContext, ids ...string) {
 	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: exports}, Dir: t.TempDir(), LocalPath: true}
 	for _, id := range ids {
 		dir := filepath.Join(ctx.DepGraph.Containers["org/sdk"].Dir, strings.TrimPrefix(id, "org/sdk/"))
-		source := buildscript.NewSource(id, guidanceSource(t, dir), dir, api.SourceRemote)
+		source := buildscript.NewSource(id, guidanceSource(t, dir), dir, true)
 		source.Container = "org/sdk"
 		source.RelPath = strings.TrimPrefix(id, "org/sdk/")
-		node := resolver.NewPackageNode(id, "org/sdk", source.RelPath, resolver.SourceKindNative, source, api.NewPackage().SetName(id))
+		node := resolver.NewPackageNode(id, "org/sdk", source.RelPath, resolver.SourceKindNative, source, api.BindNewTestPackage(id, ""))
 		node.Exported = true
 		ctx.DepGraph.Packages[id] = node
 		exports[source.RelPath] = "//" + source.RelPath
@@ -717,10 +717,10 @@ func TestGuidancePrivateOption(t *testing.T) {
 	ctx.DepGraph.Containers["org/sdk"] = &resolver.ContainerNode{ID: "org/sdk", Kind: resolver.SourceKindNative, Manifest: &buildscript.Manifest{Exports: map[string]string{"a": "//a", "b": "//b", "c": "//c"}}, Dir: t.TempDir(), LocalPath: true}
 	for _, id := range []string{A, B, C} {
 		dir := t.TempDir()
-		src := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, api.SourceRemote)
+		src := buildscript.NewSource(id, filepath.Join(dir, "build.go"), dir, true)
 		src.Container = "org/sdk"
 		src.RelPath = strings.TrimPrefix(id, "org/sdk/")
-		n := resolver.NewPackageNode(id, "org/sdk", src.RelPath, resolver.SourceKindNative, src, api.NewPackage().SetName(id))
+		n := resolver.NewPackageNode(id, "org/sdk", src.RelPath, resolver.SourceKindNative, src, api.BindNewTestPackage(id, ""))
 		n.Exported = true
 		ctx.DepGraph.Packages[id] = n
 	}

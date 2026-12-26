@@ -78,7 +78,7 @@ fi
 				}
 				target := `target := ctx.Target("a").SetKind(api.TargetBinary).AddFiles("main.c", "one.c", "two.c"); _ = target`
 				if stage == "helper" {
-					target = fmt.Sprintf(`target := ctx.Target("a").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error { ctx.Run(%q); return nil }); _ = target`, worker)
+					target = fmt.Sprintf(`target := ctx.Target("a").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { act.Run(%q); return nil }); _ = target`, worker)
 				}
 				script := fmt.Sprintf(`package main
 import ("os"; "github.com/spock2300/vmake/pkg/api")
@@ -86,9 +86,9 @@ func Main(p *api.Package) {
  p.OnBuild(func(ctx *api.BuildContext) {
   %s
   %s
-  ctx.Target("z").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return os.WriteFile("later",[]byte("ran"),0644) })
+  ctx.Target("z").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile("later",[]byte("ran"),0644) })
+  ctx.AddInstalls("main.c", "share/main.c")
  })
- p.OnInstall(func(ctx *api.InstallContext) { if err:=os.WriteFile("installed-hook",[]byte("ran"),0644);err!=nil {panic(err)} })
 }`, target, post)
 				writeExtensionFile(t, filepath.Join(project, "build.go"), script)
 				writeExtensionFile(t, filepath.Join(project, "main.c"), "int one(void); int two(void); int main(void) { return one()+two()-3; }\n")
@@ -176,7 +176,7 @@ func Main(p *api.Package) {
 					t.Fatal("project lock remained held")
 				}
 				waitProcessesGone(t, readRecordedPIDs(project, "ready.*", "child.*"), 3*time.Second)
-				for _, name := range []string{"late", "later", "installed-hook"} {
+				for _, name := range []string{"late", "later", filepath.Join("install", "share", "main.c")} {
 					if _, err := os.Stat(filepath.Join(project, name)); !os.IsNotExist(err) {
 						t.Fatalf("unexpected %s after cancellation: %v\n%s", name, err, out.String())
 					}
@@ -194,7 +194,7 @@ func Main(p *api.Package) {
 				if data, err := retry.CombinedOutput(); err != nil {
 					t.Fatalf("retry: %v\n%s", err, data)
 				}
-				for _, name := range []string{"later", "installed-hook"} {
+				for _, name := range []string{"later", filepath.Join("install", "share", "main.c")} {
 					if _, err := os.Stat(filepath.Join(project, name)); err != nil {
 						t.Fatal(err)
 					}

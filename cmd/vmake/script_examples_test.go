@@ -47,7 +47,7 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			dir := canonicalTempDir(t)
 			path := filepath.Join(dir, "build.go")
 			writeExtensionFile(t, path, src)
-			pkg, err := buildscript.LoadBuildScript(buildscript.Source{Name: "//", Dir: dir, Path: path, Origin: api.SourceLocal})
+			pkg, err := buildscript.LoadBuildScript(buildscript.Source{Name: "//", Dir: dir, Path: path, Remote: false})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,7 +55,7 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(pkg.GetRequires().Get()) != 0 {
+			if len(api.BindPackageRequires(pkg)) != 0 {
 				return
 			}
 			decl, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: dir, Options: cfg.Options, Facts: api.BindPhaseFacts{
@@ -141,12 +141,12 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			}
 			t.Run(label, func(t *testing.T) {
 				context := "BuildContext"
-				if strings.HasPrefix(src, "ctx.Option(") || strings.HasPrefix(src, "ctx.GlobalOption(") || strings.HasPrefix(src, "ctx.SetDefaultVisibilityHidden(") || strings.HasPrefix(src, "ctx.KConfig(") {
+				if strings.HasPrefix(src, "ctx.Option(") || strings.HasPrefix(src, "ctx.GlobalOption(") || strings.HasPrefix(src, "ctx.SetDefaultVisibilityHidden(") || strings.HasPrefix(src, "ctx.KConfig(") || strings.HasPrefix(src, "ctx.When(api.") {
 					context = "ConfigContext"
 				}
-				wrapped := exampleImports(src) + "func snippet(p *api.Package, ctx *api." + context + ", t, target *api.Target) {\n" + src + "\n}"
+				wrapped := exampleImports(src) + "func snippet(p *api.Package, ctx *api." + context + ", act *api.ActionContext, t, target *api.Target) {\n" + src + "\n}"
 				if strings.HasPrefix(src, "t :=") {
-					wrapped = exampleImports(src) + "func snippet(ctx *api.BuildContext) {\n" + src + "\n_=t\n}"
+					wrapped = exampleImports(src) + "func snippet(ctx *api.BuildContext, act *api.ActionContext) {\n" + src + "\n_=t\n}"
 				}
 				typecheck(t, wrapped)
 			})

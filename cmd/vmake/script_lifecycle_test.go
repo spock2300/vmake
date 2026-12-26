@@ -37,16 +37,13 @@ func Main(p *api.Package) {
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		%s
-		ctx.Target("action").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
+		ctx.AddInstalls("payload", "share/data")
+		ctx.Target("action").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			%s
 			return nil
 		})
 	})
-	p.OnInstall(func(ctx *api.InstallContext) {
-		%s
-		ctx.AddInstalls("payload", "share/data")
-	})
-}`, code("Main"), code("OnConfig"), code("OnConfigureDeps"), code("OnBuild"), code("SetBuildFunc"), code("OnInstall")))
+}`, code("Main"), code("OnConfig"), code("OnConfigureDeps"), code("OnBuild"), code("SetBuildFunc")))
 	writeExtensionFile(t, filepath.Join(project, "payload"), "new")
 	return project
 }
@@ -193,10 +190,7 @@ func Main(ctx *plugin.Context) {
 
 func TestScriptTimeoutCallbackBoundaries(t *testing.T) {
 	for stage, code := range map[string]string{
-		"OnPackage":       `p.OnPackage(func(pkg *api.Package) { for {} })`,
-		"OnApply":         `p.OnConfig(func(ctx *api.ConfigContext) { ctx.Option("opt").SetDefault(true).SetOnApply(func(ctx *api.ConfigContext, val any) { for {} }) })`,
 		"OnConfigureDeps": `p.OnConfigureDeps(func(ctx *api.DepConfigContext) { for {} })`,
-		"Generate":        `p.OnBuild(func(ctx *api.BuildContext) { ctx.Generate(func() error { for {}; return nil }) })`,
 		"GenerateFile":    `p.OnBuild(func(ctx *api.BuildContext) { ctx.GenerateFile("test.h", func() ([]byte, error) { for {}; return nil, nil }) })`,
 		"OnClean":         `p.OnClean(func(ctx *api.CleanContext) { for {} })`,
 		"KConfigRenderText": `p.OnConfig(func(ctx *api.ConfigContext) {
@@ -374,7 +368,7 @@ func Main(ctx *plugin.Context) {
 }
 
 func TestScriptExitFailsBuildAndInstall(t *testing.T) {
-	for _, stage := range []string{"Main", "OnBuild", "OnInstall"} {
+	for _, stage := range []string{"Main", "OnBuild"} {
 		for _, call := range []string{"os.Exit(0)", "os.Exit(1)"} {
 			t.Run(stage+"/"+call, func(t *testing.T) {
 				project := scriptProject(t, stage, call)

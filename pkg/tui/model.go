@@ -1221,7 +1221,7 @@ func (m *Model) hasPresets() bool {
 		return false
 	}
 	entries := m.ed().KConfigs()[m.selectedPkg]
-	return len(entries[0].Presets()) > 0
+	return len(api.BindKConfigSpec(entries[0]).Presets) > 0
 }
 
 func (m *Model) currentPreset() string {
@@ -1238,7 +1238,7 @@ func (m *Model) presetOptions() []string {
 	if !ok || len(entries) == 0 {
 		return nil
 	}
-	return entries[0].Presets()
+	return api.BindKConfigSpec(entries[0]).Presets
 }
 
 func (m *Model) hasEnableToggleRow() bool {

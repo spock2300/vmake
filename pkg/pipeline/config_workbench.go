@@ -429,8 +429,8 @@ func buildCatalogMetadata(ctx *RuntimeContext, interactive bool) (*config.Catalo
 			if node == nil || visErrors[name] != nil {
 				continue
 			}
-			if node.Pkg != nil && node.Pkg.Description() != "" {
-				pkgDescriptions[name] = node.Pkg.Description()
+			if desc := api.BindPackageDescription(node.Pkg); desc != "" {
+				pkgDescriptions[name] = desc
 			}
 			deps[name] = filterVisibleDeps(ctx, node.Deps)
 			if node.Container != "" {
@@ -439,7 +439,7 @@ func buildCatalogMetadata(ctx *RuntimeContext, interactive bool) (*config.Catalo
 			if node.IsLocal() && node.Source != nil {
 				packages = append(packages, config.CatalogPackage{
 					Name:   node.Source.Name,
-					Origin: node.Source.Origin,
+					Remote: node.Source.Remote,
 				})
 			}
 		}

@@ -10,9 +10,10 @@ import (
 
 func TestEffectiveConfigDetachesInputs(t *testing.T) {
 	app := api.NewConfigContext("//app")
-	level := app.Option("level").SetDefault(1)
+	app.Option("level").SetDefault(1)
 	app.Option("debug").SetDefault(false)
-	options := app.GetOptions()
+	options := api.BindConfigOptions(app)
+	level := options["level"]
 	overrides := map[string]map[string]any{"//app": {"debug": true}}
 	ec, err := NewConfigEngine().Eval(EvalInput{
 		Packages:         map[string]PackageSchema{"//app": {Options: options}},
@@ -35,7 +36,7 @@ func TestEffectiveConfigDetachesCallbackViews(t *testing.T) {
 	var filtered map[string]*api.Option
 	var active map[string]bool
 	ec, err := NewConfigEngine().Eval(EvalInput{
-		Packages: map[string]PackageSchema{"//app": {Options: app.GetOptions()}},
+		Packages: map[string]PackageSchema{"//app": {Options: api.BindConfigOptions(app)}},
 		FilterDeps: func(_ string, _ map[string]any, opts map[string]*api.Option) ([]string, error) {
 			filtered = opts
 			return nil, nil
@@ -70,9 +71,9 @@ func TestConfigEngineEvalProvenanceAndViews(t *testing.T) {
 	hostCfg.Option("tool_flag").SetType(api.OptionString).SetDefault("v1")
 
 	allOpts := map[string]map[string]*api.Option{
-		"//app":        appCfg.GetOptions(),
-		"sdk/mod/leaf": leafCfg.GetOptions(),
-		"//tool":       hostCfg.GetOptions(),
+		"//app":        api.BindConfigOptions(appCfg),
+		"sdk/mod/leaf": api.BindConfigOptions(leafCfg),
+		"//tool":       api.BindConfigOptions(hostCfg),
 	}
 	globalOpts, err := api.MergeGlobalOptions(allOpts, []string{"host", "arm-gcc"})
 	if err != nil {
@@ -96,9 +97,9 @@ func TestConfigEngineEvalProvenanceAndViews(t *testing.T) {
 		GlobalOverrides:  map[string]any{"secret": "override-s"},
 		PackageOverrides: map[string]map[string]any{"//app": {"count": 9}},
 		Packages: map[string]PackageSchema{
-			"//app":        {Name: "//app", Local: true, Deps: []string{"sdk/mod/leaf", "//tool"}, Options: appCfg.GetOptions(), ChipProfile: api.ChipProfile{Name: "chip1", PreferredToolchain: "arm-gcc", TargetOS: "none", TargetTriple: "arm-none-eabi"}},
-			"sdk/mod/leaf": {Name: "sdk/mod/leaf", Local: false, Options: leafCfg.GetOptions()},
-			"//tool":       {Name: "//tool", Local: true, Host: true, Options: hostCfg.GetOptions()},
+			"//app":        {Name: "//app", Local: true, Deps: []string{"sdk/mod/leaf", "//tool"}, Options: api.BindConfigOptions(appCfg), ChipProfile: api.ChipProfile{Name: "chip1", PreferredToolchain: "arm-gcc", TargetOS: "none", TargetTriple: "arm-none-eabi"}},
+			"sdk/mod/leaf": {Name: "sdk/mod/leaf", Local: false, Options: api.BindConfigOptions(leafCfg)},
+			"//tool":       {Name: "//tool", Local: true, Host: true, Options: api.BindConfigOptions(hostCfg)},
 		},
 		GlobalOptions:    globalOpts,
 		Roots:            []string{"//app"},
@@ -193,7 +194,7 @@ func TestConfigEngineEvalProvenanceAndViews(t *testing.T) {
 func TestExportRespectsHostGlobalIsolation(t *testing.T) {
 	defs := api.NewConfigContext("//tool")
 	defs.Option("board").SetType(api.OptionString)
-	ec, err := NewConfigEngine().Eval(EvalInput{Packages: map[string]PackageSchema{"//tool": {Name: "//tool", Host: true, Options: defs.GetOptions()}}})
+	ec, err := NewConfigEngine().Eval(EvalInput{Packages: map[string]PackageSchema{"//tool": {Name: "//tool", Host: true, Options: api.BindConfigOptions(defs)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +211,7 @@ func TestPlatformFactsDoNotBecomeDeclaredOptionValues(t *testing.T) {
 		Config: &ConfigFile{Global: &GlobalConfig{Options: map[string]any{"target_os": "linux"}}, Entries: map[string]*EntryConfig{
 			"//app": {Options: map[string]any{"target_os": ""}},
 		}},
-		Packages:        map[string]PackageSchema{"//app": {Name: "//app", Local: true, Options: defs.GetOptions()}},
+		Packages:        map[string]PackageSchema{"//app": {Name: "//app", Local: true, Options: api.BindConfigOptions(defs)}},
 		Order:           []string{"//app"},
 		LookupToolchain: func(string) ToolchainInfo { return ToolchainInfo{Available: true, TargetTriple: "arm-none-eabi"} },
 	})
@@ -251,8 +252,8 @@ func TestConfigEngineSinglePassTopologicalFilterAndConfigureDeps(t *testing.T) {
 	ec, err := NewConfigEngine().Eval(EvalInput{
 		Config: cfg,
 		Packages: map[string]PackageSchema{
-			"//firmware":    {Name: "//firmware", Local: true, Deps: []string{"//board"}, Options: fwCfg.GetOptions()},
-			"//board":       {Name: "//board", Local: true, Deps: []string{"sdk/mod/radio"}, Options: boardCfg.GetOptions()},
+			"//firmware":    {Name: "//firmware", Local: true, Deps: []string{"//board"}, Options: api.BindConfigOptions(fwCfg)},
+			"//board":       {Name: "//board", Local: true, Deps: []string{"sdk/mod/radio"}, Options: api.BindConfigOptions(boardCfg)},
 			"sdk/mod/radio": {Name: "sdk/mod/radio", Local: false},
 		},
 		Roots: []string{"//firmware"},
@@ -304,7 +305,7 @@ func TestConfigEngineMultiOwnerDerivedConflict(t *testing.T) {
 		Packages: map[string]PackageSchema{
 			"//app":  {Name: "//app", Local: true, Deps: []string{"//mid", "//leaf"}},
 			"//mid":  {Name: "//mid", Local: true, Deps: []string{"//leaf"}},
-			"//leaf": {Name: "//leaf", Local: true, Options: leafCfg.GetOptions()},
+			"//leaf": {Name: "//leaf", Local: true, Options: api.BindConfigOptions(leafCfg)},
 		},
 		Roots: []string{"//app"},
 		ConfigureDeps: func(pkg string, ec *EffectiveConfig, active map[string]bool) ([]DerivedWrite, error) {
@@ -331,7 +332,7 @@ func TestConfigEngineMultiOwnerSameValueAllowed(t *testing.T) {
 		Packages: map[string]PackageSchema{
 			"//app":  {Name: "//app", Local: true, Deps: []string{"//mid", "//leaf"}},
 			"//mid":  {Name: "//mid", Local: true, Deps: []string{"//leaf"}},
-			"//leaf": {Name: "//leaf", Local: true, Options: leafCfg.GetOptions()},
+			"//leaf": {Name: "//leaf", Local: true, Options: api.BindConfigOptions(leafCfg)},
 		},
 		Roots: []string{"//app"},
 		ConfigureDeps: func(pkg string, ec *EffectiveConfig, active map[string]bool) ([]DerivedWrite, error) {
@@ -521,7 +522,7 @@ func TestConfigEngineTiersAndChipDiagnostics(t *testing.T) {
 		GlobalOptions:    globalOpts,
 		DefaultToolchain: "host",
 		Packages: map[string]PackageSchema{
-			"//app": {Name: "//app", Local: true, Options: appCfg.GetOptions()},
+			"//app": {Name: "//app", Local: true, Options: api.BindConfigOptions(appCfg)},
 		},
 		Active: map[string]bool{"//app": true},
 	})
@@ -660,7 +661,7 @@ func TestConfigEngineRejectRulesHonorActivePackages(t *testing.T) {
 		Roots:  []string{"//app"},
 		Packages: map[string]PackageSchema{
 			"//app":      {Name: "//app", Local: true},
-			"//fs/fatfs": {Name: "//fs/fatfs", Options: fatfs.GetOptions(), RejectRules: rules},
+			"//fs/fatfs": {Name: "//fs/fatfs", Options: api.BindConfigOptions(fatfs), RejectRules: rules},
 		},
 	})
 	if err != nil {
@@ -675,7 +676,7 @@ func TestConfigEngineRejectRulesHonorActivePackages(t *testing.T) {
 		Roots:  []string{"//app"},
 		Packages: map[string]PackageSchema{
 			"//app":      {Name: "//app", Local: true, Deps: []string{"//fs/fatfs"}},
-			"//fs/fatfs": {Name: "//fs/fatfs", Options: fatfs.GetOptions(), RejectRules: rules},
+			"//fs/fatfs": {Name: "//fs/fatfs", Options: api.BindConfigOptions(fatfs), RejectRules: rules},
 		},
 	})
 	if err != nil {

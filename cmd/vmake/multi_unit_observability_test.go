@@ -28,7 +28,7 @@ func Main(p *api.Package) {
 			SetKind(api.TargetVoid).
 			AddInputs("build.go").
 			AddOutputs(out).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
@@ -174,8 +174,8 @@ int main(void) { printf("PASS_UNIT_TEST\n"); return 0; }
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput("@ub://c_b:b")
-		ctx.Target("a").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("a.out"))
+		t := ctx.Target("a").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("a.out"))
+		_ = t.UseTargetOutput("@ub://c_b:b")
 	})
 }
 `,
@@ -183,8 +183,8 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetOutput("@ua://c_a:a")
-		ctx.Target("b").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("b.out"))
+		t := ctx.Target("b").SetKind(api.TargetVoid).AddOutputs(ctx.BuildPath("b.out"))
+		_ = t.UseTargetOutput("@ua://c_a:a")
 	})
 }
 `,
@@ -320,13 +320,14 @@ func Main(p *api.Package) {
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		out := ctx.BuildPath("boot.bin")
+		algo, _ := ctx.TargetMeta("//common:common", "algo")
 		ctx.Target("boot").
 			SetKind(api.TargetVoid).
 			SetMeta("rtos", false).
-			SetMeta("algo", ctx.TargetMetaString("//common:common", "algo")).
+			SetMeta("algo", algo).
 			AddInputs("build.go").
 			AddNamedOutput("boot", out).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
@@ -352,15 +353,16 @@ func Main(p *api.Package) {
 		out := ctx.BuildPath("app.bin")
 		romfsOut := ctx.BuildPath("romfs.bin")
 		withRomfs := ctx.Bool("with_romfs")
+		algo, _ := ctx.TargetMeta("//common:common", "algo")
 		t := ctx.Target("app").
 			SetKind(api.TargetVoid).
 			SetMeta("diagnostics", ctx.Bool("diagnostics")).
 			SetMeta("board", "k137").
 			SetMeta("slot", 2).
-			SetMeta("algo", ctx.TargetMetaString("//common:common", "algo")).
+			SetMeta("algo", algo).
 			AddInputs("build.go").
 			AddNamedOutput("app", out).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
@@ -392,19 +394,19 @@ func Main(p *api.Package) {
 		appBin := fw.UseTargetOutput("@zzz_app://zzz_app:app", "app")
 		bootBin := fw.UseTargetOutput("@boot://boot:boot", "boot")
 		romfsBin := fw.UseOptionalTargetOutput("@zzz_app://zzz_app:app", "romfs")
-		diag := ctx.TargetMetaBool("@zzz_app://zzz_app:app", "diagnostics")
-		board := ctx.TargetMetaString("@zzz_app://zzz_app:app", "board")
-		slot := ctx.TargetMetaInt("@zzz_app://zzz_app:app", "slot")
-		appAlgo := ctx.TargetMetaString("@zzz_app://zzz_app:app", "algo")
-		bootAlgo := ctx.TargetMetaString("@boot://boot:boot", "algo")
-		bootRTOS := ctx.TargetMetaBool("@boot://boot:boot", "rtos")
+		diag, _ := ctx.TargetMeta("@zzz_app://zzz_app:app", "diagnostics")
+		board, _ := ctx.TargetMeta("@zzz_app://zzz_app:app", "board")
+		slot, _ := ctx.TargetMeta("@zzz_app://zzz_app:app", "slot")
+		appAlgo, _ := ctx.TargetMeta("@zzz_app://zzz_app:app", "algo")
+		bootAlgo, _ := ctx.TargetMeta("@boot://boot:boot", "algo")
+		bootRTOS, _ := ctx.TargetMeta("@boot://boot:boot", "rtos")
 		fw.SetMeta("has_romfs", romfsBin != "").
 			SetMeta("app_algo", appAlgo).
 			SetMeta("boot_algo", bootAlgo).
 			AddInputs("build.go").
 			AddOutputs(out).
-			AddActionInput("summary", fmt.Sprintf("%v|%s|%d|%v|%s|%s|%v", diag, board, slot, romfsBin != "", appAlgo, bootAlgo, bootRTOS)).
-			SetBuildFunc(func(p *api.Package) error {
+			AddActionInput("summary", fmt.Sprintf("%v|%v|%v|%v|%v|%v|%v", diag, board, slot, romfsBin != "", appAlgo, bootAlgo, bootRTOS)).
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if _, err := os.Stat(appBin); err != nil {
 					return err
 				}
@@ -419,7 +421,7 @@ func Main(p *api.Package) {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil {
 					return err
 				}
-				line := fmt.Sprintf("diag=%v board=%s slot=%d romfs=%v appAlgo=%s bootAlgo=%s bootRTOS=%v\n", diag, board, slot, romfsBin != "", appAlgo, bootAlgo, bootRTOS)
+				line := fmt.Sprintf("diag=%v board=%v slot=%v romfs=%v appAlgo=%v bootAlgo=%v bootRTOS=%v\n", diag, board, slot, romfsBin != "", appAlgo, bootAlgo, bootRTOS)
 				return os.WriteFile(out, []byte(line), 0644)
 			})
 		ctx.AddInstalls(out, "fw.txt")
@@ -542,7 +544,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetMetaBool("@zzz_app://zzz_app:does_not_exist", "diagnostics")
+		_, _ = ctx.TargetMeta("@zzz_app://zzz_app:does_not_exist", "diagnostics")
 		ctx.Target("bad_fw").SetKind(api.TargetVoid)
 	})
 }
@@ -565,7 +567,7 @@ func TestMultiUnitOptionalOutputMissingDoesNotLeakUnitDep(t *testing.T) {
 import ("os";"path/filepath";"github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("prod").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+		ctx.Target("prod").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			return os.WriteFile(filepath.Join(ctx.SourceDir(),"ran"),[]byte("prod"),0644)
 		})
 	})
@@ -577,7 +579,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		c := ctx.Target("cons").SetKind(api.TargetVoid)
 		if c.UseOptionalTargetOutput("@prod://prod:prod", "missing")!="" || len(c.Inputs())!=0 {panic("optional output leaked")}
-		c.SetBuildFunc(func(p *api.Package)error{return os.WriteFile(filepath.Join(ctx.SourceDir(),"ran"),[]byte("cons"),0644)})
+		c.SetBuildFunc(func(act *api.ActionContext)error{return os.WriteFile(filepath.Join(ctx.SourceDir(),"ran"),[]byte("cons"),0644)})
 	})
 }
 `,
@@ -657,9 +659,9 @@ func Main(p *api.Package){
   t:=c.Target("image").SetKind(api.TargetVoid)
   if c.Bool("producer") {
    k,ok:=c.KConfigResult("features");if ok&&k.Values["OUTPUT"]=="y" {
-    path:=filepath.Join(c.SourceDir(),"ran");t.AddInputs(filepath.Join(c.SourceDir(),"Kconfig")).AddNamedOutput("artifact",path).SetBuildFunc(func(p *api.Package)error{return os.WriteFile(path,[]byte("built"),0644)})
+    path:=filepath.Join(c.SourceDir(),"ran");t.AddInputs(filepath.Join(c.SourceDir(),"Kconfig")).AddNamedOutput("artifact",path).SetBuildFunc(func(act *api.ActionContext)error{return os.WriteFile(path,[]byte("built"),0644)})
    }
-  } else if t.UseOptionalTargetOutput("@prod://:image","artifact")!="" {path:=filepath.Join(c.SourceDir(),"consumed");t.AddOutputs(path).SetBuildFunc(func(p *api.Package)error{return os.WriteFile(path,[]byte("used"),0644)})}
+  } else if t.UseOptionalTargetOutput("@prod://:image","artifact")!="" {path:=filepath.Join(c.SourceDir(),"consumed");t.AddOutputs(path).SetBuildFunc(func(act *api.ActionContext)error{return os.WriteFile(path,[]byte("used"),0644)})}
  })
 }`,
 		"Kconfig":              "config OUTPUT\n    bool \"Output\"\n    default n\n",
@@ -746,7 +748,7 @@ func Main(p *api.Package) {
 		ctx.SetHostPackage(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetMetaBool("@target://target_app:app", "flag")
+		_, _ = ctx.TargetMeta("@target://target_app:app", "flag")
 		ctx.Target("reader").SetKind(api.TargetVoid)
 	})
 }
@@ -755,7 +757,7 @@ func Main(p *api.Package) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.TargetMetaBool("@target://target_app:app_test", "secret")
+		_, _ = ctx.TargetMeta("@target://target_app:app_test", "secret")
 		ctx.Target("reader").SetKind(api.TargetVoid)
 	})
 }
@@ -766,11 +768,11 @@ func Main(p *api.Package) {
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "host_err")
 	if code == 0 || !strings.Contains(stdout+stderr, "cannot depend on non-host target") {
-		t.Fatalf("expected host direction error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr)
+		t.Fatalf("expected host direction error for TargetMeta, code=%d out=%s err=%s", code, stdout, stderr)
 	}
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "test_err")
 	if code == 0 || !strings.Contains(stdout+stderr, "cannot reference test target") {
-		t.Fatalf("expected test target error for TargetMetaBool, code=%d out=%s err=%s", code, stdout, stderr)
+		t.Fatalf("expected test target error for TargetMeta, code=%d out=%s err=%s", code, stdout, stderr)
 	}
 }
 

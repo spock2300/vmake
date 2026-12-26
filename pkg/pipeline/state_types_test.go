@@ -48,7 +48,9 @@ func TestStaticFactsAreIsolatedFromReaders(t *testing.T) {
 	ctx.AllOptions()[pkg]["feature_a"].SetDefault("one")
 	ctx.PackageOptions(pkg)["feature_b"].SetDefault("two")
 	ctx.GlobalOptions()["jobs"].SetDefault(99)
-	ctx.KConfigs()[pkg][0].SelectPreset("full").Presets()[0] = "full"
+	cloned := ctx.KConfigs()[pkg][0]
+	cloned.SetDefaultPreset("full").AddPreset("extra")
+	api.BindKConfigSpec(cloned).Presets[0] = "full"
 	_, opt, err := ResolveSetPackageOption(ctx, pkg, "level")
 	if err != nil {
 		t.Fatal(err)
@@ -62,8 +64,9 @@ func TestStaticFactsAreIsolatedFromReaders(t *testing.T) {
 	if got := facts.globalOptions["jobs"].Default(); got != 4 {
 		t.Errorf("jobs was changed to %v through a reader", got)
 	}
-	if entry.SelectedPreset() != "" || entry.Presets()[0] != "tiny" {
-		t.Errorf("shared preset changed to %q, choices=%v", entry.SelectedPreset(), entry.Presets())
+	origSpec := api.BindKConfigSpec(entry)
+	if origSpec.DefaultPreset != "" || len(origSpec.Presets) != 1 || origSpec.Presets[0] != "tiny" {
+		t.Errorf("shared preset changed to %q, choices=%v", origSpec.DefaultPreset, origSpec.Presets)
 	}
 }
 
@@ -172,8 +175,8 @@ func TestLoadedWorkspaceRunsOnConfigOnceAndNeverMutatesGraph(t *testing.T) {
 	if gotB := plan.Units["unit_b"].Ctx.kconfigPresetFor("//app"); gotB != "full" {
 		t.Fatalf("unit_b preset = %q, want full", gotB)
 	}
-	if sharedPreset := ws.staticFacts.kconfigs["//app"][0].SelectedPreset(); sharedPreset != "" {
-		t.Fatalf("shared KConfigEntry.SelectedPreset was mutated to %q, want empty", sharedPreset)
+	if sharedPreset := api.BindKConfigSpec(ws.staticFacts.kconfigs["//app"][0]).DefaultPreset; sharedPreset != "tiny" {
+		t.Fatalf("shared KConfigEntry.DefaultPreset was mutated to %q, want tiny", sharedPreset)
 	}
 }
 

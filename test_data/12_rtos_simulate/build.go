@@ -17,26 +17,29 @@ func Main(p *api.Package) {
 	})
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("firmware").SetKind(api.TargetBinary).SetDefault(true).
+		fw := ctx.Target("firmware").SetKind(api.TargetBinary).SetDefault(true).
 			AddFiles("src/*.c").
 			AddIncludes("include").
-			AddCFlags(
-				ctx.Select("optimize", map[string]string{"O0": "-O0", "O2": "-O2", "Os": "-Os"}),
-				ctx.If("debug", "-g"),
-			).
+			AddCFlags("-"+ctx.String("optimize")).
 			AddLdFlags(
 				"-Wl,--print-memory-usage",
 				"-nostartfiles",
 			).
 			UseRequires().
-			UseDependencyLinkerScript().
 			AddPostLinkHex().
 			AddPostLinkBin().
 			AddPostLinkSize()
+		if ctx.Bool("debug") {
+			fw.AddCFlags("-g")
+		}
+		fw.SetLinkerScript(fw.UseTargetOutput("//chip_sim:linker", "linker_script"))
 
-		ctx.Target("test_runner").SetKind(api.TargetBinary).SetDefault(false).
+		tr := ctx.Target("test_runner").SetKind(api.TargetBinary).SetDefault(false).
 			AddFiles("src/*.c").
 			AddIncludes("include").
-			AddCFlags("-DUNIT_TEST", "-Wall", ctx.If("debug", "-g"))
+			AddCFlags("-DUNIT_TEST", "-Wall")
+		if ctx.Bool("debug") {
+			tr.AddCFlags("-g")
+		}
 	})
 }

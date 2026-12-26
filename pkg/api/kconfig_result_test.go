@@ -16,7 +16,8 @@ func TestKConfigResultIsAttachedAndRead(t *testing.T) {
 
 func TestKConfigRenderTextWithoutHook(t *testing.T) {
 	entry := &KConfigEntry{}
-	if got := BindKConfigHooks(entry).RenderText(nil, "text"); got.Text != "text" {
-		t.Errorf("RenderText = %q, want text", got.Text)
+	got, err := BindKConfigRenderText(entry, nil, "text")
+	if err != nil || got.Text != "text" {
+		t.Errorf("RenderText = (%q, %v), want (text, nil)", got.Text, err)
 	}
 }

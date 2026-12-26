@@ -20,14 +20,14 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).
 			AddPostLink("objcopy", "--only-keep-debug", "{output}", "{output}.debug").
-			AddPostLinkOutputs("{output}.debug").AddPostLinkHex()
+			AddOutputs("{output}.debug").AddPostLinkHex()
 	})
 }
 `
 	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := LoadBuildScript(Source{Name: "postlink-test", Path: path, Dir: dir, Origin: api.SourceLocal})
+	pkg, err := LoadBuildScript(Source{Name: "postlink-test", Path: path, Dir: dir, Remote: false})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := res.Targets["app"].PostLinkOutputs()
+	got := api.BindTargetPostLinkOutputs(res.Targets["app"])
 	want := []string{"{output}.debug", "{output}.hex"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("outputs=%v, want %v", got, want)

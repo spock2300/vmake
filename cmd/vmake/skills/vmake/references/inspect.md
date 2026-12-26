@@ -23,11 +23,10 @@ declarations are allowed. File writes/deletes/mkdir/symlink/rename, `os/exec`,
 (non-zero exit; `inspect` emits `VMAKE_E_INSPECT`). `os.Process` signal/wait
 methods (including `exec.Cmd.Process` populated through JSON), host writes via
 `net/http` `Request`/`Response`/`Header` (`ParseMultipartForm`, `Write`,
-`WriteProxy`) or template `Execute`/`Parse*`, all `toolchain.Manager` methods
-(including `RegisterRepo`/`SelectToolchain`, which cannot install or extract),
+`WriteProxy`) or template `Execute`/`Parse*`,
 `log.Logger` fatal methods, API host execution/writes from zero-value contexts
 or a `BuildContext` saved after `OnBuild` returns (including background
-goroutines) are rejected the same way. Pure HTTP data methods match standard
+goroutines) are rejected the same way (`github.com/spock2300/vmake/pkg/toolchain` is unmounted from build scripts altogether). Pure HTTP data methods match standard
 `net/http` semantics (`Header` canonicalization/Clone, BasicAuth, cookies,
 memory form parsing, `Method*`/`Status*` constants, `Request.Clone(ctx)`/
 `WithContext(ctx)`, pure interfaces and concrete `http.Transport`/`cookiejar`
@@ -40,9 +39,9 @@ are wrapped. A violation in a background goroutine can end the process with a
 Go panic stack trace (non-zero, containing `read-only inspection`). Query-time trust checks are read-only:
 `--yes` cannot write `trust.json`; run `vmake repo trust` separately. This is an
 interpreter capability limit, not an OS sandbox; query only trusted projects,
-and move side effects into `SetBuildFunc`, deferred generators, `OnInstall` or
+and move side effects into `SetBuildFunc`, deferred generators, or
 `OnClean` for real builds. `OnBuild` must stay pure: declare targets and deferred actions
-(`ctx.WriteBuildFile`, `ctx.GenerateFile`, `ctx.Generate`, `SetBuildFunc`)
+(`ctx.WriteBuildFile`, `ctx.GenerateFile`, `SetBuildFunc`)
 instead of writing files or running commands directly. A host package with non-void targets can have its `OnBuild` called twice: once with the compiler-independent layout, then with the installed compiler's layout if the directory changes. Use the reported named outputs; they come from the final declaration. Neither pass executes `SetBuildFunc`. The model is a
 declaration-time view, not a build plan: the target `files` field keeps the
 declared patterns, and `cFlags`/`cxxFlags`/`ldFlags` keep the declared flag
@@ -95,7 +94,7 @@ when static definitions suffice. Exit codes: 0 when all requests succeed, 1
 when any request returns `status: "error"` (subsequent requests still run), and
 2 on CLI, JSON, protocol, or duplicate-`id` errors.
 
-`--no-targets` skips `OnBuild` target declaration for every package. On multi-unit configs without `--unit`, default target-aware inspection evaluates the active unit closure rooted at `install: true` units plus upstream producers transitively referenced via declarative `OnConfig` `RequireUnit`/`RequireUnitIf`, `OnConfigureDeps` `RequireUnit`, or active cross-unit `UseTargetOutput` edges, listing unreferenced `install: false` units in `data.inactiveUnits`; under `--no-targets`, cross-unit `OnBuild` edges are not evaluated, so `data.units` uses the `RequireUnit`/`RequireUnitIf` closure when declared (still populating `data.inactiveUnits`) and falls back to all declared units in declaration order otherwise. With `--unit`, the named units (including `install: false` units) are inspected; omit `--no-targets` to include upstream artifact producers. An unknown option key in any evaluated unit fails inspection. A missing optional output does not pull that producer into the selection.
+`--no-targets` skips `OnBuild` target declaration for every package. On multi-unit configs without `--unit`, default target-aware inspection evaluates the active unit closure rooted at `install: true` units plus upstream producers transitively referenced via declarative `OnConfig` `RequireUnit` (including conditional `ctx.When(..., func(ctx *api.ConfigContext) { ctx.RequireUnit(...) })`), `OnConfigureDeps` `RequireUnit`, or active cross-unit `UseTargetOutput` edges, listing unreferenced `install: false` units in `data.inactiveUnits`; under `--no-targets`, cross-unit `OnBuild` edges are not evaluated, so `data.units` uses the `RequireUnit` closure when declared (still populating `data.inactiveUnits`) and falls back to all declared units in declaration order otherwise. With `--unit`, the named units (including `install: false` units) are inspected; omit `--no-targets` to include upstream artifact producers. An unknown option key in any evaluated unit fails inspection. A missing optional output does not pull that producer into the selection.
 `data.packages[].targets` is omitted and no `VMAKE_W_TARGET_DECLARE`
 diagnostics are produced; package, option, graph, source-presence and directory
 data are still reported.
@@ -304,8 +303,8 @@ Failure (no `data`, exit 1):
 `globalCFlags`, `globalCxxFlags`, `globalLdFlags`, `globalLinks` and
 `globalDefines` are additive schemaVersion 1 arrays and are omitted when empty.
 The four flag arrays concatenate the matching `AddGlobal*` calls from needed
-packages in package resolution order; within one package, `OnConfig`
-declarations precede its `OnApply` declarations. Values are copied verbatim and
+packages in package resolution order; within one package, unconditional and
+`ctx.When(...)` declarations follow their `OnConfig` declaration order. Values are copied verbatim and
 in declaration order: not sorted, shell-split, variable-expanded or
 de-duplicated, so a flag declared twice appears twice. Packages pruned by
 `FilterDeps` contribute nothing, matching the build.
@@ -324,13 +323,12 @@ package is spelled `git` under `vmake deps status --json`),
 `repo`/`version`/`commit`/`url`, local `path`, absolute `sourceDir` (the
 inspected source root: the layout checkout for materialized registry/native
 packages, the link path for linked packages, and the package/wrapper directory
-only when the expected tree is missing), `packageDir` (the layout package root: `RecipeDir()` for local/native
-packages, the materialized or linked checkout for registry packages), `srcDir`
-(the materialized or linked source tree `ctx.SourceDir()`),
+only when the expected tree is missing), `packageDir` (`RecipeDir()` across local, native, and registry packages — the directory containing `build.go`), `srcDir`
+(the upstream source tree `ctx.SourceDir()`: materialized or linked checkout for `SetGit` and registry packages, equal to `packageDir` for plain in-place packages),
 optional `linked`/`linkPath` for `pkg link` packages (version is then
 `0.0.0-local` and commit is the linked tree HEAD), `description`, `toolchain`, `platform` (`{targetOs, targetTriple}` resolved for that package; `targetOs` is the host OS when unset), `options` (effective values), optional `derivedFrom` (`option -> upstreamPackage` or `"@<unit>:<package>"` from `OnConfigureDeps`), optional `explicitScope` (`option -> "unit" | "cli"`), `optionDefs`
 (object keyed by option name with `{type, default?, min?, max?, showIf?, description?,
-values?, group?, internal?, advanced?}`), optional `rejectRules` (`[{condition, reason}]` from `ctx.RejectIf`), optional `unitRequires` (`[{condition?, units}]` from `ctx.RequireUnit` / `ctx.RequireUnitIf`), and `targets` (needed packages that declare targets;
+values?, group?, internal?, advanced?}`), optional `rejectRules` (`[{condition, reason}]` from `ctx.RejectIf`), optional `unitRequires` (`[{condition?, units}]` from `ctx.RequireUnit`, unconditional or inside `ctx.When`), and `targets` (needed packages that declare targets;
 omitted for every package with `--no-targets`). `sourcePresent` is false when
 the expected source tree is missing or empty; that package also gets a
 `VMAKE_W_SOURCE_MISSING` warning when it is needed.
@@ -367,9 +365,8 @@ than emitted as an empty value. Intra-unit `UseTargetOutput` edges appear in
 `installs` lists the package-level `AddInstalls` entries `{source, dest}`
 declared by `OnBuild`; every target of that package carries the
 same entries, because the API does not associate extra install items with a
-target. `source` is as declared (usually relative to the package build source root; use an absolute `ctx.SourceDir()` path for a local/native `SetGit` checkout) and `dest`
-is relative to the install prefix. `OnInstall` does not run during inspection,
-so entries declared there are absent.
+target. `source` is as declared (relative to `RecipeDir()` across all package origins; use `ctx.SourcePath(...)` for an upstream `SetGit` or registry checkout) and `dest`
+is relative to the install prefix.
 
 `installPath` is the predicted prefix-relative slash-separated artifact path
 using `installDir` or the kind default (`bin`/`lib`), for example `bin/app` or

@@ -166,7 +166,7 @@ import (
 func Main(p *api.Package) {
 	p.AddRequires("//lib", "//bad")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
+		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error {
 			return os.WriteFile("compiled_marker.txt", []byte("ran"), 0644)
 		})
 	})
@@ -181,7 +181,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("bad").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
+		c.Target("bad").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error {
 			return os.WriteFile("compiled_marker.txt", []byte("ran"), 0644)
 		})
 	})
@@ -190,10 +190,8 @@ func Main(p *api.Package) {
 	writeProjectFile(t, filepath.Join(project, "lib", "build.go"), fmt.Sprintf(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit(%q)
-		p.AddPatches("fix.patch")
-	})
+	p.SetGit(%q)
+	p.AddPatches("fix.patch")
 	p.OnBuild(func(c *api.BuildContext) {
 		c.Target("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
 	})
@@ -230,10 +228,8 @@ func makeTargetVisibilitySentinel(t *testing.T, withSetGit, seedBuild bool) visi
 		writeProjectFile(t, filepath.Join(project, "lib", "build.go"), fmt.Sprintf(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit(%q)
-		p.AddPatches("fix.patch")
-	})
+	p.SetGit(%q)
+	p.AddPatches("fix.patch")
 	p.OnBuild(func(c *api.BuildContext) {
 		c.Target("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
 	})
@@ -259,7 +255,7 @@ import (
 func Main(p *api.Package) {
 	`+appRequires+`
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("app").SetKind(api.TargetVoid).AddDeps("//hal:hal").SetBuildFunc(func(*api.Package) error {
+		c.Target("app").SetKind(api.TargetVoid).AddDeps("//hal:hal").SetBuildFunc(func(*api.ActionContext) error {
 			return os.WriteFile("compiled_marker.txt", []byte("ran"), 0644)
 		})
 		c.Target("app_test").SetKind(api.TargetBinary).SetTest(true).AddFiles("test.c")
@@ -276,7 +272,7 @@ import (
 func Main(p *api.Package) {
 	p.AddRequires("//hal")
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("core").SetKind(api.TargetVoid).AddDeps("//hal:hal").SetBuildFunc(func(*api.Package) error {
+		c.Target("core").SetKind(api.TargetVoid).AddDeps("//hal:hal").SetBuildFunc(func(*api.ActionContext) error {
 			return os.WriteFile("compiled_marker.txt", []byte("ran"), 0644)
 		})
 	})
@@ -290,7 +286,7 @@ import (
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
 		c.Target("hal").SetKind(api.TargetStatic).AddFiles("h.c")
-		c.Target("hal_void").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error {
+		c.Target("hal_void").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error {
 			return os.WriteFile("compiled_marker.txt", []byte("ran"), 0644)
 		})
 	})
@@ -718,13 +714,13 @@ func Main(p *api.Package) {
 	p.AddRequires("//lib")
 	p.OnBuild(func(c *api.BuildContext) {
 		_ = os.WriteFile("onbuild_marker.txt", []byte("ran"), 0644)
-		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		c.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`)
 	writeProjectFile(t, filepath.Join(project, "lib", "build.go"), fmt.Sprintf(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) { p.SetGit(%q) })
+	p.SetGit(%q)
 	p.OnBuild(func(c *api.BuildContext) {
 		c.Target("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
 	})

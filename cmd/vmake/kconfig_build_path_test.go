@@ -22,11 +22,11 @@ import ("os"; "fmt"; "github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) {
  p.OnConfig(func(c *api.ConfigContext){c.KConfig("cfg").SetRoot(".").SetBuildConfigPath("kconfig/.config")})
  p.OnBuild(func(ctx *api.BuildContext){
-  ctx.Target("report").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-   result,_:=ctx.KConfigResult("cfg")
-   data,err:=os.ReadFile(ctx.BuildPath("kconfig/.config")); if err!=nil{return err}
+  ctx.Target("report").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+   result,_:=act.KConfigResult("cfg")
+   data,err:=os.ReadFile(act.BuildPath("kconfig/.config")); if err!=nil{return err}
    if string(data)!=fmt.Sprintf("CONFIG_MODE=%q\n",result.Values["MODE"]) {return fmt.Errorf("config mismatch: %s",data)}
-   return os.WriteFile(ctx.BuildPath("report"),[]byte(result.Values["MODE"]),0644)
+   return os.WriteFile(act.BuildPath("report"),[]byte(result.Values["MODE"]),0644)
   })
  })
 }`,
@@ -73,8 +73,8 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
  p.OnConfig(func(c *api.ConfigContext){ c.KConfig("cfg").SetBuildConfigPath(".config") })
  p.OnBuild(func(c *api.BuildContext){
-  c.Target("gen").SetKind(api.TargetVoid).AddInputs(c.BuildPath(".config")).AddOutputs(c.BuildPath("mode")).SetBuildFunc(func(pkg *api.Package)error{
-   return api.CopyFile(c.BuildPath(".config"),c.BuildPath("mode"))
+  c.Target("gen").SetKind(api.TargetVoid).AddInputs(c.BuildPath(".config")).AddOutputs(c.BuildPath("mode")).SetBuildFunc(func(act *api.ActionContext)error{
+   return api.CopyFile(act.BuildPath(".config"),act.BuildPath("mode"))
   })
  })
 }`,
@@ -85,7 +85,7 @@ func Main(p *api.Package) {
  p.OnBuild(func(c *api.BuildContext){
   t:=c.Target("app").SetKind(api.TargetVoid)
   input:=t.UseTargetOutput("//lib:gen")
-  t.AddOutputs(c.BuildPath("report")).SetBuildFunc(func(pkg *api.Package)error{ return api.CopyFile(input,c.BuildPath("report")) })
+  t.AddOutputs(c.BuildPath("report")).SetBuildFunc(func(act *api.ActionContext)error{ return api.CopyFile(input,act.BuildPath("report")) })
  })
 }`,
 	})
@@ -128,9 +128,9 @@ import("os";"github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) {
  p.OnConfig(func(c *api.ConfigContext){ c.KConfig("cfg").SetRoot(".").SetBuildConfigPath(".config").SetSeed(func()string{ data,err:=os.ReadFile("seed.config");if err!=nil{panic(err)};return string(data) }) })
  p.OnBuild(func(c *api.BuildContext){
-  c.Target("show").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package)error{
-   r,_:=c.KConfigResult("cfg")
-   return os.WriteFile(c.BuildPath("report"),[]byte(r.Values["MODE"]),0644)
+  c.Target("show").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext)error{
+   r,_:=act.KConfigResult("cfg")
+   return os.WriteFile(act.BuildPath("report"),[]byte(r.Values["MODE"]),0644)
   })
  })
 }`,

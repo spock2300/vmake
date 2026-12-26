@@ -100,8 +100,8 @@ func TestExtendChipChoiceDoesNotMutateAllOptionsOrLeakPrunedPackages(t *testing.
 	if err := collectChipProfiles(ctx); err != nil {
 		t.Fatal(err)
 	}
-	pkgOpt := chipOption("chip-a").SetGroup(api.GroupGlobal)
-	prunedOpt := (&api.Option{}).SetType(api.OptionChoice).SetValues("chip-pruned").SetGroup(api.GroupGlobal)
+	pkgOpt := api.BindMarkGlobalOption(chipOption("chip-a"))
+	prunedOpt := api.BindMarkGlobalOption((&api.Option{}).SetType(api.OptionChoice).SetValues("chip-pruned"))
 	ctx.facts().options = map[string]map[string]*api.Option{
 		"chip-a":      {api.ChipOptionName: pkgOpt},
 		"chip-pruned": {api.ChipOptionName: prunedOpt},

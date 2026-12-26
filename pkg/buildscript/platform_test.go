@@ -19,19 +19,19 @@ func TestScriptHostSelection(t *testing.T) {
 	}
 	write("build.go", `package main
 import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) { p.SetName(hostName()) }
+func Main(p *api.Package) { p.SetDescription(hostName()) }
 `)
 	selected := "host_" + runtime.GOOS + "_" + runtime.GOARCH + ".go"
 	write(selected, "package main\nfunc hostName() string { return \"host\" }\n")
 	write("other.go", "//go:build !"+runtime.GOOS+"\n\npackage main\nfunc hostName() string { return \"other\" }\n")
 	write("cgo.go", "//go:build cgo\n\npackage main\nfunc hostName() string { return \"cgo\" }\n")
-	src := Source{Name: "script", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	src := Source{Name: "script", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 	pkg, err := LoadBuildScript(src)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if api.BindPackageInfo(pkg).Name != "host" {
-		t.Fatalf("loaded name = %s", api.BindPackageInfo(pkg).Name)
+	if api.BindPackageDescription(pkg) != "host" {
+		t.Fatalf("loaded description = %s", api.BindPackageDescription(pkg))
 	}
 	files, err := ListGoFiles(dir)
 	if err != nil {
@@ -62,7 +62,7 @@ func TestLoadPackageSourceLogicalNames(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(nested, "build.go"), []byte("package main\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	src, err := LoadPackageSource(dir, "repo/parent", "nested/child", api.SourceRemote)
+	src, err := LoadPackageSource(dir, "repo/parent", "nested/child", true)
 	if err != nil {
 		t.Fatal(err)
 	}

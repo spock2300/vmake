@@ -833,7 +833,7 @@ func ShortCommit(c string) string {
 // remote BuildKey and the materialized tree identity (patch changes recreate
 // the tree instead of stacking on stale modifications).
 func PatchSetHash(pkg *api.Package) (string, error) {
-	patches := pkg.GetPatches()
+	patches := pkg.Patches()
 	if len(patches) == 0 {
 		return "", nil
 	}
@@ -841,7 +841,7 @@ func PatchSetHash(pkg *api.Package) (string, error) {
 	for _, p := range patches {
 		data, err := os.ReadFile(filepath.Join(pkg.RecipeDir(), p))
 		if err != nil {
-			return "", fmt.Errorf("read patch %s for %s: %w", p, pkg.FullName(), err)
+			return "", fmt.Errorf("read patch %s for %s: %w", p, api.BindPackageFullName(pkg), err)
 		}
 		fmt.Fprintf(h, "%s\x00", p)
 		h.Write(data)

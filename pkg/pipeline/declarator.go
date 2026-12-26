@@ -377,7 +377,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 		})
 		if c.strictDraft && err == nil && buildCtx != nil && tc != nil {
 			demand := packageToolDemand(u.Ctx, pkgName)
-			if final := demand.WithTargets(buildCtx.GetTargets()); final != demand {
+			if final := demand.WithTargets(api.BindBuildContextTargets(buildCtx)); final != demand {
 				_, err = installedTools.bind(u.Ctx.toolchains(), tc.Name, final)
 			}
 		}

@@ -46,18 +46,18 @@ func Main(p *api.Package) {
 		c.Target("part").SetKind(api.TargetStatic).AddFiles("part.c")
 		out := c.BuildPath("tool.txt")
 		c.Target("probe").SetKind(api.TargetVoid).AddDeps("part").AddInputs("build.go").AddOutputs(out).SetInstall(true).
-			SetBuildFunc(func(_ *api.Package) error {
-				f, err := os.OpenFile(filepath.Join(c.RecipeDir(), "runs"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+			SetBuildFunc(func(act *api.ActionContext) error {
+				f, err := os.OpenFile(filepath.Join(act.RecipeDir(), "runs"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 				if err != nil { return err }
 				defer f.Close()
 				if _, err := f.WriteString("x"); err != nil { return err }
-				data, err := exec.Command(c.Env()[%q], "--emit").Output()
+				data, err := exec.Command(act.Env()[%q], "--emit").Output()
 				if err != nil { return err }
 				return os.WriteFile(out, data, 0644)
 			})
 		untouched := c.BuildPath("opaque.txt")
 		c.Target("opaque").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(untouched).
-			SetBuildFunc(func(_ *api.Package) error { return os.WriteFile(untouched, []byte("opaque"), 0644) })
+			SetBuildFunc(func(_ *api.ActionContext) error { return os.WriteFile(untouched, []byte("opaque"), 0644) })
 	})
 }`, name),
 			})

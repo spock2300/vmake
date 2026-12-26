@@ -10,27 +10,29 @@ type InstallItem struct {
 	Dest string
 }
 
-type InstallFilterFunc func(path string, isTargetOutput bool) bool
+type InstallFilterFunc = func(path string, isTargetOutput bool) bool
 
-type InstallItemHolder struct {
+type installItemHolder struct {
 	ownerPkg string
+	ownerCtx *BuildContext
 	items    []InstallItem
-	filter   InstallFilterFunc
+	filter   func(path string, isTargetOutput bool) bool
 }
 
-func (h *InstallItemHolder) AddInstalls(src, dest string) *InstallItemHolder {
+func (h *installItemHolder) addInstalls(src, dest string) {
+	if h.ownerCtx != nil {
+		h.ownerCtx.requireMutable("AddInstalls")
+	}
 	if err := fs.ValidateInstallDestination(dest); err != nil {
 		fatalScript(h.ownerPkg, "AddInstalls", "%w", err)
 	}
 	h.items = append(h.items, InstallItem{Src: src, Dest: dest})
-	return h
 }
 
-func (h *InstallItemHolder) GetInstallItems() []InstallItem {
-	return h.items
-}
-
-func (h *InstallItemHolder) SetInstallFilter(filter InstallFilterFunc) *InstallItemHolder {
+func (h *installItemHolder) setInstallFilter(filter func(path string, isTargetOutput bool) bool) {
+	if h.ownerCtx != nil {
+		h.ownerCtx.requireMutable("SetInstallFilter")
+	}
 	h.filter = filter
 	if filter != nil {
 		h.filter = func(path string, isTargetOutput bool) bool {
@@ -38,9 +40,4 @@ func (h *InstallItemHolder) SetInstallFilter(filter InstallFilterFunc) *InstallI
 			return filter(path, isTargetOutput)
 		}
 	}
-	return h
-}
-
-func (h *InstallItemHolder) GetInstallFilter() InstallFilterFunc {
-	return h.filter
 }

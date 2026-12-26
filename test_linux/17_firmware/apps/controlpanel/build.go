@@ -6,13 +6,12 @@ func Main(p *api.Package) {
 	p.AddRequires("//libs/libcore", "//libs/libnet")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		libcoreSo := ctx.DepOutput("//libs/libcore:core")
-		libnetSo := ctx.DepOutput("//libs/libnet:net")
-
-		ctx.Target("controlpanel").
+		t := ctx.Target("controlpanel").
 			SetKind(api.TargetBinary).
 			AddFiles("src/*.c").
-			AddDeps("//libs/libcore:core", "//libs/libnet:net").
-			AddLdFlags(libcoreSo, libnetSo, "-Wl,-rpath=/usr/lib")
+			AddDeps("//libs/libcore:core", "//libs/libnet:net")
+		libcoreSo := t.UseTargetOutput("//libs/libcore:core")
+		libnetSo := t.UseTargetOutput("//libs/libnet:net")
+		t.AddLdFlags(libcoreSo, libnetSo, "-Wl,-rpath=/usr/lib")
 	})
 }

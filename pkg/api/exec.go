@@ -43,18 +43,18 @@ func runScriptInDir(pkgName, dir string, scope func(string, func()), fn func()) 
 	execInDir(pkgName, dir, scope, func() { scriptwatch.Run(fn) })
 }
 
-func BindRunTargetCallback(pkg *Package, dir string, fn func(*Package) error) (err error) {
+func BindRunTargetCallback(pkg *Package, dir string, act *ActionContext, fn ActionFunc) (err error) {
 	var scope func(string, func())
+	var pkgName string
 	if pkg != nil {
 		scope = pkg.scriptScope
+		pkgName = pkg.fullName()
+	} else if act != nil {
+		pkgName = act.PackageName()
 	}
 	if runErr := scriptcall.Run(func() {
-		runScriptInDir(pkg.FullName(), dir, scope, func() { err = fn(BindPackageSnapshot(pkg)) })
+		runScriptInDir(pkgName, dir, scope, func() { err = fn(act) })
 	}); runErr != nil {
-		pkgName := ""
-		if pkg != nil {
-			pkgName = pkg.FullName()
-		}
 		err = normalizeScriptPanic(pkgName, runErr)
 	}
 	return err

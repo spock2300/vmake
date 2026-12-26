@@ -18,7 +18,7 @@ func modalMouseClick(x, y int) tea.MouseMsg {
 
 func modalKConfigModel(t *testing.T) *Model {
 	t.Helper()
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{Entries: map[string]*config.EntryConfig{
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{Entries: map[string]*config.EntryConfig{
 		"linux": {KConfig: "CONFIG_NET=y\n"},
 	}})
 	m.language = languageEnglish

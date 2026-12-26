@@ -44,7 +44,7 @@ func TestBuildConfigEffectiveAxesAndToolchain(t *testing.T) {
 			if test.declareGlobals {
 				options.GlobalOption(api.ToolchainOptionName).SetType(api.OptionChoice).SetDefault("first").SetValues("first", "host", "configured", "selected")
 			}
-			ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}}}
+			ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": api.BindConfigOptions(options)}}}
 			for name, value := range test.configuredAxes {
 				ctx.Config.Global.Options[name] = value
 			}
@@ -81,7 +81,7 @@ func TestProjectGlobalValuesPreserveExplicitValues(t *testing.T) {
 	options.GlobalOption("enabled").SetType(api.OptionBool).SetDefault(true)
 	options.GlobalOption("count").SetType(api.OptionInt).SetDefault(7)
 	options.GlobalOption("unset").SetType(api.OptionString).SetDefault("default")
-	ctx := &RuntimeContext{Config: emptyConfig(), staticFacts: &staticPackageFacts{globalOptions: options.GetOptions()}}
+	ctx := &RuntimeContext{Config: emptyConfig(), staticFacts: &staticPackageFacts{globalOptions: api.BindConfigOptions(options)}}
 	ctx.Config.Global.Options = map[string]any{"text": "", "enabled": false, "count": 0, "unset": nil}
 	want := map[string]any{"text": "", "enabled": false, "count": 0, "unset": "default"}
 	if got := ProjectGlobalValues(ctx); !reflect.DeepEqual(got, want) {
@@ -106,7 +106,7 @@ func TestProjectPlatformDefaultsAndOverrides(t *testing.T) {
 			options := api.NewConfigContext("app")
 			options.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none")
 			options.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString).SetDefault("arm-none-eabi")
-			ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}, globalOptions: options.GetOptions()}}
+			ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": api.BindConfigOptions(options)}, globalOptions: api.BindConfigOptions(options)}}
 			ctx.Config.Global.Options = test.values
 			platform, err := ProjectPlatform(ctx)
 			if err != nil {
@@ -142,7 +142,7 @@ func TestResolvedGlobalValuesPreservePackageOverrides(t *testing.T) {
 	options := api.NewConfigContext("app")
 	options.GlobalOption("global").SetType(api.OptionString).SetDefault("default")
 	options.Option("local").SetType(api.OptionString).SetDefault("local default")
-	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}}}
+	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": api.BindConfigOptions(options)}}}
 	config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{"global": "package override"}})
 	values, err := PackageConfigValues(ctx, "app", map[string]any{"global": "resolved", "local": "global default"})
 	if err != nil {

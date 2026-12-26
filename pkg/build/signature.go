@@ -27,6 +27,7 @@ const actionRecordVersion = 5
 type fileState struct {
 	Path    string `json:"path"`
 	Hash    string `json:"hash,omitempty"`
+	Link    string `json:"link,omitempty"`
 	Size    int64  `json:"size,omitempty"`
 	ModTime int64  `json:"mtime,omitempty"`
 	Mode    uint32 `json:"mode"`
@@ -186,22 +187,68 @@ func fingerprintFiles(cache *fileHashCache, workDir string, paths []string, stat
 		return nil, err
 	}
 	states := make([]fileState, 0, len(resolved))
-	for _, path := range resolved {
-		info, err := statRegularFile(path)
-		if err != nil {
-			return nil, err
-		}
-		state := fileState{Path: path, Mode: uint32(info.Mode())}
-		if statAll || statSet[path] {
+	appendRegular := func(filePath string, info os.FileInfo, useStat bool) error {
+		state := fileState{Path: filePath, Mode: uint32(info.Mode())}
+		if useStat {
 			state.Size = info.Size()
 			state.ModTime = info.ModTime().UnixNano()
 		} else {
-			state.Hash, err = cache.hash(path, info)
-			if err != nil {
-				return nil, err
+			hash, hashErr := cache.hash(filePath, info)
+			if hashErr != nil {
+				return hashErr
 			}
+			state.Hash = hash
 		}
 		states = append(states, state)
+		return nil
+	}
+	for _, rootPath := range resolved {
+		info, err := os.Stat(rootPath)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode().IsRegular() {
+			if err := appendRegular(rootPath, info, statAll || statSet[rootPath]); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("action input or output is not a regular file: %s", rootPath)
+		}
+		rootStat := statAll || statSet[rootPath]
+		walkErr := filepath.WalkDir(rootPath, func(p string, d os.DirEntry, werr error) error {
+			if werr != nil {
+				return werr
+			}
+			dInfo, err := d.Info()
+			if err != nil {
+				return err
+			}
+			switch {
+			case d.IsDir():
+				states = append(states, fileState{Path: p, Mode: uint32(dInfo.Mode())})
+				return nil
+			case d.Type()&os.ModeSymlink != 0:
+				target, err := os.Readlink(p)
+				if err != nil {
+					return err
+				}
+				states = append(states, fileState{
+					Path: p,
+					Link: filepath.ToSlash(target),
+					Mode: uint32(dInfo.Mode()),
+				})
+				return nil
+			case dInfo.Mode().IsRegular():
+				return appendRegular(p, dInfo, rootStat || statSet[p])
+			default:
+				return fmt.Errorf("action input or output is not a regular file or directory: %s", p)
+			}
+		})
+		if walkErr != nil {
+			return nil, walkErr
+		}
 	}
 	return states, nil
 }

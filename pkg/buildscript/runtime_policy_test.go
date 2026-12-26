@@ -23,7 +23,7 @@ func Main(p *api.Package) {
 	if exec.Command("tool").Dir != wd || exec.CommandContext(context.Background(), "tool").Dir != wd { panic("wrong exec dir") }
 	os.Exit(1)
 }`})
-	_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Origin: api.SourceLocal})
+	_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Remote: false})
 	var scriptErr *api.BuildScriptError
 	if !errors.As(err, &scriptErr) || scriptErr.Package != "demo" || !strings.Contains(err.Error(), "os.Exit(1)") {
 		t.Fatalf("Main: %v", err)
@@ -49,7 +49,7 @@ func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
 				"build.go": "package main\nimport files \"os\"\n" + fragment,
 				"other.go": `package main; import files "os"; func openDirectory() *files.File { return files.Stdin }`,
 			})
-			_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Origin: api.SourceLocal})
+			_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Remote: false})
 			if err == nil || !regexp.MustCompile(`build\.go:3:[0-9]+: .*File\.Chdir.*ctx\.RunIn`).MatchString(err.Error()) {
 				t.Fatalf("unsafe selector: %v", err)
 			}
@@ -60,14 +60,14 @@ func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
 		"build.go":         `package main; import _ "demo/helper"`,
 		"helper/unsafe.go": `package helper; import raw "syscall"; func Exit() { raw.Exit(0) }`,
 	})
-	src := Source{Name: "demo", Dir: dir, Origin: api.SourceLocal}
+	src := Source{Name: "demo", Dir: dir, Remote: false}
 	src.Script.ModulePath, src.Script.ModuleRoot = "demo", dir
 	for _, unsupported := range []string{"flag", "testing"} {
 		dir := t.TempDir()
 		writeFiles(t, dir, map[string]string{
 			"build.go": fmt.Sprintf("package main\nimport (_ %q; \"github.com/spock2300/vmake/pkg/api\")\nfunc Main(p *api.Package) {}", unsupported),
 		})
-		_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Origin: api.SourceLocal})
+		_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Remote: false})
 		if err == nil || !strings.Contains(err.Error(), unsupported) || !strings.Contains(err.Error(), "not supported") || !strings.Contains(err.Error(), "build.go:2:") {
 			t.Errorf("%s import: %v", unsupported, err)
 		}
@@ -284,7 +284,7 @@ func Main(p *api.Package) {
 	desc += "; sys=" + strings.Join(sysParts, "|")
 	p.SetDescription(desc)
 }`})
-	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 	normal, err := LoadBuildScript(src)
 	if err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
@@ -293,8 +293,8 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatalf("InspectBuildScript: %v", err)
 	}
-	if readOnly.Description() != normal.Description() {
-		t.Fatalf("read-only HTTP semantics differ from standard Go:\nread-only: %s\nnormal:    %s", readOnly.Description(), normal.Description())
+	if api.BindPackageDescription(readOnly) != api.BindPackageDescription(normal) {
+		t.Fatalf("read-only HTTP semantics differ from standard Go:\nread-only: %s\nnormal:    %s", api.BindPackageDescription(readOnly), api.BindPackageDescription(normal))
 	}
 }
 
@@ -337,15 +337,14 @@ func TestInspectScriptRejectsReadOnlyViolations(t *testing.T) {
 		"env-write":          {`"os"`, `_ = os.Setenv("VMAKE_READ_ONLY_TEST", "mutated")`},
 		"log":                {`"log"`, `log.Print("should not print")`},
 		"logger-fatal":       {`"log"`, `var l log.Logger; l.Fatal("boom")`},
-		"zero-build-run":     {``, `var x api.BuildContext; x.Run("sh", "-c", "echo ZERO > side-effect")`},
+		"zero-action-run":    {``, `var x api.ActionContext; x.Run("sh", "-c", "echo ZERO > side-effect")`},
 		"zero-clean-run":     {``, `var x api.CleanContext; x.Run("sh", "-c", "echo ZERO > side-effect")`},
-		"zero-build-make":    {``, `var x api.BuildContext; _ = x.Make()`},
-		"zero-build-exec":    {``, `var x api.BuildContext; x.Exec("sh", "-c", "echo ZERO > side-effect")`},
+		"zero-action-make":   {``, `var x api.ActionContext; x.Make()`},
+		"zero-action-cmd":    {``, `var x api.ActionContext; x.Cmd("sh", "-c", "echo ZERO > side-effect").Run()`},
 		"zero-build-write":   {``, `var x api.BuildContext; _ = x.WriteBuildFile("side-effect", "changed")`},
-		"zero-build-gen":     {``, `var x api.BuildContext; x.Generate(func() error { return nil })`},
 		"zero-build-genfile": {``, `var x api.BuildContext; _ = x.GenerateFile("side-effect", func() ([]byte, error) { return []byte("changed"), nil })`},
 		"api-copy":           {`"fmt"`, `_ = api.CopyFile("build.go", fmt.Sprint("side-effect"))`},
-		"api-write-hdr":      {``, `_ = api.WriteConfigHeader("side-effect", "x")`},
+		"api-copy-dir":       {``, `_ = api.CopyDir("build.go", "side-effect")`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -359,7 +358,7 @@ func Main(p *api.Package) {
 	%s
 }`, tc.imports, tc.body),
 			})
-			src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+			src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 			_, err := InspectBuildScript(&src, nil)
 			if err == nil || !strings.Contains(err.Error(), "read-only inspection") {
 				t.Fatalf("InspectBuildScript error = %v, want read-only inspection rejection", err)
@@ -395,7 +394,7 @@ func Main(p *api.Package) {
 	if err := req.ParseMultipartForm(1); err != nil { panic(err) }
 }`,
 	})
-	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 	_, err := InspectBuildScript(&src, nil)
 	if err == nil || !strings.Contains(err.Error(), "read-only inspection") {
 		t.Fatalf("InspectBuildScript error = %v, want read-only inspection rejection", err)
@@ -441,7 +440,7 @@ func Main(p *api.Package) {
 	%s
 }`, body),
 			})
-			src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+			src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 			_, err := InspectBuildScript(&src, nil)
 			if err == nil || !strings.Contains(err.Error(), "read-only inspection") {
 				t.Fatalf("InspectBuildScript error = %v, want read-only inspection rejection", err)
@@ -477,9 +476,12 @@ func Main(p *api.Package) {
 		c.SetCompilerIndependent(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		if ctx.BuildDir() == "" { panic("missing build dir") }
-		if len(api.ConfigToDefines(nil, nil)) != 0 || api.ConfigToHeader(nil, nil) == "" { panic("pure api failed") }
-		ctx.Target("app").SetKind(api.TargetVoid)
+		if ctx.BuildPath() == "" { panic("missing build dir") }
+		if api.HostExeName("app") == "" || api.TargetFilename(api.TargetBinary, "app", "linux") != "app" || !api.MatchPatterns([]string{"*.h"}, "a.h") { panic("pure api failed") }
+		ctx.Target("app").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+			if act.BuildDir() == "" { panic("missing build dir") }
+			return nil
+		})
 	})
 }`,
 	})
@@ -487,7 +489,7 @@ func Main(p *api.Package) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 	pkg, err := InspectBuildScript(&src, nil)
 	if err != nil {
 		t.Fatalf("InspectBuildScript: %v", err)

@@ -36,12 +36,12 @@ func Main(p *api.Package) {
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
 		out := ctx.BuildPath("report.txt")
-		ctx.Target("report").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetBuildFunc(func(pkg *api.Package) error {
+		ctx.Target("report").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetBuildFunc(func(act *api.ActionContext) error {
 			mode := ""
-			if result, ok := ctx.KConfigResult("cfg"); ok {
+			if result, ok := act.KConfigResult("cfg"); ok {
 				mode = result.Values["MODE"]
 			}
-			body := fmt.Sprintf("profile=%%s\nroot=%%s\nsource=%%s\ncompiler=%%s\nflavor=%%s\nflavor_source=%%s\nmode=%%s\n", ctx.ActiveProfile(), ctx.ProjectRoot(), ctx.SourceDir(), ctx.CC(), ctx.String("flavor"), ctx.OptionSource("flavor"), mode)
+			body := fmt.Sprintf("toolchain=%%s\nroot=%%s\nsource=%%s\ncompiler=%%s\nflavor=%%s\nflavor_source=%%s\nmode=%%s\n", act.ToolchainName(), act.ProjectRoot(), act.SourceDir(), act.CC(), act.String("flavor"), act.OptionSource("flavor"), mode)
 			return os.WriteFile(out, []byte(body), 0644)
 		})
 	})
@@ -64,7 +64,7 @@ func Main(p *api.Package) {
 			t.Fatal(err)
 		}
 		text := string(report)
-		for _, want := range []string{"profile=default", "root=" + root, "flavor=" + unit + "_flavor", "flavor_source=unit", "mode=" + unit} {
+		for _, want := range []string{"toolchain=host", "root=" + root, "flavor=" + unit + "_flavor", "flavor_source=unit", "mode=" + unit} {
 			if !containsLine(text, want) {
 				t.Fatalf("%s report missing %q:\n%s", unit, want, text)
 			}
@@ -103,6 +103,7 @@ func TestTargetsUsePackageWorkingDirectory(t *testing.T) {
 		"lib/build.go": `package main
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"github.com/spock2300/vmake/pkg/api"
 )
@@ -112,18 +113,17 @@ func check(want string) {
 }
 func Main(p *api.Package) {
 	check(p.RecipeDir())
-	p.OnPackage(func(pkg *api.Package) { check(pkg.RecipeDir()) })
 	p.OnConfig(func(c *api.ConfigContext) { check(c.RecipeDir()) })
 	p.OnBuild(func(ctx *api.BuildContext) {
 		check(ctx.SourceDir())
-		ctx.Generate(func() error { return api.CopyFile("who", ctx.BuildPath("generated.txt")) })
+		ctx.GenerateFile("generated.txt", func() ([]byte, error) { return os.ReadFile("who") })
 		ctx.Target("shared").SetKind(api.TargetVoid).AddBinHeader("logo.bin")
-		ctx.Target("a").SetKind(api.TargetVoid).AddBinHeader("logo.bin").SetBuildFunc(func(pkg *api.Package) error {
-			return api.CopyFile("who",ctx.BuildPath("first"))
+		ctx.Target("a").SetKind(api.TargetVoid).AddBinHeader("logo.bin").SetBuildFunc(func(act *api.ActionContext) error {
+			return api.CopyFile("who", act.BuildPath("first"))
 		})
-		ctx.Target("b").SetKind(api.TargetVoid).AddDeps("a").SetBuildFunc(func(pkg *api.Package) error {
-			check(ctx.SourceDir())
-			return api.CopyFile(ctx.BuildPath("first"),ctx.BuildPath("second"))
+		ctx.Target("b").SetKind(api.TargetVoid).AddDeps("a").SetBuildFunc(func(act *api.ActionContext) error {
+			check(act.SourceDir())
+			return api.CopyFile(act.BuildPath("first"), act.BuildPath("second"))
 		})
 	})
 }

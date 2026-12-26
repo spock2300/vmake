@@ -1,7 +1,6 @@
 package api
 
 import (
-	"path/filepath"
 	"reflect"
 	"testing"
 )
@@ -15,58 +14,52 @@ func TestKConfigEntryFluent(t *testing.T) {
 		AddPreset("defconfig").
 		AddPreset("tinyconfig").
 		SetDefaultPreset("defconfig").
-		SelectPreset("tinyconfig").
 		SetKConfigPatches(map[string]string{"CONFIG_FOO=n": "CONFIG_FOO=y"})
 
-	if k.Name() != "linux" {
-		t.Errorf("Name = %q", k.Name())
+	spec := BindKConfigSpec(k)
+	if spec.Name != "linux" {
+		t.Errorf("Name = %q", spec.Name)
 	}
-	if k.Description() != "Linux kernel" {
-		t.Errorf("Description = %q", k.Description())
+	if spec.Description != "Linux kernel" {
+		t.Errorf("Description = %q", spec.Description)
 	}
-	if k.ConfigPath() != ".config" {
-		t.Errorf("ConfigPath = %q", k.ConfigPath())
+	if spec.ConfigPath != ".config" {
+		t.Errorf("ConfigPath = %q", spec.ConfigPath)
 	}
-	if k.SrcDir() != "/src/linux" {
-		t.Errorf("SrcDir = %q", k.SrcDir())
+	if spec.SrcDir != "/src/linux" {
+		t.Errorf("SrcDir = %q", spec.SrcDir)
 	}
-	if k.MenuconfigCmd() != "menuconfig" {
-		t.Errorf("MenuconfigCmd = %q", k.MenuconfigCmd())
+	if spec.MenuconfigCmd != "menuconfig" {
+		t.Errorf("MenuconfigCmd = %q", spec.MenuconfigCmd)
 	}
-	if !reflect.DeepEqual(k.Presets(), []string{"defconfig", "tinyconfig"}) {
-		t.Errorf("Presets = %v", k.Presets())
+	if !reflect.DeepEqual(spec.Presets, []string{"defconfig", "tinyconfig"}) {
+		t.Errorf("Presets = %v", spec.Presets)
 	}
-	if k.DefaultPreset() != "defconfig" {
-		t.Errorf("DefaultPreset = %q", k.DefaultPreset())
+	if spec.DefaultPreset != "defconfig" {
+		t.Errorf("DefaultPreset = %q", spec.DefaultPreset)
 	}
-	if k.SelectedPreset() != "tinyconfig" {
-		t.Errorf("SelectedPreset = %q", k.SelectedPreset())
-	}
-	if !reflect.DeepEqual(k.Patches(), map[string]string{"CONFIG_FOO=n": "CONFIG_FOO=y"}) {
-		t.Errorf("Patches = %v", k.Patches())
+	if !reflect.DeepEqual(spec.Patches, map[string]string{"CONFIG_FOO=n": "CONFIG_FOO=y"}) {
+		t.Errorf("Patches = %v", spec.Patches)
 	}
 }
 
 func TestKConfigEntryEmptyDefaults(t *testing.T) {
-	k := &KConfigEntry{name: "x"}
-	if k.DefaultPreset() != "" {
-		t.Errorf("DefaultPreset default = %q", k.DefaultPreset())
+	spec := BindKConfigSpec(&KConfigEntry{name: "x"})
+	if spec.DefaultPreset != "" {
+		t.Errorf("DefaultPreset default = %q", spec.DefaultPreset)
 	}
-	if k.SelectedPreset() != "" {
-		t.Errorf("SelectedPreset default = %q", k.SelectedPreset())
+	if spec.Presets != nil {
+		t.Errorf("Presets default = %v", spec.Presets)
 	}
-	if k.Presets() != nil {
-		t.Errorf("Presets default = %v", k.Presets())
-	}
-	if k.Patches() != nil {
-		t.Errorf("Patches default = %v", k.Patches())
+	if spec.Patches != nil {
+		t.Errorf("Patches default = %v", spec.Patches)
 	}
 }
 
 func TestGenRuleBinHeader(t *testing.T) {
 	tr := NewTargetRegistry()
 	tgt := tr.Target("t").AddBinHeader("assets/logo.png")
-	rules := tgt.GenRules()
+	rules := BindTargetGenRules(tgt)
 	if len(rules) != 1 {
 		t.Fatalf("got %d rules, want 1", len(rules))
 	}
@@ -104,12 +97,10 @@ func TestInstallDestinationsRejectInvalidDeclarations(t *testing.T) {
 			if got := target.InstallDir(); got != "images" {
 				t.Errorf("rejected directory changed InstallDir to %q", got)
 			}
-			for _, holder := range []*InstallItemHolder{build.InstallItemHolder, NewInstallContext("strictpkg", nil).InstallItemHolder} {
-				holder.AddInstalls("data.txt", "share/data.txt")
-				expectBuildScriptError(t, func() { holder.AddInstalls("bad", dest) }, "AddInstalls")
-				if got := holder.GetInstallItems(); len(got) != 1 || got[0].Dest != "share/data.txt" {
-					t.Errorf("rejected item changed declarations: %+v", got)
-				}
+			build.AddInstalls("data.txt", "share/data.txt")
+			expectBuildScriptError(t, func() { build.AddInstalls("bad", dest) }, "AddInstalls")
+			if got := BindBuildContextInstallItems(build); len(got) != 1 || got[0].Dest != "share/data.txt" {
+				t.Errorf("rejected item changed declarations: %+v", got)
 			}
 		})
 	}
@@ -118,11 +109,11 @@ func TestInstallDestinationsRejectInvalidDeclarations(t *testing.T) {
 func TestTargetSetInstall(t *testing.T) {
 	tr := NewTargetRegistry()
 	tgt := tr.Target("t").SetInstall(false)
-	if !tgt.NoInstall() {
+	if !BindTargetNoInstall(tgt) {
 		t.Error("NoInstall should be true after SetInstall(false)")
 	}
 	tgt.SetInstall(true)
-	if tgt.NoInstall() {
+	if BindTargetNoInstall(tgt) {
 		t.Error("NoInstall should be false after SetInstall(true)")
 	}
 }
@@ -139,10 +130,18 @@ func TestTargetExcludeLibs(t *testing.T) {
 
 func TestTargetSetBuildFunc(t *testing.T) {
 	tr := NewTargetRegistry()
-	fn := func(p *Package) error { return nil }
+	called := false
+	fn := func(act *ActionContext) error {
+		called = act != nil && act.PackageName() == "demo"
+		return nil
+	}
 	tgt := tr.Target("t").SetBuildFunc(fn)
-	if tgt.BuildFunc() == nil {
-		t.Error("BuildFunc should not be nil after SetBuildFunc")
+	if BindTargetBuildFunc(tgt) == nil {
+		t.Fatal("BuildFunc should not be nil after SetBuildFunc")
+	}
+	act := BindNewActionContextForTarget(BindActionInput{Name: "demo", BuildDir: t.TempDir()})
+	if err := BindRunTargetCallback(nil, "", act, BindTargetBuildFunc(tgt)); err != nil || !called {
+		t.Fatalf("BindRunTargetCallback: called=%v err=%v", called, err)
 	}
 }
 
@@ -197,28 +196,28 @@ func TestTargetPublicAttributes(t *testing.T) {
 func TestTargetUseRequiresAndLinkable(t *testing.T) {
 	tr := NewTargetRegistry()
 	tgt := tr.Target("t")
-	if tgt.UsesRequires() {
+	if BindTargetUsesRequires(tgt) {
 		t.Error("UsesRequires should default to false")
 	}
 	if !tgt.IsLinkable() {
 		t.Error("IsLinkable should default to true")
 	}
 	tgt.UseRequires().SetLinkable(false)
-	if !tgt.UsesRequires() {
+	if !BindTargetUsesRequires(tgt) {
 		t.Error("UsesRequires should be true after UseRequires()")
 	}
 	if tgt.IsLinkable() {
 		t.Error("IsLinkable should be false after SetLinkable(false)")
 	}
 	snap := SnapshotTarget(tgt)
-	if !snap.UsesRequires() || snap.IsLinkable() {
+	if !BindTargetUsesRequires(snap) || snap.IsLinkable() {
 		t.Error("SnapshotTarget did not preserve UsesRequires or IsLinkable")
 	}
 }
 
 func TestTargetInputsOutputsAndKeepGlobalSymbols(t *testing.T) {
 	tr := NewTargetRegistry()
-	tgt := tr.Target("t").
+	tgt := tr.Target("t").SetKind(TargetVoid).
 		AddInputs("a.in", "b.in").
 		RemoveInputs("b.in").
 		AddOutputs("a.out", "b.out").
@@ -234,10 +233,10 @@ func TestTargetInputsOutputsAndKeepGlobalSymbols(t *testing.T) {
 	if tgt.KeepGlobalSymbols() != "keep.syms" {
 		t.Errorf("KeepGlobalSymbols = %q", tgt.KeepGlobalSymbols())
 	}
-	if !reflect.DeepEqual(tgt.PostLinkDeps(), []string{"keep.syms"}) {
-		t.Errorf("PostLinkDeps = %v", tgt.PostLinkDeps())
+	if !reflect.DeepEqual(BindTargetPostLinkDeps(tgt), []string{"keep.syms"}) {
+		t.Errorf("PostLinkDeps = %v", BindTargetPostLinkDeps(tgt))
 	}
-	steps := tgt.PostLinkSteps()
+	steps := BindTargetPostLinkSteps(tgt)
 	if len(steps) != 1 || steps[0].Tool != "objcopy" || !reflect.DeepEqual(steps[0].Args, []string{"--keep-global-symbols=keep.syms", "{output}"}) {
 		t.Errorf("PostLinkSteps = %+v", steps)
 	}
@@ -327,22 +326,30 @@ func TestTargetRegistrySetDefaultFlags(t *testing.T) {
 	}
 }
 
-func TestTargetUseDependencyLinkerScript(t *testing.T) {
-	tr := NewTargetRegistry()
-	tgt := tr.Target("t")
-	if tgt.UseDepLinkerScript() {
-		t.Error("UseDepLinkerScript should be false by default")
+func TestTargetLinkerScriptFromTargetOutput(t *testing.T) {
+	ctx := NewBuildContext("//app", nil)
+	sdk := ctx.Target("sdk").SetKind(TargetStatic).AddNamedOutput("ld", "$builddir/flash.ld")
+	ctx.setTargetOutputResolver(func(_ *Target, ref, name string) (string, error) {
+		if ref == ":sdk" {
+			path, _, err := BindSelectTargetOutput(sdk, name)
+			return path, err
+		}
+		return "", BindNamedOutputNotFoundError(ref, name)
+	})
+	app := ctx.Target("app").SetKind(TargetBinary)
+	app.SetLinkerScript(app.UseTargetOutput(":sdk", "ld"))
+	if got := app.LinkerScript(); got != "$builddir/flash.ld" {
+		t.Errorf("LinkerScript = %q, want $builddir/flash.ld", got)
 	}
-	tgt.UseDependencyLinkerScript()
-	if !tgt.UseDepLinkerScript() {
-		t.Error("UseDepLinkerScript should be true after call")
+	if !BindTargetHasPrivateDep(app, ":sdk") {
+		t.Errorf("PrivateDeps = %v, want [:sdk]", app.PrivateDeps())
 	}
 }
 
 func TestTargetAddPostLinkCustom(t *testing.T) {
 	tr := NewTargetRegistry()
 	tgt := tr.Target("t").AddPostLink("custom-tool", "--flag", "{output}")
-	steps := tgt.PostLinkSteps()
+	steps := BindTargetPostLinkSteps(tgt)
 	if len(steps) != 1 {
 		t.Fatalf("got %d steps, want 1", len(steps))
 	}
@@ -384,7 +391,7 @@ func TestTargetSymbolPrefix(t *testing.T) {
 	if tgt.SymbolPrefix() != "vmake_" {
 		t.Errorf("SymbolPrefix = %q", tgt.SymbolPrefix())
 	}
-	steps := tgt.PostLinkSteps()
+	steps := BindTargetPostLinkSteps(tgt)
 	found := false
 	for _, s := range steps {
 		if s.Tool == "objcopy" {
@@ -400,10 +407,10 @@ func TestTargetSymbolPrefix(t *testing.T) {
 	}
 }
 
-func TestInstallItemHolder(t *testing.T) {
-	h := &InstallItemHolder{}
-	h.AddInstalls("a", "b").AddInstalls("c", "d")
-	items := h.GetInstallItems()
+func TestBuildContextInstallItems(t *testing.T) {
+	ctx := NewBuildContext("pkg", nil)
+	ctx.AddInstalls("a", "b").AddInstalls("c", "d")
+	items := BindBuildContextInstallItems(ctx)
 	if len(items) != 2 {
 		t.Fatalf("got %d items, want 2", len(items))
 	}
@@ -412,36 +419,9 @@ func TestInstallItemHolder(t *testing.T) {
 	}
 
 	filter := func(path string, isTargetOutput bool) bool { return true }
-	h.SetInstallFilter(filter)
-	if h.GetInstallFilter() == nil {
+	ctx.SetInstallFilter(filter)
+	if BindBuildContextInstallFilter(ctx) == nil {
 		t.Error("filter should be set")
-	}
-}
-
-func TestNewInstalledPackageDefaults(t *testing.T) {
-	ip := NewInstalledPackage("foo", "1.0", "/install", []string{"libfoo.a"})
-	if ip.Name != "foo" {
-		t.Errorf("Name = %q", ip.Name)
-	}
-	if ip.Version != "1.0" {
-		t.Errorf("Version = %q", ip.Version)
-	}
-	if want := filepath.FromSlash("/install/include"); ip.IncludeDir != want {
-		t.Errorf("IncludeDir = %q, want %q", ip.IncludeDir, want)
-	}
-	if want := filepath.FromSlash("/install/bin"); ip.BinDir != want {
-		t.Errorf("BinDir = %q, want %q", ip.BinDir, want)
-	}
-	if !reflect.DeepEqual(ip.Libs, []string{"libfoo.a"}) {
-		t.Errorf("Libs = %v", ip.Libs)
-	}
-}
-
-func TestDepPackageDir(t *testing.T) {
-	bctx := NewBuildContext("pkg", nil)
-	bctx.setDepPackageDirFunc(func(ref string) string { return "/ws/" + ref })
-	if got := bctx.DepPackageDir("dep"); got != "/ws/dep" {
-		t.Fatalf("DepPackageDir = %q, want /ws/dep", got)
 	}
 }
 

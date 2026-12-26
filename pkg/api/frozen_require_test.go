@@ -5,13 +5,17 @@ import "testing"
 func TestFrozenPackageDoesNotExposeDeclarationStorage(t *testing.T) {
 	p := NewPackage()
 	var retained *Requires
-	if err := BindInitScriptPackage(p, "//app", t.TempDir(), "", nil, func(p *Package) { retained = p.GetRequires(); retained.Add("//first"); p.AddRequires("//second") }); err != nil {
+	if err := BindInitScriptPackage(p, "//app", t.TempDir(), "", nil, func(p *Package) {
+		retained = BindPackageRequiresObject(p)
+		retained.Add("//first")
+		p.AddRequires("//second")
+	}); err != nil {
 		t.Fatal(err)
 	}
-	for _, alias := range []*Requires{retained, p.GetRequires()} {
+	for _, alias := range []*Requires{retained, BindPackageRequiresObject(p)} {
 		*alias = Requires{}
 		alias.Add("//late")
-		if got := p.GetRequires().Get(); len(got) != 2 || got[0].Name != "//first" || got[1].Name != "//second" {
+		if got := BindPackageRequiresObject(p).Get(); len(got) != 2 || got[0].Name != "//first" || got[1].Name != "//second" {
 			t.Errorf("changed declarations: %v", got)
 		}
 	}
@@ -29,7 +33,7 @@ func TestCallbackCannotReplaceHostPackage(t *testing.T) {
 	if _, err := BindEvalConfig(p, "//app", dir); err != nil {
 		t.Fatal(err)
 	}
-	if got := p.GetRequires().Get(); len(got) != 1 || got[0].Name != "//a" {
+	if got := BindPackageRequiresObject(p).Get(); len(got) != 1 || got[0].Name != "//a" {
 		t.Fatal(got)
 	}
 }
@@ -38,7 +42,7 @@ func TestPackageCopiesDeclareIndependently(t *testing.T) {
 	other := *p
 	p.AddRequires("//fourth")
 	other.AddRequires("//different")
-	if got := p.GetRequires().Get(); len(got) != 4 || got[3].Name != "//fourth" {
+	if got := BindPackageRequiresObject(p).Get(); len(got) != 4 || got[3].Name != "//fourth" {
 		t.Fatal(got)
 	}
 }
@@ -50,7 +54,7 @@ func TestPackageCopySurvivesRestoreAndAppend(t *testing.T) {
 	*p = base
 	p.AddRequires("//f")
 	*p = saved
-	if got := p.GetRequires().Get(); len(got) != 4 || got[3].Name != "//e" {
+	if got := BindPackageRequiresObject(p).Get(); len(got) != 4 || got[3].Name != "//e" {
 		t.Fatal(got)
 	}
 }

@@ -27,7 +27,7 @@ func TestVoidPostLinkLifecycle(t *testing.T) {
 			seed := filepath.Join(dir, "input.elf")
 			callbackErr := errors.New("external build failed")
 			calls := 0
-			target := makeTargetWithDeps("firmware").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+			target := makeTargetWithDeps("firmware").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error {
 				calls++
 				if scenario == "callback failure" {
 					return callbackErr
@@ -38,17 +38,17 @@ func TestVoidPostLinkLifecycle(t *testing.T) {
 				return CopyFile(seed, filepath.Join(dir, "build", "firmware"))
 			})
 			if scenario == "missing primary output" {
-				target.AddPostLinkOutputs("{output}")
+				target.AddOutputs("{output}")
 			} else {
 				target.AddPostLinkBin().
 					AddPostLink("objcopy", "-I", "binary", "-O", "binary", "{output}.bin", "{output}.copy").
-					AddPostLinkOutputs("{output}.copy")
+					AddOutputs("{output}.copy")
 			}
 			if scenario == "post-link failure" {
 				target.AddPostLink("objcopy", "--vmake-invalid-option")
 			}
 			if scenario == "missing output" {
-				target.AddPostLinkOutputs("{output}.missing")
+				target.AddOutputs("{output}.missing")
 			}
 			native := nativeTestScheduler(t, dir, target)
 			cmd := exec.Command(native.defaultProfile.resolvedTools.CC, filepath.Join(dir, "main.c"), "-o", seed)

@@ -152,7 +152,7 @@ func TestExternalPlanPostLinkRecreatesMissingProduct(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
  c.ImportExternalBuildPlan("plan.json")
- c.GetTargets()["copy"].AddPostLink("objcopy", "-I", "binary", "-O", "binary", "{output}", "{output}.bin").AddPostLinkOutputs("{output}.bin")
+ c.Target("copy").AddPostLink("objcopy", "-I", "binary", "-O", "binary", "{output}", "{output}.bin").AddOutputs("{output}.bin")
 }) }`,
 	})
 	for i := 0; i < 3; i++ {
@@ -187,7 +187,7 @@ func TestExternalPlanTargetContract(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){ p.OnBuild(func(c *api.BuildContext){
  c.ImportExternalBuildPlan("plan.json")
- t:=c.GetTargets()["copy"]
+ t:=c.Target("copy")
  t.AddInputs("extra")
 }) }`,
 	})
@@ -273,8 +273,8 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("one").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return os.WriteFile(` + fmt.Sprintf("%q", filepath.Join(root, "a-ran")) + `, []byte("1"), 0644) })
-		ctx.Target("two").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return os.WriteFile(` + fmt.Sprintf("%q", filepath.Join(root, "a-two-ran")) + `, []byte("1"), 0644) })
+		ctx.Target("one").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(` + fmt.Sprintf("%q", filepath.Join(root, "a-ran")) + `, []byte("1"), 0644) })
+		ctx.Target("two").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(` + fmt.Sprintf("%q", filepath.Join(root, "a-two-ran")) + `, []byte("1"), 0644) })
 	})
 }
 `,
@@ -285,7 +285,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("other").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error { return os.WriteFile(` + fmt.Sprintf("%q", filepath.Join(root, "b-ran")) + `, []byte("1"), 0644) })
+		ctx.Target("other").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(` + fmt.Sprintf("%q", filepath.Join(root, "b-ran")) + `, []byte("1"), 0644) })
 	})
 }
 `,

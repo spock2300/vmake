@@ -130,7 +130,7 @@ int main(void) { return (probe_value() == 7 || probe_value() == 11) && probe_cpp
 ''', encoding="utf-8")
     settings = "" if default_mode else 'ctx.SetCMakeBuildType("MinSizeRel")'
     if custom:
-        settings += '\nctx.SetCMakeBuildDir("intermediate cmake").SetCMakeInstallDir("stage area")'
+        settings += '\nctx.SetCMakeBuildDir("intermediate cmake").SetStagingDir("stage area")'
     flags = 'ctx.AddGlobalCFlags("-DVMAKE_C_FLAG=1")\nctx.AddGlobalCxxFlags("-DVMAKE_CXX_FLAG=1")'
     flags += f'\nctx.AddGlobalDefines({json.dumps("VMAKE_PARTITION_PATH=" + part_path)}, {json.dumps("VMAKE_ATLAS_PATH=" + atlas_path)})'
     flags += '\nctx.AddGlobalLdFlags("-Wl,--gc-sections")'
@@ -165,19 +165,19 @@ func Main(p *api.Package) {
     p.OnConfig(func(ctx *api.ConfigContext) { @FLAGS@ })
     p.OnBuild(func(ctx *api.BuildContext) {
         @SETTINGS@
-        ctx.Target("external").SetKind(api.TargetVoid).SetBuildFunc(func(_ *api.Package) error {
-            ctx.CMakeConfigure(@CONFIGURE@"-DCMAKE_ASM_FLAGS=" + ctx.MergedCFlags("-DVMAKE_ASM_FLAG=1"))
-            ctx.CMakeBuild()
-            ctx.CMakeInstall()
+        ctx.Target("external").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+            act.CMakeConfigure(@CONFIGURE@"-DCMAKE_ASM_FLAGS=" + act.MergedCFlags("-DVMAKE_ASM_FLAG=1"))
+            act.CMakeBuild()
+            act.CMakeInstall()
             data, err := json.Marshal(map[string]string{
-                "build": ctx.CMakeBuildDir(), "install": ctx.CMakeInstallDir(),
-                "package": ctx.BuildDir(),
+                "build": act.CMakeBuildDir(), "install": act.StagingDir(),
+                "package": act.BuildDir(),
             })
             if err != nil { return err }
-            return os.WriteFile(filepath.Join(ctx.SourceDir(), "paths.json"), data, 0644)
+            return os.WriteFile(filepath.Join(act.SourceDir(), "paths.json"), data, 0644)
         })
         ctx.Target("probe").SetKind(api.TargetStatic).
-            SetPrebuilt(filepath.Join(ctx.CMakeInstallDir(), "lib", "libprobe.a")).AddDeps("external")
+            SetPrebuilt(ctx.StagingPath("lib", "libprobe.a")).AddDeps("external")
     })
 }
 '''.replace("@FLAGS@", flags).replace("@SETTINGS@", settings).replace("@CONFIGURE@", configure_go), encoding="utf-8")

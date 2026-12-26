@@ -67,14 +67,14 @@ func Main(p *api.Package) {
 This adds `-fvisibility=hidden` to this package's C and C++ compiler flags, plus
 `-fvisibility-inlines-hidden` to C++ only (that flag is invalid for C). The
 setting applies to every target in this package and is idempotent in `OnConfig`
-or an option's `OnApply`. It does not alter dependencies or force
+(including inside `ctx.When(...)`). It does not alter dependencies or force
 `-fvisibility=default` on them. This behavior is the same for local, remote,
 Registry, and Native packages.
 
-Native compilation, `ctx.MergedCFlags()`/`ctx.MergedCxxFlags()`, and
-`ctx.CMakeConfigure()` share these defaults. The defaults precede global and
+Native compilation, `act.MergedCFlags()`/`act.MergedCxxFlags()`, and
+`act.CMakeConfigure()` share these defaults. The defaults precede global and
 explicit extra flags; explicit CMake flags replace the automatic value. Use
-`ctx.MergedCFlags(extra...)` or `ctx.MergedCxxFlags(extra...)` to retain it in an
+`act.MergedCFlags(extra...)` or `act.MergedCxxFlags(extra...)` to retain it in an
 override. There is no script getter for the visibility policy; it appears in
 this package's compile flags and build key marker, and changing it changes only
 this package's build key.
@@ -160,14 +160,14 @@ compared literally, so `global: foo_*;` reports `foo_api` as a violation.
 
 ### Version Script Path Resolution
 
-`SetVersionScript` relative paths resolve against the package build source root
-(`RecipeDir()` for local/native, `SourceDir()` for registry) at build time (a
-`$builddir` token resolves against `BuildDir()`); a local/native `SetGit`
-checkout needs an absolute path, and absolute paths are used as-is. `vmake check-symbols` reads exactly that resolved path; it has
+`SetVersionScript` relative paths resolve against `RecipeDir()` across all
+package origins (local, native, and registry) at build time (a
+`$builddir` token resolves against `BuildDir()`); files in an upstream `SetGit`
+or registry checkout use `ctx.SourcePath(...)`, and absolute paths are used as-is. `vmake check-symbols` reads exactly that resolved path; it has
 no current-working-directory or artifact-directory fallback. If the audit
 cannot open the file it emits a warn-level `version-script-violation` with
 `could not parse <path>` in every run; `--strict` only changes the exit status.
-Keep one consistent build-source-root-relative path (e.g. `"linker/export.map"`);
+Keep one consistent `RecipeDir()`-relative path (e.g. `"linker/export.map"`);
 the invocation directory does not affect resolution.
 
 ## Layer 3: Link Policy

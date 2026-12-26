@@ -50,10 +50,9 @@ func TestMakeExecutesWithBoundBudget(t *testing.T) {
 		Dirs:   PkgDirs{BuildDir: dir},
 		Budget: &buildruntime.Budget{Jobs: 3},
 	})
+	act := BindNewActionContext(ctx, "", "")
 	for _, args := range [][]string{nil, {"-j2"}} {
-		if err := ctx.Make(args...); err != nil {
-			t.Fatal(err)
-		}
+		act.Make(args...)
 		want := "-j3"
 		if len(args) > 0 {
 			want = "-j2"
@@ -64,9 +63,7 @@ func TestMakeExecutesWithBoundBudget(t *testing.T) {
 		}
 	}
 	t.Setenv("MAKEFLAGS", "-j2")
-	if err := ctx.Make(); err != nil {
-		t.Fatal(err)
-	}
+	act.Make()
 	data, err := os.ReadFile(filepath.Join(dir, "parallel.txt"))
 	if err != nil || !strings.Contains(string(data), "-j2") || strings.Contains(string(data), "-j3") {
 		t.Fatalf("MAKEFLAGS = %q, %v; want -j2", data, err)

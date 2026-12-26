@@ -158,12 +158,12 @@ func TestCollectDepArtifactsPublicAttributesAndLinkable(t *testing.T) {
 }
 
 func TestBuildCallbackCannotReplacePackageDefinition(t *testing.T) {
-	pkg := api.NewPackage().SetName("p").AddRequires("//a")
-	gen := makeTargetWithDeps("gen").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
-		if p.FullName() != "p" {
-			t.Fatalf("missing callback package: %s", p.FullName())
+	pkg := api.BindNewTestPackage("p", "").AddRequires("//a")
+	gen := makeTargetWithDeps("gen").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+		if act.PackageName() != "p" {
+			t.Fatalf("missing callback package: %s", act.PackageName())
 		}
-		*p = *api.NewPackage().AddRequires("//b")
+		*act = api.ActionContext{}
 		return nil
 	})
 	graph, err := NewBuildGraph(makeTargets("p", gen), nil)
@@ -174,7 +174,7 @@ func TestBuildCallbackCannotReplacePackageDefinition(t *testing.T) {
 	if err := s.Build("p:gen"); err != nil {
 		t.Fatal(err)
 	}
-	if got := pkg.GetRequires().Get(); len(got) != 1 || got[0].Name != "//a" {
+	if got := api.BindPackageRequiresObject(pkg).Get(); len(got) != 1 || got[0].Name != "//a" {
 		t.Fatal(got)
 	}
 }
@@ -192,7 +192,7 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 		SetKind(api.TargetVoid).
 		AddInputs("in.txt").
 		AddOutputs(api.BindBuildDirToken() + "/out.txt").
-		SetBuildFunc(func(p *api.Package) error {
+		SetBuildFunc(func(*api.ActionContext) error {
 			runs++
 			data, err := os.ReadFile(filepath.Join(dir, "in.txt"))
 			if err != nil {
@@ -209,7 +209,7 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := api.NewPackage().SetName("p")
+	pkg := api.BindNewTestPackage("p", "")
 	runOnce := func() error {
 		s := makeTestScheduler(testSchedulerSpec{
 			Graph:     graph,
@@ -262,7 +262,7 @@ func TestTargetVoidResolvesTargetOutputToken(t *testing.T) {
 		SetKind(api.TargetVoid).
 		AddInputs("in.txt").
 		AddNamedOutput("mid", producerOut).
-		SetBuildFunc(func(p *api.Package) error {
+		SetBuildFunc(func(*api.ActionContext) error {
 			data, err := os.ReadFile(inFile)
 			if err != nil {
 				return err
@@ -277,7 +277,7 @@ func TestTargetVoidResolvesTargetOutputToken(t *testing.T) {
 		SetKind(api.TargetVoid).
 		AddInputs(api.BindTargetOutputTokenPrefix() + "//p:producer#mid)").
 		AddOutputs(consumerOut).
-		SetBuildFunc(func(p *api.Package) error {
+		SetBuildFunc(func(*api.ActionContext) error {
 			consumerRuns++
 			data, err := os.ReadFile(producerOut)
 			if err != nil {
@@ -293,7 +293,7 @@ func TestTargetVoidResolvesTargetOutputToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := api.NewPackage().SetName("//p")
+	pkg := api.BindNewTestPackage("//p", "")
 	runAll := func() error {
 		s := makeTestScheduler(testSchedulerSpec{
 			Graph:     graph,
@@ -343,7 +343,7 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 		SetKind(api.TargetVoid).
 		AddInputs("in.txt").
 		AddOutputs(api.BindBuildDirToken() + "/out.txt").
-		SetBuildFunc(func(p *api.Package) error {
+		SetBuildFunc(func(*api.ActionContext) error {
 			runs++
 			outPath := filepath.Join(buildDir, "out.txt")
 			if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
@@ -356,7 +356,7 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg := api.NewPackage().SetName("p")
+	pkg := api.BindNewTestPackage("p", "")
 	_ = api.BindInitScriptPackage(pkg, "", "", "digest-1", nil, nil)
 
 	runOnce := func() error {
@@ -409,7 +409,7 @@ func TestTargetVoidIncrementalInvalidatesOnActionInputsAndAutoCreatesParentDirs(
 			AddOutputs(api.BindBuildDirToken()+"/nested/deep/out.txt").
 			AddActionInput("version", ver).
 			AddActionInput("tags", []string{"a", "b"}).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(*api.ActionContext) error {
 				runs++
 				// Intentionally do NOT call os.MkdirAll; scheduler must create parent dirs.
 				outPath := filepath.Join(buildDir, "nested", "deep", "out.txt")
@@ -417,7 +417,7 @@ func TestTargetVoidIncrementalInvalidatesOnActionInputsAndAutoCreatesParentDirs(
 			})
 	}
 
-	pkg := api.NewPackage().SetName("p")
+	pkg := api.BindNewTestPackage("p", "")
 	_ = api.BindInitScriptPackage(pkg, "", "", "digest-1", nil, nil)
 
 	runOnce := func(ver string) error {
@@ -581,7 +581,7 @@ func TestCollectDepArtifactsGroupingVoidForwardsLinkArtifacts(t *testing.T) {
 	wrapped := makeTargetWithDeps("wrapped").
 		SetKind(api.TargetVoid).
 		AddProvidedLibs("wrapped").
-		SetBuildFunc(func(*api.Package) error { return nil })
+		SetBuildFunc(func(*api.ActionContext) error { return nil })
 	innerGroup := makeTargetWithDeps("inner", "//impl_a:impl_a", "//wrapped:wrapped").
 		SetKind(api.TargetVoid).
 		AddPublicIncludes("include").
@@ -595,7 +595,7 @@ func TestCollectDepArtifactsGroupingVoidForwardsLinkArtifacts(t *testing.T) {
 		AddPublicDefines("BLOCKED=1")
 	nonGroupingVoid := makeTargetWithDeps("runner", "//impl_b:impl_b").
 		SetKind(api.TargetVoid).
-		SetBuildFunc(func(*api.Package) error { return nil })
+		SetBuildFunc(func(*api.ActionContext) error { return nil })
 
 	app := makeTargetWithDeps("app", "//outer:outer").SetKind(api.TargetBinary)
 	appBlocked := makeTargetWithDeps("app_blocked", "//blocked:blocked").SetKind(api.TargetBinary)

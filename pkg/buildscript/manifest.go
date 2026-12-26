@@ -530,7 +530,7 @@ func (m *Manifest) MatchModule(ref string) (containerID, relPath string, spec Mo
 
 var ErrMissingBuildScript = errors.New("build.go not found")
 
-func LoadPackageSource(rootDir, containerID, relPath string, origin api.SourceOrigin) (*Source, error) {
+func LoadPackageSource(rootDir, containerID, relPath string, remote bool) (*Source, error) {
 	relPath = strings.Trim(filepath.ToSlash(relPath), "/")
 	dir := rootDir
 	if relPath != "" {
@@ -555,7 +555,7 @@ func LoadPackageSource(rootDir, containerID, relPath string, origin api.SourceOr
 	if err != nil {
 		return nil, err
 	}
-	src := NewSource(id, buildGo, dir, origin)
+	src := NewSource(id, buildGo, dir, remote)
 	src.Container = containerID
 	src.RelPath = relPath
 	src.Script = opts

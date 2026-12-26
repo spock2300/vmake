@@ -10,7 +10,7 @@ func isGroupingVoidTarget(t *api.Target) bool {
 	if t == nil || t.Kind() != api.TargetVoid {
 		return false
 	}
-	return t.BuildFunc() == nil &&
+	return api.BindTargetBuildFunc(t) == nil &&
 		len(t.Outputs()) == 0 &&
 		len(t.ProvidedLibs()) == 0
 }
@@ -143,11 +143,10 @@ type linkDep struct {
 }
 
 type linkSurface struct {
-	DirectLinkDeps        []linkDep
-	ObjectInputs          []*BuildNode
-	LinkFlagDeps          []*BuildNode
-	CXXContributors       []*BuildNode
-	LinkerScriptPkgLayers [][]string
+	DirectLinkDeps  []linkDep
+	ObjectInputs    []*BuildNode
+	LinkFlagDeps    []*BuildNode
+	CXXContributors []*BuildNode
 }
 
 func (g *BuildGraph) linkSurface(fullName string) (linkSurface, error) {
@@ -193,10 +192,6 @@ func (g *BuildGraph) linkSurface(fullName string) (linkSurface, error) {
 	surf.LinkFlagDeps = g.walkSurface(node, func(int, nodeEdge) bool { return true }, func(*BuildNode) bool { return true })
 
 	surf.CXXContributors = g.cxxContributors(node)
-
-	if node.Target != nil && node.Target.Kind() == api.TargetBinary && node.Target.UseDepLinkerScript() {
-		surf.LinkerScriptPkgLayers = g.dependencyPackageLayers(node)
-	}
 
 	return surf, nil
 }
@@ -270,78 +265,6 @@ func (g *BuildGraph) cxxContributors(root *BuildNode) []*BuildNode {
 
 	walk(root, root, false)
 	return out
-}
-
-func (g *BuildGraph) dependencyPackageLayers(node *BuildNode) [][]string {
-	type levelState struct {
-		targets []string
-		pkgs    []string
-	}
-	seenTargets := map[string]bool{node.FullName: true}
-	seenPkgs := map[string]bool{node.PkgName: true}
-
-	addFromNode := func(n *BuildNode, next *levelState) {
-		hasStructured := len(n.DirectDeps) > 0 || (n.Target != nil && (n.Target.UsesRequires() || len(n.Target.Deps()) > 0 || len(n.Target.PrivateDeps()) > 0 || len(n.Target.ObjectInputs()) > 0))
-		directTargets := n.DirectDeps
-		if !hasStructured {
-			directTargets = n.Deps
-		}
-		for _, tName := range directTargets {
-			if tName == "" {
-				continue
-			}
-			appendUnique(&next.targets, seenTargets, tName)
-			if pkgName := ParseDependencyRef(tName).Package; pkgName != "" {
-				appendUnique(&next.pkgs, seenPkgs, pkgName)
-			}
-		}
-		if n.Target != nil && g.PkgMeta != nil {
-			if n.Target.UsesRequires() {
-				for _, depPkg := range g.PkgMeta[n.PkgName].Deps {
-					if depPkg != "" {
-						appendUnique(&next.pkgs, seenPkgs, depPkg)
-					}
-				}
-			}
-			for _, rawDep := range targetRawDeps(n.Target) {
-				ref := ParseDependencyRef(rawDep)
-				if (!ref.HasTarget && !ref.IsPackagePath()) || (ref.HasTarget && ref.Package == "") {
-					continue
-				}
-				depPkg := canonicalizeBuildPkgRef(g.PkgMeta, n.PkgName, ref.Package)
-				if depPkg != "" && depPkg != n.PkgName {
-					if _, ok := g.PkgMeta[depPkg]; ok {
-						appendUnique(&next.pkgs, seenPkgs, depPkg)
-					}
-				}
-			}
-		}
-	}
-
-	var layers [][]string
-	var cur levelState
-	addFromNode(node, &cur)
-
-	for len(cur.targets) > 0 || len(cur.pkgs) > 0 {
-		layers = append(layers, append([]string(nil), cur.pkgs...))
-		var next levelState
-		for _, tName := range cur.targets {
-			if depNode, err := g.GetNode(tName); err == nil {
-				addFromNode(depNode, &next)
-			}
-		}
-		for _, pkgName := range cur.pkgs {
-			if g.PkgMeta != nil {
-				for _, depPkg := range g.PkgMeta[pkgName].Deps {
-					if depPkg != "" {
-						appendUnique(&next.pkgs, seenPkgs, depPkg)
-					}
-				}
-			}
-		}
-		cur = next
-	}
-	return layers
 }
 
 func selectObjectLinkInputs(compiledObjs, objectInputs []string) ([]string, error) {

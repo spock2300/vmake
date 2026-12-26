@@ -61,7 +61,7 @@ func TestSessionReusesPlacementByBuildKey(t *testing.T) {
 		}
 		out := filepath.Join(dir, "build", "report")
 		target := makeTargetWithDeps("gen").SetKind(api.TargetVoid).SetInstall(true).
-			AddInputs("input").AddOutputs(out).SetBuildFunc(func(*api.Package) error {
+			AddInputs("input").AddOutputs(out).SetBuildFunc(func(*api.ActionContext) error {
 			calls++
 			return os.WriteFile(out, []byte(key), 0644)
 		})
@@ -115,7 +115,7 @@ func TestIncrementalVoidOutcomeTracksCallbackExecution(t *testing.T) {
 		SetKind(api.TargetVoid).
 		AddInputs(input).
 		AddOutputs(output).
-		SetBuildFunc(func(*api.Package) error {
+		SetBuildFunc(func(*api.ActionContext) error {
 			return os.WriteFile(output, []byte("output\n"), 0644)
 		})
 

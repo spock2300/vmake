@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/spock2300/vmake/pkg/api"
 )
 
 func TestDetectScriptOptionsVmakeJSON(t *testing.T) {
@@ -62,7 +60,7 @@ func TestScanSubPackagesAttachesScriptOptions(t *testing.T) {
 		[]byte("package main\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	src, err := LoadPackageSource(root, "repo/parent", "sub", api.SourceRemote)
+	src, err := LoadPackageSource(root, "repo/parent", "sub", true)
 	if err != nil {
 		t.Fatal(err)
 	}

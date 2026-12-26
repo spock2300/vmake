@@ -35,26 +35,27 @@ func Main(p *api.Package) {
 	p.AddRequires("//uboot", "//linux", "//images/main_rootfs", "//images/recovery_rootfs", "//images/app_partition", "//configs")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ubootBuildDir := ctx.DepBuildDir("//uboot:uboot")
-		linuxBuildDir := ctx.DepBuildDir("//linux:linux")
-		mainRootfsDir := ctx.DepBuildDir("//images/main_rootfs:main_rootfs")
-		recoveryDir := ctx.DepBuildDir("//images/recovery_rootfs:recovery_rootfs")
-		appDir := ctx.DepBuildDir("//images/app_partition:app_partition")
-		configsDir := ctx.DepBuildDir("//configs:configs")
+		fw := ctx.Target("firmware").SetKind(api.TargetVoid).
+			AddOutputs("firmware.img").
+			UseRequires()
+		ubootBin := fw.UseTargetOutput("//uboot:uboot")
+		configsStage := fw.UseTargetOutput("//configs:configs")
+		kernelImg := fw.UseTargetOutput("//linux:linux")
+		mainRootfs := fw.UseTargetOutput("//images/main_rootfs:main_rootfs")
+		recoveryRootfs := fw.UseTargetOutput("//images/recovery_rootfs:recovery_rootfs")
+		appPart := fw.UseTargetOutput("//images/app_partition:app_partition")
 
-		ctx.Target("firmware").SetKind(api.TargetVoid).
-			UseRequires().
-			SetBuildFunc(func(pkg *api.Package) error {
-				layout := []partition{
-					{"uboot", filepath.Join(ubootBuildDir, "u-boot.bin"), partUboot, partUbootSize},
-					{"config", filepath.Join(configsDir, "output"), partConfig, partConfigSize},
-					{"kernel", filepath.Join(linuxBuildDir, "zImage"), partKernel, partKernelSize},
-					{"main_rootfs", filepath.Join(mainRootfsDir, "main_rootfs.sqsh"), partMainRootfs, partMainSize},
-					{"recovery_rootfs", filepath.Join(recoveryDir, "recovery_rootfs.sqsh"), partRecovery, partRecSize},
-					{"app_partition", filepath.Join(appDir, "app_partition.sqsh"), partApp, partAppSize},
-				}
-				return packImage(layout, filepath.Join(ctx.BuildDir(), "firmware.img"))
-			})
+		fw.SetBuildFunc(func(act *api.ActionContext) error {
+			layout := []partition{
+				{"uboot", ubootBin, partUboot, partUbootSize},
+				{"config", configsStage, partConfig, partConfigSize},
+				{"kernel", kernelImg, partKernel, partKernelSize},
+				{"main_rootfs", mainRootfs, partMainRootfs, partMainSize},
+				{"recovery_rootfs", recoveryRootfs, partRecovery, partRecSize},
+				{"app_partition", appPart, partApp, partAppSize},
+			}
+			return packImage(layout, act.BuildPath("firmware.img"))
+		})
 	})
 }
 

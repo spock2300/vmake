@@ -10,6 +10,7 @@ import (
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/kconfig"
 )
 
 func kconfigTestModel(t *testing.T, entry *api.KConfigEntry, base *config.ConfigFile) Model {
@@ -35,56 +36,42 @@ func kconfigTestModel(t *testing.T, entry *api.KConfigEntry, base *config.Config
 	return m
 }
 
-func kconfigTestEntry() *api.KConfigEntry {
-	tree := api.NewKConfigTree()
-	menu := tree.AddMenu("General")
-	menu.AddConfig("NET").SetType(api.KConfigBool).SetDefault("y").SetPrompt("Networking support")
-	menu.AddConfig("DEBUG").SetType(api.KConfigBool).SetDefault("n")
-	menu.AddConfig("LOCALVERSION").SetType(api.KConfigString).SetDefault("-vmake")
-	return (&api.KConfigEntry{}).
-		SetTree(tree).
-		OnEval(func(values map[string]string) api.EvalResult {
-			states := []api.NodeState{
-				{ID: "NET", Value: values["NET"]},
-				{ID: "DEBUG", Value: values["DEBUG"]},
-				{ID: "LOCALVERSION", Value: values["LOCALVERSION"]},
-			}
-			if values["NET"] != "y" {
-				states[1].Hidden = true
-			}
-			return api.EvalResult{States: states}
-		}).
-		OnRender(func(values map[string]string) api.RenderResult {
-			var b strings.Builder
-			b.WriteString("CONFIG_NET=" + values["NET"] + "\n")
-			if values["NET"] == "y" {
-				b.WriteString("CONFIG_DEBUG=" + values["DEBUG"] + "\n")
-			}
-			b.WriteString("CONFIG_LOCALVERSION=\"" + values["LOCALVERSION"] + "\"\n")
-			return api.RenderResult{Text: b.String()}
-		}).
-		OnLoad(func(text string) api.LoadResult {
-			values := map[string]string{}
-			for _, line := range strings.Split(text, "\n") {
-				line = strings.TrimSpace(line)
-				if !strings.HasPrefix(line, "CONFIG_") {
-					continue
-				}
-				key, raw, ok := strings.Cut(line, "=")
-				if !ok {
-					continue
-				}
-				values[strings.TrimPrefix(key, "CONFIG_")] = strings.Trim(raw, "\"")
-			}
-			return api.LoadResult{Values: values}
-		})
+const defaultKConfigSchema = `menu "General"
+
+config NET
+	bool "Networking support"
+	default y
+
+config DEBUG
+	bool "Debug"
+	depends on NET
+	default n
+
+config LOCALVERSION
+	string "Local version"
+	default "-vmake"
+
+endmenu
+`
+
+func writeKConfigTestEntryIn(t *testing.T, dir, schema string) *api.KConfigEntry {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "Kconfig"), []byte(schema), 0644); err != nil {
+		t.Fatal(err)
+	}
+	return api.NewConfigContextWithPackage("linux", api.NewPackage()).KConfig("linux").SetRoot(dir).SetSrcDir(dir)
+}
+
+func kconfigTestEntry(t *testing.T) *api.KConfigEntry {
+	t.Helper()
+	return writeKConfigTestEntryIn(t, t.TempDir(), defaultKConfigSchema)
 }
 
 func TestOpenKConfigLoadsValuesAndHidesRows(t *testing.T) {
 	base := &config.ConfigFile{Entries: map[string]*config.EntryConfig{
 		"linux": {KConfig: "CONFIG_NET=n\nCONFIG_LOCALVERSION=\"-board\"\n"},
 	}}
-	m := kconfigTestModel(t, kconfigTestEntry(), base)
+	m := kconfigTestModel(t, kconfigTestEntry(t), base)
 	if !m.hasKConfigTree() {
 		t.Fatal("hasKConfigTree = false")
 	}
@@ -125,11 +112,20 @@ func kconfigRowIndex(st *kconfigState, id string) int {
 	return -1
 }
 
+func kconfigMenuRowIndex(st *kconfigState, prompt string) int {
+	for i, row := range st.rows {
+		if row.node.Kind() == kconfig.KindMenu && row.node.Prompt() == prompt {
+			return i
+		}
+	}
+	return -1
+}
+
 func TestKConfigToggleAndSave(t *testing.T) {
 	base := &config.ConfigFile{Entries: map[string]*config.EntryConfig{
 		"linux": {KConfig: "CONFIG_NET=n\n"},
 	}}
-	m := kconfigTestModel(t, kconfigTestEntry(), base)
+	m := kconfigTestModel(t, kconfigTestEntry(t), base)
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}
@@ -154,7 +150,7 @@ func TestKConfigToggleAndSave(t *testing.T) {
 	}
 	m.closeKConfig(true)
 	text := m.ed().KConfigTextFor("linux")
-	if !strings.Contains(text, "CONFIG_NET=y") || !strings.Contains(text, "CONFIG_DEBUG=n") {
+	if !strings.Contains(text, "CONFIG_NET=y") || !strings.Contains(text, "# CONFIG_DEBUG is not set") {
 		t.Fatalf("rendered text = %q", text)
 	}
 	if m.kconfig != nil {
@@ -163,7 +159,7 @@ func TestKConfigToggleAndSave(t *testing.T) {
 }
 
 func TestKConfigStringEdit(t *testing.T) {
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}
@@ -192,7 +188,7 @@ func TestKConfigStringEdit(t *testing.T) {
 }
 
 func TestKConfigReopenKeepsEditedValues(t *testing.T) {
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}
@@ -210,7 +206,7 @@ func TestKConfigReopenKeepsEditedValues(t *testing.T) {
 }
 
 func TestKConfigResultIncludesText(t *testing.T) {
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}
@@ -226,7 +222,7 @@ func TestOpenKConfigLoadsDiskConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".config"), []byte("CONFIG_NET=n\nCONFIG_LOCALVERSION=\"-disk\"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	entry := kconfigTestEntry().SetSrcDir(dir)
+	entry := writeKConfigTestEntryIn(t, dir, defaultKConfigSchema)
 	m := kconfigTestModel(t, entry, &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
@@ -237,7 +233,7 @@ func TestOpenKConfigLoadsDiskConfig(t *testing.T) {
 }
 
 func TestKConfigEditsMarkEditorDirty(t *testing.T) {
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}
@@ -252,7 +248,7 @@ func TestKConfigEditsMarkEditorDirty(t *testing.T) {
 }
 
 func TestPresetChangeClearsKConfigText(t *testing.T) {
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{})
 	m.ed().SetKConfigText("linux", "CONFIG_NET=y\n")
 	m.selectPreset("other")
 	if m.ed().KConfigTextFor("linux") != "" {
@@ -264,18 +260,8 @@ func TestPresetChangeClearsKConfigText(t *testing.T) {
 }
 
 func TestDisabledKConfigRowDoesNotToggle(t *testing.T) {
-	entry := (&api.KConfigEntry{}).
-		SetTree(func() *api.KConfigTree {
-			tree := api.NewKConfigTree()
-			tree.AddConfig("LOCKED").SetType(api.KConfigBool).SetDefault("n")
-			return tree
-		}()).
-		OnEval(func(values map[string]string) api.EvalResult {
-			return api.EvalResult{States: []api.NodeState{{ID: "LOCKED", Disabled: true, Value: values["LOCKED"]}}}
-		}).
-		OnRender(func(values map[string]string) api.RenderResult {
-			return api.RenderResult{Text: "CONFIG_LOCKED=" + values["LOCKED"] + "\n"}
-		})
+	entry := writeKConfigTestEntryIn(t, t.TempDir(), "config LOCKED\n\tbool \"Locked\"\n\tdefault n\n").
+		SetForcedValues(map[string]string{"LOCKED": "n"})
 	m := kconfigTestModel(t, entry, &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
@@ -283,6 +269,7 @@ func TestDisabledKConfigRowDoesNotToggle(t *testing.T) {
 	st := m.kconfig
 	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "LOCKED")
+	st.rows[st.cursor].state.Disabled = true
 	st.activateRow()
 	if st.values["LOCKED"] != "n" {
 		t.Fatalf("disabled row toggled to %q", st.values["LOCKED"])
@@ -290,18 +277,18 @@ func TestDisabledKConfigRowDoesNotToggle(t *testing.T) {
 }
 
 func TestChoiceSelectionClearsSiblings(t *testing.T) {
-	tree := api.NewKConfigTree()
-	choice := tree.AddChoice("Compression")
-	choice.AddConfig("GZIP").SetType(api.KConfigBool).SetDefault("n")
-	choice.AddConfig("XZ").SetType(api.KConfigBool).SetDefault("y")
-	entry := (&api.KConfigEntry{}).SetTree(tree).
-		OnEval(func(values map[string]string) api.EvalResult {
-			return api.EvalResult{States: []api.NodeState{
-				{ID: "GZIP", Value: values["GZIP"]},
-				{ID: "XZ", Value: values["XZ"]},
-			}}
-		}).
-		OnRender(func(values map[string]string) api.RenderResult { return api.RenderResult{Text: "x"} })
+	entry := writeKConfigTestEntryIn(t, t.TempDir(), `choice
+	prompt "Compression"
+	default XZ
+
+config GZIP
+	bool "GZIP"
+
+config XZ
+	bool "XZ"
+
+endchoice
+`)
 	m := kconfigTestModel(t, entry, &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
@@ -316,12 +303,12 @@ func TestChoiceSelectionClearsSiblings(t *testing.T) {
 }
 
 func TestKConfigMenusStartCollapsed(t *testing.T) {
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}
 	st := m.kconfig
-	if len(st.rows) != 1 || st.rows[0].node.ID() != "menu:General" {
+	if len(st.rows) != 1 || st.rows[0].node.Kind() != kconfig.KindMenu || st.rows[0].node.Prompt() != "General" {
 		t.Fatalf("initial rows = %d, want just the folded menu", len(st.rows))
 	}
 	line := m.renderKConfigRow(st, st.rows[0], false)
@@ -336,7 +323,7 @@ func TestKConfigMenusStartCollapsed(t *testing.T) {
 	if !strings.Contains(line, "▾") || strings.Contains(line, "--->") {
 		t.Fatalf("open menu row = %q, want no fold hint", line)
 	}
-	st.cursor = kconfigRowIndex(st, "menu:General")
+	st.cursor = kconfigMenuRowIndex(st, "General")
 	st.activateRow()
 	if len(st.rows) != 1 {
 		t.Fatalf("Enter did not fold the menu back: %d rows", len(st.rows))
@@ -347,14 +334,14 @@ func TestKConfigMenusStartCollapsed(t *testing.T) {
 }
 
 func TestKConfigLeftWalksBackToTheMenu(t *testing.T) {
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}
 	st := m.kconfig
 	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "NET")
-	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyLeft}); st.cursor != kconfigRowIndex(st, "menu:General") {
+	if _, _ = m.handleKConfigKey(tea.KeyMsg{Type: tea.KeyLeft}); st.cursor != kconfigMenuRowIndex(st, "General") {
 		t.Fatalf("left from a leaf landed on row %d", st.cursor)
 	}
 	st.activateRow()
@@ -364,20 +351,30 @@ func TestKConfigLeftWalksBackToTheMenu(t *testing.T) {
 }
 
 func TestKConfigSpaceTogglesAParentValue(t *testing.T) {
-	tree := api.NewKConfigTree()
-	menu := tree.AddConfig("FEATURE").SetType(api.KConfigBool).SetDefault("n").SetPrompt("Feature")
-	menu.AddConfig("FEATURE_OPT").SetType(api.KConfigBool).SetDefault("n").SetPrompt("Option")
-	entry := (&api.KConfigEntry{}).SetTree(tree).
-		OnEval(func(values map[string]string) api.EvalResult {
-			return api.EvalResult{States: []api.NodeState{
-				{ID: "FEATURE", Value: values["FEATURE"]},
-				{ID: "FEATURE_OPT", Value: values["FEATURE_OPT"]},
-			}}
-		}).
-		OnRender(func(values map[string]string) api.RenderResult {
-			return api.RenderResult{Text: "CONFIG_FEATURE=" + values["FEATURE"] + "\n"}
-		})
+	entry := kconfigTestEntry(t)
 	m := kconfigTestModel(t, entry, &config.ConfigFile{})
+	tree := kconfig.NewTree()
+	parent := tree.AddConfig("FEATURE").SetType(kconfig.ValueBool).SetDefault("n").SetPrompt("Feature")
+	parent.AddConfig("FEATURE_OPT").SetType(kconfig.ValueBool).SetDefault("n").SetPrompt("Option")
+	key := m.ed().Name() + "\x00linux"
+	m.kconfigBindings = map[string]kconfigBindCache{
+		key: {
+			hasText: false,
+			ok:      true,
+			binding: kconfig.EditorBinding{
+				Tree: tree,
+				Eval: func(values map[string]string) kconfig.EvalResult {
+					return kconfig.EvalResult{States: []kconfig.NodeState{
+						{ID: "FEATURE", Value: values["FEATURE"]},
+						{ID: "FEATURE_OPT", Value: values["FEATURE_OPT"]},
+					}}
+				},
+				Render: func(values map[string]string) api.RenderResult {
+					return api.RenderResult{Text: "CONFIG_FEATURE=" + values["FEATURE"] + "\n"}
+				},
+			},
+		},
+	}
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}
@@ -392,7 +389,7 @@ func TestKConfigSpaceTogglesAParentValue(t *testing.T) {
 }
 
 func TestKConfigValueShortcuts(t *testing.T) {
-	m := kconfigTestModel(t, kconfigTestEntry(), &config.ConfigFile{})
+	m := kconfigTestModel(t, kconfigTestEntry(t), &config.ConfigFile{})
 	if !m.openKConfig("linux") {
 		t.Fatal("openKConfig = false")
 	}

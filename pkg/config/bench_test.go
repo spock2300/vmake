@@ -17,7 +17,7 @@ func benchEvalInput() EvalInput {
 			cfgCtx.Option(optName).SetType(api.OptionString).SetDefault("base")
 		}
 		cfgCtx.Option("enabled").SetType(api.OptionBool).SetDefault(false)
-		schemas[name] = PackageSchema{Name: name, Local: true, Options: cfgCtx.GetOptions()}
+		schemas[name] = PackageSchema{Name: name, Local: true, Options: api.BindConfigOptions(cfgCtx)}
 	}
 	cfg := &ConfigFile{
 		Version: ConfigVersion,
@@ -89,14 +89,14 @@ func benchSession(b *testing.B) (*ConfigSession, *api.Option) {
 	appCtx := api.NewConfigContext("//app")
 	appCtx.Option("algo").SetType(api.OptionString).SetDefault("rsa")
 	appCtx.Option("level").SetType(api.OptionString).SetDefault("low")
-	opts := map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}
+	opts := map[string]map[string]*api.Option{"//app": api.BindConfigOptions(appCtx)}
 	leaf := newConfigFile()
 	session := NewSession(SessionSpec{
 		BaseLeaf: leaf,
 		Catalog:  &Catalog{Options: opts},
 		Scopes:   []ScopeSpec{{Name: DefaultUnitName, Install: true, LeafConfig: leaf}},
 	})
-	return session, appCtx.GetOptions()["level"]
+	return session, opts["//app"]["level"]
 }
 
 func BenchmarkSessionSet(b *testing.B) {

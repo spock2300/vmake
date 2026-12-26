@@ -105,7 +105,7 @@ func Main(p *api.Package) {
 			SetKind(api.TargetBinary).
 			AddFiles("main.c").
 			AddDeps("//mid")
-		if ctx.When("use_fast", true) {
+		if ctx.Bool("use_fast") {
 			t.AddDeps("//fast")
 		}
 	})

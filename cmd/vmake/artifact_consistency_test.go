@@ -14,11 +14,9 @@ func TestFinalOutputBinding(t *testing.T) {
 		{"remove", `pack.UseTargetOutput(":rom", "img")`, `rom.RemoveOutputs("a")`, "no longer valid"},
 		{"redirect", `pack.UseOptionalTargetOutput("rom", "img")`, `rom.RemoveOutputs("a").AddNamedOutput("img", "b")`, "no longer valid"},
 		{"ambiguous", `pack.UseTargetOutput("//:rom")`, `rom.AddOutputs("b")`, "no longer valid"},
-		{"replace", `pack.UseTargetOutput(":rom", "img")`, `delete(ctx.GetTargets(), "rom"); ctx.Target("rom").SetKind(api.TargetVoid).SetDefault(false).AddNamedOutput("img", "b")`, "no longer valid"},
-		{"different placement", `rom.RemoveOutputs("a").AddNamedOutput("img", "{output}.bin"); pack.UseTargetOutput(":rom", "img")`, `rom.RemoveOutputs("{output}.bin").AddNamedPostLinkOutput("img", "{output}.bin")`, "no longer valid"},
+		{"different placement", `rom.RemoveOutputs("a").AddNamedOutput("img", "{output}.bin"); pack.UseTargetOutput(":rom", "img")`, `rom.SetKind(api.TargetStatic)`, "no longer valid"},
 		{"same placement", `pack.UseTargetOutput(":rom", "img")`, `rom.SetKind(api.TargetBinary)`, ""},
 		{"restore", `pack.UseTargetOutput(":rom", "img")`, `rom.RemoveOutputs("a").AddNamedOutput("img", "a")`, ""},
-		{"query", `ctx.TargetOutput(":rom", "img")`, `rom.RemoveOutputs("a")`, ""},
 		{"optional missing", `rom.RemoveOutputs("a"); if pack.UseOptionalTargetOutput(":rom", "img")!="" || len(pack.Inputs())!=0 || len(pack.PrivateDeps())!=0 { panic("stale binding") }`, `rom.AddOutputs("b")`, ""},
 		{"strict missing", `rom.RemoveOutputs("a"); pack.UseTargetOutput(":rom", "img")`, `rom.AddOutputs("b")`, "has no named output"},
 	} {
@@ -65,8 +63,8 @@ import (
 func Main(p *api.Package) {
 `
 	const producer = `p.OnBuild(func(ctx *api.BuildContext) {
-  ctx.Target("firmware").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
-   ctx.Run(ctx.CC(), filepath.Join(ctx.SourceDir(), "main.c"), "-o", ctx.BuildPath("firmware"))
+  ctx.Target("firmware").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+   act.Run(act.CC(), filepath.Join(act.SourceDir(), "main.c"), "-o", act.BuildPath("firmware"))
    return nil
   }).AddPostLinkBin().AddPostLinkHex()
   ctx.Target("native").SetKind(api.TargetBinary).AddFiles("main.c").AddPostLinkBin().AddPostLinkHex()
@@ -82,11 +80,11 @@ func Main(p *api.Package) {
     pack.AddOutputs(ctx.BuildPath("read-"+name))
    }
   }
-  pack.SetBuildFunc(func(p *api.Package) error {
+  pack.SetBuildFunc(func(act *api.ActionContext) error {
    for name, path := range files {
     data, err := os.ReadFile(path)
     if err != nil { return err }
-    if err := os.WriteFile(filepath.Join(ctx.BuildDir(), "read-"+name), data, 0644); err != nil { return err }
+    if err := os.WriteFile(filepath.Join(act.BuildDir(), "read-"+name), data, 0644); err != nil { return err }
    }
    return nil
   })

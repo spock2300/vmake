@@ -12,6 +12,7 @@ type Registration struct {
 	cflags     []string
 	cxxflags   []string
 	ldflags    []string
+	links      []string
 	committed  bool
 	aborted    bool
 	err        error
@@ -100,6 +101,10 @@ func (r *Registration) AddGlobalLdFlags(flags ...string) {
 	r.addFlags(&r.ldflags, r.manager.AddGlobalLdFlags, flags...)
 }
 
+func (r *Registration) AddGlobalLinks(links ...string) {
+	r.addFlags(&r.links, r.manager.AddGlobalLinks, links...)
+}
+
 func (r *Registration) Abort() {
 	if r.committed {
 		return
@@ -107,7 +112,7 @@ func (r *Registration) Abort() {
 	r.aborted = true
 	r.toolchains = nil
 	r.onMissing = nil
-	r.cflags, r.cxxflags, r.ldflags = nil, nil, nil
+	r.cflags, r.cxxflags, r.ldflags, r.links = nil, nil, nil, nil
 }
 
 func (r *Registration) Commit() error {
@@ -142,9 +147,10 @@ func (r *Registration) Commit() error {
 	m.globalCFlags = append(m.globalCFlags, r.cflags...)
 	m.globalCxxFlags = append(m.globalCxxFlags, r.cxxflags...)
 	m.globalLdFlags = append(m.globalLdFlags, r.ldflags...)
+	m.globalLinks = append(m.globalLinks, r.links...)
 	r.toolchains = nil
 	r.onMissing = nil
-	r.cflags, r.cxxflags, r.ldflags = nil, nil, nil
+	r.cflags, r.cxxflags, r.ldflags, r.links = nil, nil, nil, nil
 	r.committed = true
 	return nil
 }

@@ -137,7 +137,7 @@ func (n *PackageNode) SourceKind() SourceKind {
 }
 
 func (n *PackageNode) HasOwnGit() bool {
-	return n != nil && n.Pkg != nil && len(n.Pkg.GitURLs()) > 0
+	return n != nil && n.Pkg != nil && len(api.BindPackageGitURLs(n.Pkg)) > 0
 }
 
 type Graph struct {
@@ -661,7 +661,7 @@ func (r *Resolver) PreparePackage(src *buildscript.Source) (*api.Package, error)
 }
 
 func (r *Resolver) validateLinkedPatches(id string, src *buildscript.Source, pkg *api.Package) error {
-	if src == nil || src.Link == nil || !src.Link.LocalSource || pkg == nil || len(pkg.GetPatches()) == 0 {
+	if src == nil || src.Link == nil || !src.Link.LocalSource || pkg == nil || len(pkg.Patches()) == 0 {
 		return nil
 	}
 	return fmt.Errorf("linked package %s declares patches; patches cannot be applied to a locally linked source tree", id)
@@ -679,7 +679,7 @@ func (r *Resolver) recurseRequires(node *PackageNode, container *ContainerNode, 
 		return nil, nil
 	}
 	nextPath := append(path, node.ID)
-	for _, req := range node.Pkg.GetRequires().Get() {
+	for _, req := range api.BindPackageRequiresObject(node.Pkg).Get() {
 		depContainer, depID, depRel, restart, err := r.resolveDepTarget(node.ID, container, req.Name, knownConstraints)
 		if err != nil || restart != nil {
 			return restart, err
@@ -703,7 +703,7 @@ func (r *Resolver) recurseSourceDeps(node *PackageNode, container *ContainerNode
 		return nil, nil
 	}
 	nextPath := append(path, node.ID)
-	for _, req := range node.Pkg.GetSourceRequires().Get() {
+	for _, req := range api.BindPackageSourceRequiresObject(node.Pkg).Get() {
 		depContainer, depID, depRel, restart, err := r.resolveDepTarget(node.ID, container, req.Name, knownConstraints)
 		if err != nil || restart != nil {
 			return restart, err
@@ -1371,8 +1371,9 @@ func (r *Resolver) validateSourceNodeConstraints(node *PackageNode) error {
 		if repo.IsCommitID(target) {
 			return nil
 		}
-		if len(node.Pkg.Versions()) > 0 {
-			if _, exists := node.Pkg.Versions()[target]; !exists {
+		versions := api.BindPackageVersions(node.Pkg)
+		if len(versions) > 0 {
+			if _, exists := versions[target]; !exists {
 				if fromTarget {
 					return fmt.Errorf("requested version %s for %s not found in declared versions", target, node.ID)
 				}
@@ -1386,8 +1387,8 @@ func (r *Resolver) validateSourceNodeConstraints(node *PackageNode) error {
 
 	if locked, lok := query.LockEntry(node.ID); lok {
 		if locked.Version != "" {
-			if len(node.Pkg.Versions()) > 0 {
-				if _, exists := node.Pkg.Versions()[locked.Version]; !exists {
+			if versions := api.BindPackageVersions(node.Pkg); len(versions) > 0 {
+				if _, exists := versions[locked.Version]; !exists {
 					return fmt.Errorf("locked version %s for %s not found in declared versions; run 'vmake deps update %s' to re-resolve", locked.Version, node.ID, node.ID)
 				}
 			}
@@ -1400,8 +1401,8 @@ func (r *Resolver) validateSourceNodeConstraints(node *PackageNode) error {
 		}
 	}
 
-	if len(semverConstraints) > 0 && len(node.Pkg.Versions()) > 0 {
-		if _, err := node.Pkg.SelectVersionMulti(semverConstraints); err != nil {
+	if len(semverConstraints) > 0 && len(api.BindPackageVersions(node.Pkg)) > 0 {
+		if _, err := api.BindPackageSelectVersionMulti(node.Pkg, semverConstraints); err != nil {
 			return fmt.Errorf("conflicting version constraints for %s (constraints: [%s]): %w", node.ID, strings.Join(semverConstraints, ", "), err)
 		}
 	}

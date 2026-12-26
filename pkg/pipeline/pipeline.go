@@ -3,7 +3,6 @@ package pipeline
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -30,46 +29,45 @@ type Paths struct {
 }
 
 type RuntimeContext struct {
-	ws                    *LoadedWorkspace
-	Context               context.Context
-	Locks                 *storage.Session
-	WorkDir               string
-	ConfigPath            string
-	ConfigDigest          string
-	ProfileName           string
-	unitName              string
-	filterableGlobals     map[string]bool
-	Config                *config.ConfigFile
-	ResolvedConfig        *config.ResolvedProjectConfig
-	DepGraph              *resolver.Graph
-	staticFacts           *staticPackageFacts
-	applyVisibilityHidden map[string]bool
-	applyLinkerScripts    map[string]string
-	chipProfile           api.ChipProfile
-	PreferredToolchain    string
-	peerUnits             map[string]*RuntimeContext
-	availUnitNames        []string
-	seedDerivedOptions    map[string]map[string]any
-	seedDerivedOwners     map[string]map[string]string
-	configDepUnits        []string
-	crossUnitWrites       []crossUnitDerivedWrite
-	derivedOptions        map[string]map[string]any
-	derivedOwners         map[string]map[string]string
-	Resolver              *resolver.Resolver
-	applyGlobalFlags      map[string]api.BindGlobalFlags
-	globalMacroDefines    []string
-	unitRoots             []string
-	activeDeps            map[string][]string
-	activeOrder           []string
-	activeNeeded          NeededSet
-	depsFiltered          bool
-	kconfigPlan           *kconfig.Plan
-	kconfigPresets        map[string]string
-	Lock                  *lockfile.Lock
-	LockPath              string
-	LockPolicy            resolver.LockPolicy
-	Pins                  map[string]string
-	SourceLinks           map[string]string
+	ws                   *LoadedWorkspace
+	Context              context.Context
+	Locks                *storage.Session
+	WorkDir              string
+	ConfigPath           string
+	ConfigDigest         string
+	ProfileName          string
+	unitName             string
+	filterableGlobals    map[string]bool
+	Config               *config.ConfigFile
+	ResolvedConfig       *config.ResolvedProjectConfig
+	DepGraph             *resolver.Graph
+	staticFacts          *staticPackageFacts
+	ruleVisibilityHidden map[string]bool
+	chipProfile          api.ChipProfile
+	PreferredToolchain   string
+	peerUnits            map[string]*RuntimeContext
+	availUnitNames       []string
+	seedDerivedOptions   map[string]map[string]any
+	seedDerivedOwners    map[string]map[string]string
+	configDepUnits       []string
+	crossUnitWrites      []crossUnitDerivedWrite
+	derivedOptions       map[string]map[string]any
+	derivedOwners        map[string]map[string]string
+	Resolver             *resolver.Resolver
+	ruleGlobalFlags      map[string]api.BindGlobalFlags
+	globalMacroDefines   []string
+	unitRoots            []string
+	activeDeps           map[string][]string
+	activeOrder          []string
+	activeNeeded         NeededSet
+	depsFiltered         bool
+	kconfigPlan          *kconfig.Plan
+	kconfigPresets       map[string]string
+	Lock                 *lockfile.Lock
+	LockPath             string
+	LockPolicy           resolver.LockPolicy
+	Pins                 map[string]string
+	SourceLinks          map[string]string
 
 	Paths             *Paths
 	TrustChecker      buildscript.ScriptTrustChecker
@@ -386,7 +384,7 @@ func checkPackageVisibility(ctx *RuntimeContext, fromPkg, toPkg string) error {
 func pkgBuildMetaFor(ctx *RuntimeContext, node *resolver.PackageNode, visPath string, unmaterialized bool) build.PkgBuildMeta {
 	sourceDeps, _ := activePackageSourceDeps(ctx, node.ID)
 	meta := build.PkgBuildMeta{
-		Origin:         node.Source.Origin,
+		Remote:         node.Source.Remote,
 		Container:      node.Container,
 		Linked:         node.Source.Link != nil,
 		Deps:           append([]string(nil), ctx.packageDeps(node.ID)...),
@@ -546,11 +544,15 @@ func PackageConfigValues(ctx *RuntimeContext, name string, globalValues map[stri
 
 func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageNode, ctx *RuntimeContext, currentPkg string, allBuildCtxs map[string]*api.BuildContext, emitDefines bool) error {
 	var resolvedImports []string
-	for _, depName := range buildCtx.ImportConfigs() {
+	for _, depName := range api.BindBuildContextImportConfigs(buildCtx) {
 		resolved := canonicalPkgRef(ctx, currentPkg, depName)
 		if currentPkg != "" {
 			if err := checkPackageVisibility(ctx, currentPkg, resolved); err != nil {
-				panic(&api.BuildScriptError{Package: currentPkg, Op: "ImportConfig", Err: err})
+				op := "GenerateConfigHeader"
+				if api.BindBuildContextGenConfigDefines(buildCtx) {
+					op = "GenerateConfigDefines"
+				}
+				panic(&api.BuildScriptError{Package: currentPkg, Op: op, Err: err})
 			}
 		}
 		resolvedImports = append(resolvedImports, resolved)
@@ -558,7 +560,7 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 	if len(resolvedImports) > 0 {
 		api.BindSetBuildContextImports(buildCtx, resolvedImports)
 	}
-	if buildCtx.GenConfigDefines() {
+	if api.BindBuildContextGenConfigDefines(buildCtx) {
 		sets := make([]api.BindImportedOptionSet, 0, len(resolvedImports))
 		for _, resolved := range resolvedImports {
 			var depNode *resolver.PackageNode
@@ -588,13 +590,7 @@ func applyBuildContextConfig(buildCtx *api.BuildContext, node *resolver.PackageN
 			return fmt.Errorf("package %s: GenerateConfigDefines: %w", currentPkg, err)
 		}
 		if emitDefines {
-			args := make([]any, len(defines))
-			for i, d := range defines {
-				args[i] = d
-			}
-			for _, t := range buildCtx.GetTargets() {
-				t.AddDefines(args...)
-			}
+			api.BindAddBuildContextDefines(buildCtx, defines)
 		}
 	}
 	return nil
@@ -644,13 +640,6 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 					return ""
 				}
 				return ExpectedPackageSourceDir(ctx, pkgName, depNode)
-			},
-			DepRecipeDir: func(pkgName string, depNode *resolver.PackageNode) string {
-				recipeDir := packageRecipeDir(ctx, pkgName, depNode)
-				if info, err := os.Stat(recipeDir); err == nil && info.IsDir() {
-					return recipeDir
-				}
-				return ""
 			},
 		}),
 	})

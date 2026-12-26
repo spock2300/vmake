@@ -12,16 +12,15 @@ import (
 
 func TestApplyEphemeralOverrideRequiresCanonicalPackageID(t *testing.T) {
 	name := "vendor/sdk/kernel"
-	pkg := api.NewPackage()
-	pkg.SetName(name)
+	tmp := t.TempDir()
+	pkg := api.BindNewTestPackage(name, tmp)
 	pkg.OnConfig(func(c *api.ConfigContext) {
 		c.Option("debug").SetType(api.OptionBool).SetDefault(false)
 	})
-	tmp := t.TempDir()
 	r := resolver.NewResolver(nil, tmp)
 	r.Graph().Packages[name] = &resolver.PackageNode{
 		ID:     name,
-		Source: buildscript.NewSource(name, "build.go", tmp, api.SourceRemote),
+		Source: buildscript.NewSource(name, "build.go", tmp, true),
 		Pkg:    pkg,
 	}
 	r.Graph().Order = []string{name}

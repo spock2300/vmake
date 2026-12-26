@@ -49,14 +49,14 @@ func lockProjectionStage(t *testing.T, containers []*resolver.ContainerNode, nod
 
 func TestBuildLockfileProjectionMatrix(t *testing.T) {
 	localGitNode := func(id string) *resolver.PackageNode {
-		src := buildscript.NewSource(id, "/src/build.go", "/src", api.SourceLocal)
-		pkg := api.NewPackage().SetName(id)
+		src := buildscript.NewSource(id, "/src/build.go", "/src", false)
+		pkg := api.BindNewTestPackage(id, "")
 		pkg.SetGit("https://example.invalid/local.git")
 		return resolver.NewPackageNode(id, "//", "pkg", resolver.SourceKindLocal, src, pkg)
 	}
 	nativeOwnGitNode := func(id, container string) *resolver.PackageNode {
-		src := buildscript.NewSource(id, "/sdk/lvgl/build.go", "/sdk/lvgl", api.SourceRemote)
-		pkg := api.NewPackage().SetName(id)
+		src := buildscript.NewSource(id, "/sdk/lvgl/build.go", "/sdk/lvgl", true)
+		pkg := api.BindNewTestPackage(id, "")
 		pkg.SetGit("https://example.invalid/lvgl.git")
 		return resolver.NewPackageNode(id, container, "lvgl", resolver.SourceKindNative, src, pkg)
 	}

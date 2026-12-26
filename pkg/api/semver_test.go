@@ -239,42 +239,42 @@ func TestMatchVersionPreReleaseDifferentTupleExcluded(t *testing.T) {
 }
 
 func TestSelectVersionMultiPreRelease(t *testing.T) {
-	p := NewPackage().SetRepo("test").SetName("pkg")
-	p.SetVersions(map[string]string{
+	p := BindNewPackageRef("test", "pkg")
+	BindSetPackageVersions(p, map[string]string{
 		"1.3.0":      "v1.3.0",
 		"1.4.0-rc.1": "v1.4.0-rc.1",
 	})
 
-	selected, err := p.SelectVersionMulti([]string{">=1.0.0"})
+	selected, err := BindPackageSelectVersionMulti(p, []string{">=1.0.0"})
 	if err != nil || selected != "1.3.0" {
 		t.Errorf("SelectVersionMulti default: got %q err=%v, want %q", selected, err, "1.3.0")
 	}
 
-	selected, err = p.SelectVersionMulti([]string{">=1.4.0-rc.1"})
+	selected, err = BindPackageSelectVersionMulti(p, []string{">=1.4.0-rc.1"})
 	if err != nil || selected != "1.4.0-rc.1" {
 		t.Errorf("SelectVersionMulti explicit anchor: got %q err=%v, want %q", selected, err, "1.4.0-rc.1")
 	}
 
-	selected, err = p.SelectVersionMulti([]string{"=1.4.0-rc.1"})
+	selected, err = BindPackageSelectVersionMulti(p, []string{"=1.4.0-rc.1"})
 	if err != nil || selected != "1.4.0-rc.1" {
 		t.Errorf("SelectVersionMulti exact: got %q err=%v, want %q", selected, err, "1.4.0-rc.1")
 	}
 }
 
 func TestSelectVersionMultiConflict(t *testing.T) {
-	p := NewPackage().SetRepo("test").SetName("pkg")
-	p.SetVersions(map[string]string{
+	p := BindNewPackageRef("test", "pkg")
+	BindSetPackageVersions(p, map[string]string{
 		"1.2.0": "v1.2.0",
 		"1.5.0": "v1.5.0",
 		"1.9.0": "v1.9.0",
 	})
 
-	selected, err := p.SelectVersionMulti([]string{">=1.2.0", "<1.5.0"})
+	selected, err := BindPackageSelectVersionMulti(p, []string{">=1.2.0", "<1.5.0"})
 	if err != nil || selected != "1.2.0" {
 		t.Errorf("SelectVersionMulti intersect: got %q err=%v, want %q", selected, err, "1.2.0")
 	}
 
-	_, err = p.SelectVersionMulti([]string{">=1.9.0", "<1.5.0"})
+	_, err = BindPackageSelectVersionMulti(p, []string{">=1.9.0", "<1.5.0"})
 	if err == nil {
 		t.Error("SelectVersionMulti conflicting constraints should error")
 	}

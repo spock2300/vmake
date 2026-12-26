@@ -32,7 +32,6 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 	}
 	claims := make(map[string]claimedFile)
 	var allFiles []build.InstalledFile
-	unitOpts := unitInstallOptions{InstallOptions: opts, unifiedPrefix: effectivePrefix}
 
 	for _, u := range result.Units {
 		if !u.Install {
@@ -45,7 +44,7 @@ func installMultiUnitIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts I
 		if err := os.MkdirAll(uStage, 0755); err != nil {
 			return err
 		}
-		unitFiles, err := runUnitInstaller(ctx, u, uStage, unitOpts, outputs)
+		unitFiles, err := runUnitInstaller(ctx, u, uStage, opts, outputs)
 		if err != nil {
 			return fmt.Errorf("unit %q: %w", u.Name, err)
 		}

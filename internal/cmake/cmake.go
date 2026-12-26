@@ -305,7 +305,7 @@ func validateArgs(args []string) error {
 			}
 			switch definitionKey(definition) {
 			case "CMAKE_INSTALL_PREFIX":
-				return fmt.Errorf("CMAKE_INSTALL_PREFIX is managed by VMake; use SetCMakeInstallDir")
+				return fmt.Errorf("CMAKE_INSTALL_PREFIX is managed by VMake; use SetStagingDir")
 			case "CMAKE_BUILD_TYPE":
 				return fmt.Errorf("CMAKE_BUILD_TYPE is managed by VMake; use SetCMakeBuildType")
 			}
@@ -315,7 +315,7 @@ func validateArgs(args []string) error {
 			return fmt.Errorf("CMake build directory is managed by VMake; use SetCMakeBuildDir instead of %q", arg)
 		}
 		if arg == "--prefix" || strings.HasPrefix(arg, "--prefix=") || arg == "--install-prefix" || strings.HasPrefix(arg, "--install-prefix=") {
-			return fmt.Errorf("CMake install prefix is managed by VMake; use SetCMakeInstallDir instead of %q", arg)
+			return fmt.Errorf("CMake install prefix is managed by VMake; use SetStagingDir instead of %q", arg)
 		}
 	}
 	return nil

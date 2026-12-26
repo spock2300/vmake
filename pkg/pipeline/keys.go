@@ -38,7 +38,7 @@ func (c *buildConfig) axesKey() string {
 }
 
 func patchHashForNode(name string, node *resolver.PackageNode) (string, error) {
-	if node == nil || node.Pkg == nil || len(node.Pkg.GetPatches()) == 0 {
+	if node == nil || node.Pkg == nil || len(node.Pkg.Patches()) == 0 {
 		return "", nil
 	}
 	h, err := repo.PatchSetHash(node.Pkg)
@@ -225,7 +225,7 @@ func packageKConfigHash(ctx *RuntimeContext, name string) (string, error) {
 		}
 		seen[pkg] = true
 		pending = append(pending, ctx.packageDeps(pkg)...)
-		if list := entries[pkg]; len(list) > 0 && list[0].BuildConfigPath() != "" {
+		if list := entries[pkg]; len(list) > 0 && api.BindKConfigSpec(list[0]).BuildConfigPath != "" {
 			inputs[pkg] = artifactConfigFor(ctx, pkg, list[0])
 		}
 	}
@@ -247,6 +247,7 @@ type artifactConfig struct {
 }
 
 func artifactConfigFor(ctx *RuntimeContext, name string, e *api.KConfigEntry) artifactConfig {
+	spec := api.BindKConfigSpec(e)
 	var intent kconfig.Intent
 	if ctx.Config != nil {
 		intent = requestedIntent(ctx.Config.Entries[name])
@@ -254,9 +255,9 @@ func artifactConfigFor(ctx *RuntimeContext, name string, e *api.KConfigEntry) ar
 	var seed string
 	if intent.Text == "" {
 		intent.Preset = ctx.kconfigPresetFor(name)
-		seed = e.SeedText()
+		seed = api.BindKConfigSeedText(e)
 	}
-	return artifactConfig{Path: e.BuildConfigPath(), Prefix: e.Prefix(), Seed: seed, Source: filepath.ToSlash(filepath.Clean(api.BindKConfigDeclaredSource(e))), Intent: intent, Patches: e.Patches(), Env: e.Env(), Forced: e.ForcedValues()}
+	return artifactConfig{Path: spec.BuildConfigPath, Prefix: spec.Prefix, Seed: seed, Source: filepath.ToSlash(filepath.Clean(spec.DeclaredSrcDir)), Intent: intent, Patches: spec.Patches, Env: spec.Env, Forced: spec.ForcedValues}
 }
 
 // LayoutFacts is the key material for a package layout. The build stage derives
@@ -329,13 +330,13 @@ func remoteOwnerName(ctx *RuntimeContext, name string) string {
 }
 
 func applyPatchesContext(ctx context.Context, pkg *api.Package, sourceDir string) error {
-	patches := pkg.GetPatches()
+	patches := pkg.Patches()
 	if len(patches) == 0 {
 		return nil
 	}
 
 	scriptDir := pkg.RecipeDir()
-	vlog.Info("Applying patches for %s", pkg.FullName())
+	vlog.Info("Applying patches for %s", api.BindPackageFullName(pkg))
 
 	for _, patch := range patches {
 		absPath := filepath.Join(scriptDir, patch)
@@ -379,7 +380,7 @@ func rebaseKConfigSourceDirs(ctx *RuntimeContext, name, oldRoot, newRoot string)
 		ctx.facts().kconfigs[name] = cloned
 	}
 	for _, k := range ctx.facts().kconfigs[name] {
-		if srcDir := k.SrcDir(); srcDir != "" {
+		if srcDir := api.BindKConfigSpec(k).SrcDir; srcDir != "" {
 			if rel, err := filepath.Rel(newRoot, srcDir); err == nil && filepath.IsLocal(rel) {
 				continue
 			}

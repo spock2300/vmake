@@ -4,42 +4,35 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"sort"
 	"strings"
 )
 
-type ConfigAccessor struct {
+type configReader struct {
 	cfgVals map[string]any
 	options map[string]*Option
 	owner   string
 	strict  bool
 
-	lookup        func(pkg, name string) (any, *Option, error)
-	lenientCross  bool
-	optionsLocked bool
+	lookup       func(pkg, name string) (any, *Option, error)
+	lenientCross bool
 }
 
-func NewConfigAccessor(cfgVals map[string]any, options map[string]*Option) ConfigAccessor {
+func newConfigReader(cfgVals map[string]any, options map[string]*Option) configReader {
 	if cfgVals == nil {
 		cfgVals = make(map[string]any)
 	}
 	if options == nil {
 		options = make(map[string]*Option)
 	}
-	return ConfigAccessor{cfgVals: cfgVals, options: options}
+	return configReader{cfgVals: cfgVals, options: options}
 }
 
-func (a *ConfigAccessor) setStrictOwner(owner string) {
+func (a *configReader) setStrictOwner(owner string) {
 	a.owner = owner
 	a.strict = true
 }
 
-func (a *ConfigAccessor) SetCfgVals(vals map[string]any) *ConfigAccessor {
-	a.cfgVals = vals
-	return a
-}
-
-func (a *ConfigAccessor) setConfigLookup(fn func(pkg, name string) (any, *Option, error)) *ConfigAccessor {
+func (a *configReader) setConfigLookup(fn func(pkg, name string) (any, *Option, error)) *configReader {
 	a.lookup = fn
 	return a
 }
@@ -58,7 +51,7 @@ func configRef(name string) (pkg, opt string, cross bool, err error) {
 	return pkg, opt, true, nil
 }
 
-func (a *ConfigAccessor) resolveCross(name, op string, checkAccessor bool) (val any, opt *Option, hasVal, cross bool) {
+func (a *configReader) resolveCross(name, op string, checkAccessor bool) (val any, opt *Option, hasVal, cross bool) {
 	pkg, optName, isCross, err := configRef(name)
 	if !isCross {
 		return nil, nil, false, false
@@ -91,7 +84,7 @@ func (a *ConfigAccessor) resolveCross(name, op string, checkAccessor bool) (val 
 	return val, opt, val != nil, true
 }
 
-func (a *ConfigAccessor) resolvedValue(name, op string, checkAccessor bool) (any, *Option, bool) {
+func (a *configReader) resolvedValue(name, op string, checkAccessor bool) (any, *Option, bool) {
 	if val, opt, hasVal, cross := a.resolveCross(name, op, checkAccessor); cross {
 		return val, opt, hasVal
 	}
@@ -113,7 +106,7 @@ func (a *ConfigAccessor) resolvedValue(name, op string, checkAccessor bool) (any
 	return val, opt, hasVal
 }
 
-func (a *ConfigAccessor) checkAccessorType(opt *Option, op, name string) {
+func (a *configReader) checkAccessorType(opt *Option, op, name string) {
 	var want string
 	switch opt.Type() {
 	case OptionBool:
@@ -128,7 +121,7 @@ func (a *ConfigAccessor) checkAccessorType(opt *Option, op, name string) {
 	}
 }
 
-func (a *ConfigAccessor) checkValueType(opt *Option, val any, name, op string) {
+func (a *configReader) checkValueType(opt *Option, val any, name, op string) {
 	switch opt.Type() {
 	case OptionBool:
 		if _, ok := val.(bool); !ok {
@@ -183,108 +176,65 @@ func coerceInt(val any) (int, bool) {
 	return 0, false
 }
 
-func (a *ConfigAccessor) Bool(name string) bool {
+func (a *configReader) Bool(name string) bool {
 	val, opt, hasVal := a.resolvedValue(name, "Bool", true)
 	return getTypedValueResolved[bool](val, opt, hasVal, nil)
 }
 
-func (a *ConfigAccessor) String(name string) string {
+func (a *configReader) String(name string) string {
 	val, opt, hasVal := a.resolvedValue(name, "String", true)
 	return getTypedValueResolved[string](val, opt, hasVal, nil)
 }
 
-func (a *ConfigAccessor) Int(name string) int {
+func (a *configReader) Int(name string) int {
 	val, opt, hasVal := a.resolvedValue(name, "Int", true)
 	return getTypedValueResolved(val, opt, hasVal, coerceInt)
 }
 
-func (a *ConfigAccessor) BoolStr(name string) string {
-	if a.Bool(name) {
-		return "ON"
+func (a *configReader) Matches(c Condition) bool {
+	if c.op == "" {
+		fatalScript(a.owner, "Matches", "uninitialized condition")
 	}
-	return "OFF"
+	return a.evalCondition(c)
 }
 
-func (a *ConfigAccessor) If(option string, then ...string) []string {
-	cond := a.Bool(option)
-	if a.cfgVals == nil || cond {
-		return then
-	}
-	return nil
-}
-
-func (a *ConfigAccessor) Select(option string, mapping map[string]string) []string {
-	if a.cfgVals == nil {
-		seen := make(map[string]bool, len(mapping))
-		vals := make([]string, 0, len(mapping))
-		for _, v := range mapping {
-			if v != "" && !seen[v] {
-				seen[v] = true
-				vals = append(vals, v)
+func (a *configReader) evalCondition(c Condition) bool {
+	switch c.op {
+	case "":
+		return true
+	case opNot:
+		return !a.evalCondition(c.children[0])
+	case opAll, opAny:
+		all := c.op == opAll
+		for _, child := range c.children {
+			if hit := a.evalCondition(child); hit != all {
+				return hit
 			}
 		}
-		sort.Strings(vals)
-		return vals
+		return all
 	}
-	val, opt, hasVal := a.resolvedValue(option, "String", true)
-	selected := getTypedValueResolved[string](val, opt, hasVal, nil)
-	if a.strict && a.owner != "" {
-		if opt != nil && opt.Type() == OptionChoice && len(opt.Values()) > 0 {
-			for k := range mapping {
-				if !slices.Contains(opt.Values(), k) {
-					fatalScript(a.owner, "Select", "option %q choice mapping key %q is not in SetValues(%v)", option, k, opt.Values())
+	v, opt, hasVal := a.resolvedValue(c.option, "Matches", false)
+	if opt != nil {
+		if a.strict && a.owner != "" {
+			for _, w := range c.values {
+				if err := ValidateOptionValue(opt, w); err != nil {
+					fatalScript(a.owner, "Matches", "%v", err)
 				}
 			}
 		}
-	}
-	if mapped, ok := mapping[selected]; ok && mapped != "" {
-		return []string{mapped}
-	}
-	return nil
-}
-
-func (a *ConfigAccessor) When(option string, values ...any) bool {
-	return a.matchOptionValues(option, "When", values)
-}
-
-func (a *ConfigAccessor) WhenNot(option string, values ...any) bool {
-	matched := a.matchOptionValues(option, "WhenNot", values)
-	if _, _, cross, _ := configRef(option); cross {
-		return !matched
-	}
-	if a.cfgVals == nil {
-		return true
-	}
-	return !matched
-}
-
-func (a *ConfigAccessor) WhenAny(option string, values ...any) bool {
-	return a.When(option, values...)
-}
-
-func (a *ConfigAccessor) matchOptionValues(option, method string, values []any) bool {
-	if len(values) == 0 {
-		fatalScript(a.owner, method, "option %q requires at least one comparison value", option)
-	}
-	_, _, cross, _ := configRef(option)
-	if !cross && a.cfgVals == nil {
-		return true
-	}
-	val, opt, hasVal := a.resolvedValue(option, method, false)
-	if opt != nil {
-		for _, value := range values {
-			a.checkValueType(opt, value, option, method)
+		if !hasVal {
+			v = opt.Default()
+			if opt.Type() == OptionString || opt.Type() == OptionChoice {
+				v = optionDefault[string](opt)
+			}
+		} else if !c.unsetChoice(opt, v) {
+			if err := ValidateOptionValue(opt, v); err != nil {
+				fatalScript(a.owner, "Matches", "condition %q: %v", c.option, err)
+			}
 		}
 	}
-	if !hasVal && opt != nil {
-		val = opt.Default()
-	}
-	for _, value := range values {
-		if valuesEqual(val, value) {
-			return true
-		}
-	}
-	return false
+	hit := slices.ContainsFunc(c.values, func(w any) bool { return valuesEqual(v, w) })
+	return hit != (c.op == opNe || c.op == opNotIn)
 }
 
 func ValuesEqual(a, b any) bool {
@@ -347,34 +297,33 @@ func numericValue(v any) (float64, bool) {
 	return 0, false
 }
 
-func (a *ConfigAccessor) Option(name string) *Option {
+func declareOptionInMap(owner string, options map[string]*Option, name string) *Option {
 	if strings.ContainsAny(name, "/:") {
-		fatalScript(a.owner, "Option", "option name %q must not contain '/' or ':'; cross-package reads are read-only, use ctx.Bool(%q)", name, "//pkg:option")
+		fatalScript(owner, "Option", "option name %q must not contain '/' or ':'; cross-package reads are read-only, use ctx.Bool(%q)", name, "//pkg:option")
 	}
 	if !validOptionName(name) {
-		fatalScript(a.owner, "Option", "option name %q must form a valid C macro name (ASCII letters, digits, '_' or '-')", name)
+		fatalScript(owner, "Option", "option name %q must form a valid C macro name (ASCII letters, digits, '_' or '-')", name)
 	}
-	if a.optionsLocked {
-		fatalScript(a.owner, "Option", "option %q declared after the config phase; declare options in OnConfig", name)
-	}
-	if opt, ok := a.options[name]; ok {
+	if opt, ok := options[name]; ok {
 		return opt
 	}
 	opt := &Option{name: name}
-	a.options[name] = opt
+	options[name] = opt
 	return opt
 }
 
-func (a *ConfigAccessor) lockOptionDeclaration() {
-	a.optionsLocked = true
+func (a *configReader) declareOption(name string) *Option {
+	if a.options == nil {
+		a.options = make(map[string]*Option)
+	}
+	return declareOptionInMap(a.owner, a.options, name)
 }
 
-func (a *ConfigAccessor) SetOptions(options map[string]*Option) *ConfigAccessor {
+func (a *configReader) setOptions(options map[string]*Option) {
 	a.options = options
-	return a
 }
 
-func (a *ConfigAccessor) MergeGlobals(globalOptions map[string]*Option, globalVals map[string]any) {
+func (a *configReader) mergeGlobals(globalOptions map[string]*Option, globalVals map[string]any) {
 	if a.options == nil {
 		a.options = make(map[string]*Option)
 	}

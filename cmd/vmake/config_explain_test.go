@@ -19,10 +19,14 @@ func TestConfigExplainChecksAlternativesIndependently(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){
  p.OnConfig(func(c *api.ConfigContext){
-  c.Option("wifi").SetDefault(false).SetOnApply(func(ctx *api.ConfigContext,v any){if v==true {panic("wifi unavailable")}})
+  c.Option("wifi").SetDefault(false)
   c.Option("lan").SetDefault(false)
  })
  p.AddRequiresIf(api.Enabled("wifi"),"//dep").AddRequiresIf(api.Enabled("lan"),"//dep")
+ p.OnBuild(func(c *api.BuildContext){
+  if c.Bool("wifi") { panic("wifi unavailable") }
+  c.Target("app").SetKind(api.TargetVoid)
+ })
 }`,
 		"dep/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"

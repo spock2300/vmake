@@ -8,7 +8,7 @@ VMake is an agent-first C/C++ build system written in Go. Builds are declared wi
 
 - **Simple API Design**: Declarative build configuration via Fluent API
 - **Flexible Option System**: Supports configuration options of boolean, string, integer, and enum types
-- **Conditional Build Support**: Enables conditional compilation through methods like `If` and `When`
+- **Conditional Build Support**: Declarative `api.Condition` rules (`AddRequiresIf`, `ConfigContext.When` / `RejectIf`, `Option.SetShowIf`) and strict read-only option evaluation (`ctx.Bool`, `ctx.String`, `ctx.Int`, `ctx.Matches`)
 - **Multi-Module Support**: Native support for managing builds of multi-module projects
 - **Third-Party Package Management**: Supports Registry (wrapping CMake/Autotools) and Native (vmake native packages) repository types, declare dependencies via AddRequires, automatic download, version matching, and build. Prefer `CMakeConfigure` / `CMakeBuild` / `CMakeInstall` for CMake projects; the API manages tools, directories, global flags, and parallelism.
 - **Extension Plugin System**: CLI command extensions and cross-compilation toolchain management
@@ -42,7 +42,7 @@ vmake runs natively on Windows and supports Windows-hosted ARM bare-metal builds
 2. **A toolchain for the target** — select the ARM GNU toolchain for bare-metal
    firmware, or MinGW-w64 for native Windows binaries. An ARM build does not need
    a native MinGW C compiler. Install the host tools used by the build scripts:
-   CMake uses Ninja by default on Windows. `ctx.Make()`, preset generation and the
+   CMake uses Ninja by default on Windows. `act.Make()`, preset generation and the
    default menuconfig need the selected toolchain's `make` program. Ordinary C/C++
    builds and custom menuconfig programs with an existing config do not require
    default make. An explicitly configured MAKE is still validated. Git for Windows
@@ -110,7 +110,7 @@ aliased.
   cross toolchain such as the ARM GNU Toolchain — its macOS arm64 archive ships
   with the vmake-tools extension — for ELF firmware post-link steps.
   `AddPostLinkSize` and `AddPostLinkStrip` use the system `size`/`strip`.
-- The Xcode toolchain ships GNU Make 3.81. Simple `ctx.Make()` projects work, but
+- The Xcode toolchain ships GNU Make 3.81. Simple `act.Make()` projects work, but
   Kconfig/kernel/U-Boot builds need GNU Make 3.82 or newer: install it with
   `brew install make` and point the selected toolchain's `make` at `gmake`.
   `vmake doctor` reports the resolved make path and warns when the Make found
@@ -147,10 +147,12 @@ func Main(p *api.Package) {
     })
 
     p.OnBuild(func(ctx *api.BuildContext) {
-        ctx.Target("app").
+        t := ctx.Target("app").
             SetKind(api.TargetBinary).
-            AddFiles("src/main.c").
-            AddDefines(ctx.If("debug", "DEBUG"))
+            AddFiles("src/main.c")
+        if ctx.Bool("debug") {
+            t.AddDefines("DEBUG")
+        }
     })
 }
 ```
@@ -267,19 +269,17 @@ ctx.Target("app").
 ### Core Methods
 
 ```go
-// Configure options
-ctx.Option(name string) *Option
+// Declare options & conditional rules in OnConfig(ctx *api.ConfigContext)
+ctx.Option(name string) *api.Option
+ctx.GlobalOption(name string) *api.Option
+ctx.When(cond api.Condition, fn func(ctx *api.ConfigContext)) *api.ConfigContext
+
+// Read resolved options & declare targets in OnBuild(ctx *api.BuildContext)
 ctx.Bool(name string) bool
 ctx.String(name string) string
 ctx.Int(name string) int
-
-// Conditional evaluation
-ctx.If(option string, then ...string) []string
-ctx.When(option string, values ...any) bool
-ctx.Select(option string, mapping map[string]string) []string
-
-// Target configuration
-ctx.Target(name string) *Target
+ctx.Matches(cond api.Condition) bool
+ctx.Target(name string) *api.Target
 ```
 
 ## Extension Plugins
@@ -438,7 +438,7 @@ from `$HOME/.vmake`, otherwise trust checks fail closed). See
 A `.vmake/` directory inside a package shadows the enclosing project. Without
 `-C`/`--project`, vmake resolves the invocation directory itself as the project
 root, so sibling packages and the enclosing configuration are not found. Commands
-that need a project root (`build`, `inspect`, `query`, ...) now reject that case
+that need a project root (`build`, `inspect`, `deps`, ...) now reject that case
 before doing any work: they exit 2 and print
 
 ```
@@ -486,7 +486,7 @@ Detailed design documents are available in the [docs](docs/) directory:
 | `test_data/15_multi_unit_build` | Boot and app units sharing an SDK and using cross-unit outputs |
 | `test_data/18_config_header` | Generated config header (GenerateConfigHeader) |
 | `test_data/19_config_defines` | Generated config defines (GenerateConfigDefines) |
-| `test_data/20_config_propagate` | Cross-package config propagation (ImportConfig) |
+| `test_data/20_config_propagate` | Cross-package config propagation (`GenerateConfigDefines` / `GenerateConfigHeader`) |
 | `test_data/21_root_package` | Root package selection (`vmake.json` selects `//app`) |
 | `test_data/22_version_script` | Version script linker integration |
 | `test_data/23_link_strategy` | Link strategy tests |

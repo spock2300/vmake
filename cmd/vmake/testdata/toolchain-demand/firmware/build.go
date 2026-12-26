@@ -17,7 +17,7 @@ func Main(p *api.Package) {
 		}
 		t := ctx.Target("bundle").SetKind(api.TargetVoid).UseRequires().AddOutputs(out).SetInstall(true)
 		image := t.UseTargetOutput("@app://app:app")
-		t.SetBuildFunc(func(p *api.Package) error {
+		t.SetBuildFunc(func(act *api.ActionContext) error {
 			data, err := os.ReadFile(image)
 			if err != nil {
 				return err
@@ -25,7 +25,7 @@ func Main(p *api.Package) {
 			if err := os.WriteFile(out, data, 0644); err != nil {
 				return err
 			}
-			f, err := os.OpenFile(filepath.Join(ctx.RecipeDir(), "runs"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+			f, err := os.OpenFile(act.RecipePath("runs"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 			if err != nil {
 				return err
 			}

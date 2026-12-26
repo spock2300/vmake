@@ -85,8 +85,7 @@ func hostFactsFor(ctx *RuntimeContext, name string) api.BindHostFacts {
 	graph := ctx.DepGraph
 	canonical := func(ref string) string { return canonicalPkgRefInGraph(graph, name, ref) }
 	return api.BindHostFacts{
-		ActiveProfile: ctx.ProfileName,
-		ProjectRoot:   projectRootFor(ctx),
+		ProjectRoot: projectRootFor(ctx),
 		OptionSource: func(raw string) string {
 			if ref, opt, qualified := strings.Cut(strings.TrimSpace(raw), ":"); qualified {
 				if err := checkOptionAccess(ctx, name, canonical(ref), opt); err != nil {

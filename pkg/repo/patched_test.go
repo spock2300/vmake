@@ -25,15 +25,15 @@ func writePatchableSource(t *testing.T) string {
 func patchedPkgRef(t *testing.T, patches ...string) *api.Package {
 	t.Helper()
 	scriptDir := t.TempDir()
-	pkg := api.NewPackage().SetRepo("test").SetName("patched")
-	pkg.SetScriptDir(scriptDir)
+	pkg := api.NewPackage()
+	api.BindSetPackageIdentity(pkg, "test", "patched", scriptDir)
 	for i, p := range patches {
 		content := patches[i]
 		if err := os.WriteFile(filepath.Join(scriptDir, p), []byte(content), 0644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	pkg.SetPatches(patches...)
+	api.BindSetPackagePatches(pkg, patches)
 	return pkg
 }
 
@@ -75,7 +75,7 @@ func TestPatchSetHashStableAndDistinct(t *testing.T) {
 		t.Error("same patches in different declaration order must hash differently: patches form a series and do not commute")
 	}
 
-	none := api.NewPackage().SetRepo("test").SetName("nopatch")
+	none := api.BindNewPackageRef("test", "nopatch")
 	h, err := PatchSetHash(none)
 	if err != nil || h != "" {
 		t.Errorf("no patches should yield empty hash, got %q err=%v", h, err)

@@ -37,10 +37,10 @@ func sessionFixture(t *testing.T) *buildPhaseState {
 		if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte("package main\n"), 0644); err != nil {
 			t.Fatal(err)
 		}
-		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal)
+		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, false)
 		src.Container = api.LocalContainerID
 		src.RelPath = rel
-		r.Graph().Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.NewPackage().SetName(name))
+		r.Graph().Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.BindNewTestPackage(name, ""))
 	}
 	ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}}
 	tc := testToolchain()

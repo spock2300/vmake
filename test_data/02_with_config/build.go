@@ -22,15 +22,16 @@ func Main(p *api.Package) {
 	})
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("config_app").
+		app := ctx.Target("config_app").
 			SetKind(api.TargetBinary).
 			AddFiles("src/*.c").
-			AddDefines(ctx.If("ssl", "USE_SSL")).
-			AddDefines(ctx.If("debug", "DEBUG=1")).
 			AddDefines("OPT_LEVEL=\"" + ctx.String("optimization") + "\"").
-			AddCFlags(ctx.Select("optimization", map[string]string{
-				"O0": "-O0", "O1": "-O1", "O2": "-O2", "O3": "-O3", "Os": "-Os",
-			})).
-			AddLinks(ctx.If("ssl", "ssl", "crypto"))
+			AddCFlags("-" + ctx.String("optimization"))
+		if ctx.Bool("ssl") {
+			app.AddDefines("USE_SSL").AddLinks("ssl", "crypto")
+		}
+		if ctx.Bool("debug") {
+			app.AddDefines("DEBUG=1")
+		}
 	})
 }

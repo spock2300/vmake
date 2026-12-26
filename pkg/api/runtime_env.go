@@ -23,19 +23,34 @@ type runtimeEnv struct {
 	draftCheck     bool
 	declaringBuild bool
 	BindPhaseState
-	executedHelperStages int
+	executedHelperStages *int
 	cfgVals              map[string]any
 	cmakeBuildDir        string
-	cmakeInstallDir      string
+	stagingDir           string
 	cmakeConfig          string
 }
 
 func newRuntimeEnv(pkgName string, cfgVals map[string]any) runtimeEnv {
 	return runtimeEnv{
-		initialized:    true,
-		BindPhaseState: BindPhaseState{pkgName: pkgName},
-		cfgVals:        cfgVals,
+		initialized:          true,
+		BindPhaseState:       BindPhaseState{pkgName: pkgName},
+		executedHelperStages: new(int),
+		cfgVals:              cfgVals,
 	}
+}
+
+func (r *runtimeEnv) addHelperStage() {
+	if r.executedHelperStages == nil {
+		r.executedHelperStages = new(int)
+	}
+	*r.executedHelperStages++
+}
+
+func (r *runtimeEnv) helperStageCount() int {
+	if r.executedHelperStages == nil {
+		return 0
+	}
+	return *r.executedHelperStages
 }
 
 func (r *runtimeEnv) targetOS() string {
@@ -244,24 +259,12 @@ func (r *runtimeEnv) runMakeInEnv(dir string, extraEnv map[string]string, args .
 		return err
 	}
 	vlog.Info("  %s %s", program, strings.Join(args, " "))
-	r.executedHelperStages++
+	r.addHelperStage()
 	env := r.shellEnv(true)
 	for key, value := range extraEnv {
 		env[key] = value
 	}
 	return exec.RunWithEnvContext(r.executionContext(), dir, env, program, args...)
-}
-
-func (r *runtimeEnv) configure(pkg *Package, extraArgs ...string) error {
-	r.requireExecution("Configure")
-	r.toolchainFor("Configure")
-	name, args := configureCommand(r.sourceDir(pkg))
-	args = append(args, "--prefix="+filepath.ToSlash(r.dirs.InstallDir))
-	if r.targetTriple() != "" {
-		args = append(args, "--host="+r.targetTriple())
-	}
-	args = append(args, extraArgs...)
-	return r.runEnv(r.shellEnv(false), name, args...)
 }
 
 func (r *runtimeEnv) make(args ...string) error {
@@ -277,23 +280,9 @@ func (r *runtimeEnv) run(name string, args ...string) {
 	}
 }
 
-func (r *runtimeEnv) runInDir(dir, name string, args ...string) {
-	r.requireExecution("RunIn")
-	vlog.Info("  cd %s && %s %s", dir, name, strings.Join(args, " "))
-	if err := r.runIn(dir, nil, name, args...); err != nil {
-		fatalScript(r.pkgName, "RunIn", "%v", err)
-	}
-}
-
-func (r *runtimeEnv) runEnv(env map[string]string, name string, args ...string) error {
-	r.requireExecution("RunEnv")
-	vlog.Info("  %s %s", name, strings.Join(args, " "))
-	return r.runIn(r.dirs.BuildDir, env, name, args...)
-}
-
-func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, args ...string) error {
+func (r *runtimeEnv) prepareCommandExec(op, dir string, extra map[string]string, name string) (map[string]string, string, error) {
 	env := make(map[string]string)
-	if !r.compilerIndependent {
+	if !r.compilerIndependent && r.tc != nil {
 		env = r.tc.CommandEnv()
 	}
 	for key, value := range extra {
@@ -306,17 +295,33 @@ func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, arg
 		for _, tool := range r.tc.Tools.Entries() {
 			configured := *tool.Value
 			if configured != "" && name == configured {
-				r.toolchainFor("Run " + name)
+				r.toolchainFor(op + " " + name)
 				path, err := toolchain.ResolveToolPath(configured, r.tc.InstallPath)
 				if err != nil {
-					return err
+					return nil, "", err
 				}
 				name = path
 				break
 			}
 		}
 	}
-	return exec.RunWithEnvContext(r.executionContext(), dir, env, name, args...)
+	return env, name, nil
+}
+
+func (r *runtimeEnv) runIn(dir string, extra map[string]string, name string, args ...string) error {
+	env, resolvedName, err := r.prepareCommandExec("Run", dir, extra, name)
+	if err != nil {
+		return err
+	}
+	return exec.RunWithEnvContext(r.executionContext(), dir, env, resolvedName, args...)
+}
+
+func (r *runtimeEnv) outputIn(dir string, extra map[string]string, name string, args ...string) (string, error) {
+	env, resolvedName, err := r.prepareCommandExec("Output", dir, extra, name)
+	if err != nil {
+		return "", err
+	}
+	return exec.RunStdoutWithEnvContext(r.executionContext(), dir, env, resolvedName, args...)
 }
 
 func (r *runtimeEnv) ensureConfig(srcDir string) bool {
@@ -348,14 +353,18 @@ func (r *runtimeEnv) cmakeBuildDirPath() string {
 	return r.cmakeDir(r.cmakeBuildDir)
 }
 
-func (r *runtimeEnv) cmakeInstallDirPath() string {
-	if r.cmakeInstallDir != "" {
-		return r.cmakeDir(r.cmakeInstallDir)
+func (r *runtimeEnv) stagingDirPath() string {
+	if r.stagingDir != "" {
+		return r.cmakeDir(r.stagingDir)
 	}
 	if r.dirs.InstallDir != "" {
 		return r.dirs.InstallDir
 	}
 	return r.buildPath("staging")
+}
+
+func (r *runtimeEnv) stagingPath(elem ...string) string {
+	return joinRequiredBasePath(r.pkgName, "StagingPath", "staging directory is not available", r.stagingDirPath(), elem...)
 }
 
 func (r *runtimeEnv) cmakeBuildType() string {
@@ -388,7 +397,7 @@ func (r *runtimeEnv) cmakeSettingsForHost(pkg *Package, hostOS string) cmake.Set
 		SourceDir:    r.sourceDir(pkg),
 		BuildRoot:    r.dirs.BuildDir,
 		BuildDir:     r.cmakeBuildDirPath(),
-		InstallDir:   r.cmakeInstallDirPath(),
+		InstallDir:   r.stagingDirPath(),
 		BuildType:    r.cmakeBuildType(),
 		HostOS:       hostOS,
 		TargetOS:     r.targetOS(),
@@ -452,7 +461,7 @@ func (r *runtimeEnv) runCMakeStage(pkg *Package, install bool, extraArgs ...stri
 }
 
 func (r *runtimeEnv) runCapturedCMake(op, phase string, plan cmake.Plan) {
-	r.executedHelperStages++
+	r.addHelperStage()
 	if err := os.MkdirAll(plan.Dir, 0755); err != nil {
 		fatalScript(r.pkgName, op, "create cmake %s directory %q: %v", phase, plan.Dir, err)
 	}

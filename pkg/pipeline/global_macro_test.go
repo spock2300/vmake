@@ -24,8 +24,8 @@ func singleChipGraph(t *testing.T) (*resolver.Resolver, *api.Package) {
 	r := resolver.NewResolver(nil, root)
 	r.Graph().Order = []string{"chip"}
 	r.Graph().Packages["chip"] = resolver.NewPackageNode("chip", "//", "chip", resolver.SourceKindLocal,
-		buildscript.NewSource("chip", filepath.Join(dir, "build.go"), dir, api.SourceLocal),
-		api.NewPackage().SetName("chip"))
+		buildscript.NewSource("chip", filepath.Join(dir, "build.go"), dir, false),
+		api.BindNewTestPackage("chip", ""))
 	return r, r.Graph().Packages["chip"].Pkg
 }
 
@@ -77,12 +77,13 @@ func TestGlobalOptionsExportMacros(t *testing.T) {
 	}
 }
 
-func TestGlobalOptionOnApplyUsesConfiguredValue(t *testing.T) {
+func TestGlobalOptionWhenUsesConfiguredValue(t *testing.T) {
 	r, chip := singleChipGraph(t)
-	var got any
 	chip.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.GlobalOption("clock").SetType(api.OptionInt).SetDefault(100).
-			SetOnApply(func(_ *api.ConfigContext, val any) { got = val })
+		ctx.GlobalOption("clock").SetType(api.OptionInt).SetDefault(100)
+		ctx.When(api.Eq("clock", 200), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DCLOCK_200=1")
+		})
 	})
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
@@ -90,29 +91,29 @@ func TestGlobalOptionOnApplyUsesConfiguredValue(t *testing.T) {
 	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got != 200 {
-		t.Errorf("OnApply saw %v, want configured value 200", got)
+	if got := ctx.ruleGlobalFlags["chip"].CFlags; !reflect.DeepEqual(got, []string{"-DCLOCK_200=1"}) {
+		t.Errorf("When rule global CFlags = %v, want [-DCLOCK_200=1]", got)
 	}
 }
 
 func TestCollectGlobalMacroDefinesConflict(t *testing.T) {
-	cfgCtx := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
+	cfgCtx := api.NewConfigContextWithPackage("chip", api.BindNewTestPackage("chip", ""))
 	cfgCtx.GlobalOption("a").SetType(api.OptionInt).SetMacroName("CONFIG_SHARED")
 	cfgCtx.GlobalOption("b").SetType(api.OptionInt).SetMacroName("CONFIG_SHARED")
-	if _, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), map[string]any{"a": 1, "b": 2}); err == nil {
+	if _, err := collectGlobalMacroDefines(api.BindConfigOptions(cfgCtx), map[string]any{"a": 1, "b": 2}); err == nil {
 		t.Fatal("expected conflicting global macro error")
 	}
-	defines, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), map[string]any{"a": 1, "b": 1})
+	defines, err := collectGlobalMacroDefines(api.BindConfigOptions(cfgCtx), map[string]any{"a": 1, "b": 1})
 	if err != nil || !reflect.DeepEqual(defines, []string{"CONFIG_SHARED=1"}) {
 		t.Fatalf("identical defines should dedupe: %v, %v", defines, err)
 	}
 }
 
 func TestCollectGlobalMacroDefinesOptInExcluded(t *testing.T) {
-	cfgCtx := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
+	cfgCtx := api.NewConfigContextWithPackage("chip", api.BindNewTestPackage("chip", ""))
 	cfgCtx.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none")
 	cfgCtx.GlobalOption("board").SetType(api.OptionString).SetDefault("evb")
-	defines, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), nil)
+	defines, err := collectGlobalMacroDefines(api.BindConfigOptions(cfgCtx), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,10 +121,10 @@ func TestCollectGlobalMacroDefinesOptInExcluded(t *testing.T) {
 		t.Fatalf("defines = %v, want only CONFIG_BOARD", defines)
 	}
 
-	optIn := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
+	optIn := api.NewConfigContextWithPackage("chip", api.BindNewTestPackage("chip", ""))
 	optIn.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none").
 		SetMacroName("CONFIG_TARGET_OS")
-	defines, err = collectGlobalMacroDefines(optIn.GetOptions(), nil)
+	defines, err = collectGlobalMacroDefines(api.BindConfigOptions(optIn), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,16 +143,17 @@ func TestGlobalOptionDoesNotFeedPackagedOption(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.Graph().Packages[name] = resolver.NewPackageNode(name, "//", name, resolver.SourceKindLocal,
-			buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal),
-			api.NewPackage().SetName(name))
+			buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, false),
+			api.BindNewTestPackage(name, ""))
 	}
 	r.Graph().Packages["alpha"].Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.GlobalOption("perf").SetType(api.OptionInt).SetDefault(7)
 	})
-	var got any
 	r.Graph().Packages["beta"].Pkg.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.Option("perf").SetType(api.OptionBool).SetDefault(true).
-			SetOnApply(func(_ *api.ConfigContext, val any) { got = val })
+		ctx.Option("perf").SetType(api.OptionBool).SetDefault(true)
+		ctx.When(api.Enabled("perf"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DBETA_PERF=1")
+		})
 	})
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"perf": 7}}
@@ -159,8 +161,15 @@ func TestGlobalOptionDoesNotFeedPackagedOption(t *testing.T) {
 	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got != true {
-		t.Errorf("package option OnApply saw %v, want its own default true", got)
+	values, err := PackageConfigValues(ctx, "beta", ProjectGlobalValues(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["perf"] != true {
+		t.Errorf("package option value = %v, want its own default true", values["perf"])
+	}
+	if got := ctx.ruleGlobalFlags["beta"].CFlags; !reflect.DeepEqual(got, []string{"-DBETA_PERF=1"}) {
+		t.Errorf("package When rule global CFlags = %v, want [-DBETA_PERF=1]", got)
 	}
 }
 
@@ -190,10 +199,11 @@ func TestGlobalMacroUsesGlobalValueDespiteEntryOverride(t *testing.T) {
 
 func TestStaleDefaultEntryDoesNotOverrideConfiguredGlobalOption(t *testing.T) {
 	r, chip := singleChipGraph(t)
-	var applied any
 	chip.OnConfig(func(ctx *api.ConfigContext) {
-		ctx.GlobalOption("clock").SetDefault(100).
-			SetOnApply(func(_ *api.ConfigContext, val any) { applied = val })
+		ctx.GlobalOption("clock").SetDefault(100)
+		ctx.When(api.Eq("clock", 200), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DCLOCK_200=1")
+		})
 	})
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
@@ -202,8 +212,8 @@ func TestStaleDefaultEntryDoesNotOverrideConfiguredGlobalOption(t *testing.T) {
 	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if applied != 200 {
-		t.Fatalf("OnApply saw %v, want global value 200", applied)
+	if got := ctx.ruleGlobalFlags["chip"].CFlags; !reflect.DeepEqual(got, []string{"-DCLOCK_200=1"}) {
+		t.Fatalf("When rule global CFlags = %v, want [-DCLOCK_200=1]", got)
 	}
 	values, err := PackageConfigValues(ctx, "chip", map[string]any{"clock": 200})
 	if err != nil {
@@ -254,12 +264,12 @@ func TestGlobalMacroDefinesEscapeStringValues(t *testing.T) {
 }
 
 func TestGlobalMacroDefinesRejectUnsafeMacroNames(t *testing.T) {
-	cfgCtx := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
+	cfgCtx := api.NewConfigContextWithPackage("chip", api.BindNewTestPackage("chip", ""))
 	cfgCtx.GlobalOption("board").SetDefault("a b").SetMacroName("PREFIX%s")
-	if _, err := collectGlobalMacroDefines(cfgCtx.GetOptions(), nil); err == nil || !strings.Contains(err.Error(), "invalid C macro name") || strings.Contains(err.Error(), "a b") {
+	if _, err := collectGlobalMacroDefines(api.BindConfigOptions(cfgCtx), nil); err == nil || !strings.Contains(err.Error(), "invalid C macro name") || strings.Contains(err.Error(), "a b") {
 		t.Fatalf("unsafe global macro error = %v", err)
 	}
-	badName := api.NewConfigContextWithPackage("chip", api.NewPackage().SetName("chip"))
+	badName := api.NewConfigContextWithPackage("chip", api.BindNewTestPackage("chip", ""))
 	func() {
 		defer func() {
 			if recover() == nil {

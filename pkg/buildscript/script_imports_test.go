@@ -64,7 +64,7 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetBinary).AddCFlags(pub.Flags())
+		ctx.Target("app").SetKind(api.TargetBinary).AddCFlags(pub.Flags()...)
 	})
 }
 `,
@@ -74,7 +74,7 @@ func Main(p *api.Package) {
 		Name:      "//",
 		Path:      filepath.Join(app, "build.go"),
 		Dir:       app,
-		Origin:    api.SourceLocal,
+		Remote:    false,
 		Container: api.LocalContainerID,
 		Script: ScriptOptions{
 			ProjectDir: app,
@@ -146,7 +146,7 @@ func Main(p *api.Package) {
 			Name:      "//",
 			Path:      filepath.Join(dir, "build.go"),
 			Dir:       dir,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
@@ -172,7 +172,7 @@ func Main(p *api.Package) {
 			Name:      "//",
 			Path:      filepath.Join(dir, "build.go"),
 			Dir:       dir,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
@@ -198,7 +198,7 @@ func Main(p *api.Package) {
 			Name:      "//",
 			Path:      filepath.Join(dir, "build.go"),
 			Dir:       dir,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
@@ -242,7 +242,7 @@ func Main(p *api.Package) {
 			Name:      "//",
 			Path:      filepath.Join(app, "build.go"),
 			Dir:       app,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script: ScriptOptions{
 				ProjectDir: app,
@@ -278,7 +278,7 @@ func Main(p *api.Package) {}
 			Name:      "//",
 			Path:      filepath.Join(app, "build.go"),
 			Dir:       app,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script: ScriptOptions{
 				ProjectDir: app,
@@ -311,7 +311,7 @@ func Main(p *api.Package) { _ = secret.Val() }
 			Name:      "//other",
 			Path:      filepath.Join(app, "other", "build.go"),
 			Dir:       filepath.Join(app, "other"),
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			RelPath:   "other",
 			Script: ScriptOptions{
@@ -362,7 +362,7 @@ func Main(p *api.Package) {
 			Name:      "//",
 			Path:      filepath.Join(dir, "build.go"),
 			Dir:       dir,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script: ScriptOptions{
 				ProjectDir: dir,
@@ -395,7 +395,7 @@ func Main(p *api.Package) { _ = a.Val() }
 			Name:      "//",
 			Path:      filepath.Join(dir, "build.go"),
 			Dir:       dir,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script: ScriptOptions{
 				ProjectDir: dir,
@@ -427,7 +427,7 @@ func Main(p *api.Package) { _ = a.Val() }
 			Name:      "//",
 			Path:      filepath.Join(dir, "build.go"),
 			Dir:       dir,
-			Origin:    api.SourceLocal,
+			Remote:    false,
 			Container: api.LocalContainerID,
 			Script: ScriptOptions{
 				ProjectDir: dir,
@@ -487,7 +487,7 @@ func Main(p *api.Package) {
 		Name:      "//",
 		Path:      filepath.Join(appDir, "build.go"),
 		Dir:       appDir,
-		Origin:    api.SourceLocal,
+		Remote:    false,
 		Container: api.LocalContainerID,
 		Script: ScriptOptions{
 			ProjectDir: appDir,
@@ -506,7 +506,7 @@ func Main(p *api.Package) {
 		t.Fatalf("LoadBuildScript: %v", err)
 	}
 
-	reqs := pkg.GetRequires().Get()
+	reqs := api.BindPackageRequiresObject(pkg).Get()
 	if len(reqs) != 1 || reqs[0].Name != "acme/hl-mcu-sdk/tools/pack" {
 		t.Fatalf("package requirements = %+v, want [acme/hl-mcu-sdk/tools/pack]", reqs)
 	}
@@ -579,7 +579,7 @@ func Main(p *api.Package) {
 		Name:      "//",
 		Path:      filepath.Join(app, "build.go"),
 		Dir:       app,
-		Origin:    api.SourceLocal,
+		Remote:    false,
 		Container: api.LocalContainerID,
 		Script: ScriptOptions{
 			ProjectDir: app,

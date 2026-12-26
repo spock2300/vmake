@@ -19,8 +19,7 @@ import (
 )
 
 func isBuiltinOrStdlibImport(importPath string) bool {
-	if importPath == "os/exec" || importPath == "github.com/spock2300/vmake/pkg/api" ||
-		importPath == "github.com/spock2300/vmake/pkg/toolchain" {
+	if importPath == "os/exec" || importPath == "github.com/spock2300/vmake/pkg/api" {
 		return true
 	}
 	for key := range stdlib.Symbols {
@@ -62,6 +61,9 @@ func scanFilesImports(files []string) ([]string, error) {
 			pathVal, err := strconv.Unquote(imp.Path.Value)
 			if err != nil {
 				return nil, fmt.Errorf("unquote import %s in %s: %w", imp.Path.Value, f, err)
+			}
+			if pathVal == "github.com/spock2300/vmake/pkg/toolchain" {
+				return nil, fmt.Errorf("import %q in %s was removed from build scripts in VMake 2.0; use ctx.ToolchainName(), act.CC(), or act.ToolPrefix()", pathVal, f)
 			}
 			if err := gosrc.CheckScriptImport(fset.Position(imp.Pos()), pathVal); err != nil {
 				return nil, err
@@ -259,7 +261,7 @@ func checkScriptImports(src Source, trustChecker ScriptTrustChecker) (map[string
 					}
 					helperSrc := Source{
 						Name:      targetMod.ContainerID,
-						Origin:    api.SourceRemote,
+						Remote:    true,
 						Container: targetMod.ContainerID,
 						Repo:      targetMod.Repo,
 						RepoURL:   targetMod.RepoURL,

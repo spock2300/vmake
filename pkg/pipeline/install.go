@@ -22,41 +22,6 @@ type InstallOptions struct {
 	StorageRoots []string
 }
 
-type unitInstallOptions struct {
-	InstallOptions
-	unifiedPrefix string
-}
-
-func (o unitInstallOptions) packagePrefix(prefix string, paths *Paths, installer *build.ArtifactInstaller) (string, error) {
-	if o.Prefix != "" || prefix == "" {
-		return "", nil
-	}
-	if o.unifiedPrefix != "" {
-		if !filepath.IsAbs(prefix) || CanonicalInstallPath(prefix) != CanonicalInstallPath(o.unifiedPrefix) {
-			return "", fmt.Errorf("multi-unit installs require one prefix; use SetInstallDir or AddInstalls subpaths, or pass --prefix to override SetPrefix(%q)", prefix)
-		}
-		return "", nil
-	}
-	if !filepath.IsAbs(prefix) {
-		return "", fmt.Errorf("use an absolute install prefix or SetInstallDir for a relative subdirectory, got %q", prefix)
-	}
-	projectDir := ""
-	if paths != nil {
-		projectDir = paths.ProjectDir
-	}
-	target, defaultInstall, _, err := validateInstallPrefixPath(prefix, projectDir, o.StorageRoots...)
-	if err != nil {
-		return "", err
-	}
-	if err := validateInstallPrefixOwnership(target, defaultInstall); err != nil {
-		return "", err
-	}
-	if !inDefaultInstallTree(target, defaultInstall) {
-		installer.RequireInstallMarker(target)
-	}
-	return target, nil
-}
-
 func inDefaultInstallTree(target, defaultInstall string) bool {
 	return defaultInstall != "" && fs.WithinDir(defaultInstall, target)
 }
@@ -105,7 +70,7 @@ func installIntoPrefix(ctx *RuntimeContext, result *BuildResult, opts InstallOpt
 			return err
 		}
 	} else {
-		files, err := runUnitInstaller(ctx, singleUnitBuildResult(ctx, result, result.GlobalValues), effectivePrefix, unitInstallOptions{InstallOptions: opts}, outputs)
+		files, err := runUnitInstaller(ctx, singleUnitBuildResult(ctx, result, result.GlobalValues), effectivePrefix, opts, outputs)
 		if err != nil {
 			return err
 		}
@@ -137,14 +102,14 @@ func singleUnitBuildResult(ctx *RuntimeContext, result *BuildResult, globalValue
 	}
 }
 
-func runUnitInstaller(ctx *RuntimeContext, u UnitBuildResult, destPrefix string, opts unitInstallOptions, outputs build.InstallOutputs) ([]build.InstalledFile, error) {
+func runUnitInstaller(ctx *RuntimeContext, u UnitBuildResult, destPrefix string, opts InstallOptions, outputs build.InstallOutputs) ([]build.InstalledFile, error) {
 	installer := build.NewArtifactInstaller(u.Graph, u.PkgDirs, destPrefix)
 	installer.Outputs = outputs
 	installer.SetInstallType(opts.InstallType)
 	if u.InstallClosure.Active != nil {
 		installer.SetClosure(u.InstallClosure)
 	}
-	if err := installUnitPackages(ctx, u, installer, opts); err != nil {
+	if err := installUnitPackages(ctx, u, installer); err != nil {
 		return nil, err
 	}
 	if ctx.Context != nil && ctx.Context.Err() != nil {
@@ -161,7 +126,7 @@ func runUnitInstaller(ctx *RuntimeContext, u UnitBuildResult, destPrefix string,
 	return installer.InstalledFiles(), nil
 }
 
-func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *build.ArtifactInstaller, opts unitInstallOptions) error {
+func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *build.ArtifactInstaller) error {
 	uCtx := u.Ctx
 	if uCtx == nil {
 		uCtx = rootCtx
@@ -174,77 +139,26 @@ func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *
 		if node == nil || node.Pkg == nil || u.BuildCtxs[name] == nil {
 			continue
 		}
-		if err := installPackageInto(uCtx, name, node, u, installer, uCtx.facts().options[name], opts); err != nil {
+		if err := installPackageInto(name, u, installer); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func InstallOnePackage(ctx *RuntimeContext, name string, node *resolver.PackageNode, result *BuildResult, installer *build.ArtifactInstaller, globalValues map[string]any, options map[string]*api.Option, prefixOverride string) error {
-	return installPackageInto(ctx, name, node, singleUnitBuildResult(ctx, result, globalValues), installer, options, unitInstallOptions{InstallOptions: InstallOptions{Prefix: prefixOverride}})
+func InstallOnePackage(ctx *RuntimeContext, name string, _ *resolver.PackageNode, result *BuildResult, installer *build.ArtifactInstaller) error {
+	return installPackageInto(name, singleUnitBuildResult(ctx, result, nil), installer)
 }
 
-func installPackageInto(ctx *RuntimeContext, name string, node *resolver.PackageNode, unit UnitBuildResult, installer *build.ArtifactInstaller, options map[string]*api.Option, opts unitInstallOptions) error {
-	values, err := PackageConfigValues(ctx, name, unit.GlobalValues)
-	if err != nil {
-		return err
-	}
-
+func installPackageInto(name string, unit UnitBuildResult, installer *build.ArtifactInstaller) error {
 	buildCtx := unit.BuildCtxs[name]
 	if buildCtx == nil {
 		return fmt.Errorf("package %s was not declared in this build", name)
 	}
 
-	if options == nil && ctx != nil {
-		options = ctx.facts().options[name]
-	}
-	pkgDirs := api.PkgDirs{}
-	if d := unit.PkgDirs[name]; d != nil {
-		pkgDirs = *d
-	}
 	targetOS := buildCtx.TargetOS()
 	if targetOS == "" {
 		targetOS = unit.TargetOS
-	}
-	phaseFacts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
-		Phase:      api.BindPhaseInstall,
-		Name:       name,
-		Node:       node,
-		Dirs:       pkgDirs,
-		SrcCodeDir: buildCtx.SourceDir(),
-		Toolchain:  api.BindBuildContextToolchain(buildCtx),
-		Platform:   api.Platform{OS: targetOS, Triple: buildCtx.TargetTriple()},
-		Context:    ctx.Context,
-	})
-	if err != nil {
-		return err
-	}
-	installRes, err := api.BindEvalInstall(api.BindLifecycleInput{
-		WorkDir:        pkgDirs.SourceDir,
-		Options:        options,
-		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, options, ctx.facts().globalOptions),
-		Values:         values,
-		GlobalValues:   visibleGlobalValuesFor(ctx, node, options, ctx.facts().globalOptions, unit.GlobalValues),
-		Facts:          phaseFacts,
-	})
-	if err != nil {
-		return err
-	}
-
-	installItems := installRes.Items
-	installItems = append(installItems, buildCtx.GetInstallItems()...)
-
-	var installFilter api.InstallFilterFunc
-	if installRes.Filter != nil {
-		installFilter = installRes.Filter
-	} else if buildCtx.GetInstallFilter() != nil {
-		installFilter = buildCtx.GetInstallFilter()
-	}
-
-	prefix, err := opts.packagePrefix(installRes.Prefix, ctx.Paths, installer)
-	if err != nil {
-		return fmt.Errorf("package %s: SetPrefix: %w", name, err)
 	}
 
 	placements := make(map[string]build.ArtifactPlacement)
@@ -258,15 +172,13 @@ func installPackageInto(ctx *RuntimeContext, name string, node *resolver.Package
 		buildDir = layout.Dirs.BuildDir
 	}
 	installer.SetPackageInfo(name, &build.PkgInstallInfo{
-		Prefix:        prefix,
-		PrefixSet:     prefix != "",
 		Targets:       unit.AllTargets[name],
-		InstallItems:  installItems,
+		InstallItems:  api.BindBuildContextInstallItems(buildCtx),
 		BuildDir:      buildDir,
 		TcName:        unit.TcName,
 		TargetOS:      targetOS,
 		Placements:    placements,
-		InstallFilter: installFilter,
+		InstallFilter: api.BindBuildContextInstallFilter(buildCtx),
 	})
 	return nil
 }

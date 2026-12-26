@@ -130,10 +130,10 @@ func TestInspectRemoteTreeDirs(t *testing.T) {
 		Version: "1.0.0",
 		Commit:  "owner-commit",
 	}
-	src := buildscript.NewSource(name, filepath.Join(memberDir, "build.go"), memberDir, api.SourceRemote)
+	src := buildscript.NewSource(name, filepath.Join(memberDir, "build.go"), memberDir, true)
 	src.Container = containerID
 	src.RelPath = member
-	node := resolver.NewPackageNode(name, containerID, member, resolver.SourceKindNative, src, api.NewPackage().SetName(name))
+	node := resolver.NewPackageNode(name, containerID, member, resolver.SourceKindNative, src, api.BindNewTestPackage(name, ""))
 	s.ctx.DepGraph.Packages[name] = node
 	delete(s.ctx.DepGraph.Packages, "//dep")
 	s.ctx.DepGraph.Order = []string{name, "//app"}
@@ -261,7 +261,7 @@ func TestInspectFilterDepsMatchesConditionalBuildGraph(t *testing.T) {
 	if s.ctx.facts().options == nil {
 		s.ctx.facts().options = map[string]map[string]*api.Option{}
 	}
-	s.ctx.facts().options["//app"] = options.GetOptions()
+	s.ctx.facts().options["//app"] = api.BindConfigOptions(options)
 
 	config.SetEntry(s.ctx.Config, "//app", &config.EntryConfig{Options: map[string]any{"use_dep": true}})
 	enabled, err := InspectWithOptions(s.ctx, InspectOptions{FilterDeps: true})
@@ -308,10 +308,10 @@ func TestInspectFilterDepsAllowsNativeMemberWithoutRootPackage(t *testing.T) {
 		Version: "1.0.0",
 		Commit:  "owner-commit",
 	}
-	src := buildscript.NewSource(memberID, filepath.Join(memberDir, "build.go"), memberDir, api.SourceRemote)
+	src := buildscript.NewSource(memberID, filepath.Join(memberDir, "build.go"), memberDir, true)
 	src.Container = containerID
 	src.RelPath = "member"
-	s.ctx.DepGraph.Packages[memberID] = resolver.NewPackageNode(memberID, containerID, "member", resolver.SourceKindNative, src, api.NewPackage().SetName(memberID))
+	s.ctx.DepGraph.Packages[memberID] = resolver.NewPackageNode(memberID, containerID, "member", resolver.SourceKindNative, src, api.BindNewTestPackage(memberID, ""))
 	s.ctx.DepGraph.Order = []string{memberID, "//app", "//dep"}
 	s.ctx.DepGraph.Roots = []string{"//app"}
 	s.ctx.DepGraph.Packages["//app"].Deps = []string{memberID}
@@ -497,10 +497,10 @@ func TestInspectFactsExposePackageDirAndSrcDir(t *testing.T) {
 		Version: "1.0.0",
 		Commit:  "owner-commit",
 	}
-	src := buildscript.NewSource(name, filepath.Join(pkgDir, "build.go"), pkgDir, api.SourceRemote)
+	src := buildscript.NewSource(name, filepath.Join(pkgDir, "build.go"), pkgDir, true)
 	src.Container = containerID
 	src.RelPath = member
-	pkg := api.NewPackage().SetName(name)
+	pkg := api.BindNewTestPackage(name, "")
 	pkg.SetGit("https://example.invalid/lvgl.git").AddVersion("9.6.0", "deadbeef")
 	s.ctx.DepGraph.Packages[name] = resolver.NewPackageNode(name, containerID, member, resolver.SourceKindNative, src, pkg)
 	delete(s.ctx.DepGraph.Packages, "//dep")

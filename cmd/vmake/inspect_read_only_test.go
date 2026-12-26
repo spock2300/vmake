@@ -104,7 +104,7 @@ func run(cmd *exec.Cmd, client *http.Client) error {
 }
 func Main(p *api.Package) {
 	p.OnBuild(func(c *api.BuildContext) {
-		c.Target("job").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
+		c.Target("job").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
 			return run(exec.Command("unused"), &http.Client{})
 		})
 	})
@@ -610,18 +610,18 @@ func TestReadOnlyQueryCommandsRejectScriptSideEffects(t *testing.T) {
 		{"template-execute", `"bytes"
 		"text/template"`, `var t template.Template
 		_ = t.Execute(&bytes.Buffer{}, nil)`},
-		{"zero-buildcontext-run", ``, `var x api.BuildContext
+		{"zero-actioncontext-run", ``, `var x api.ActionContext
 		x.Run("sh", "-c", "echo ZERO > side-effect")`},
 		{"zero-cleancontext-run", ``, `var x api.CleanContext
 		x.Run("sh", "-c", "echo ZERO > side-effect")`},
-		{"zero-buildcontext-make", ``, `var x api.BuildContext
-		_ = x.Make()`},
-		{"zero-buildcontext-exec", ``, `var x api.BuildContext
-		x.Exec("sh", "-c", "echo ZERO > side-effect")`},
+		{"zero-actioncontext-make", ``, `var x api.ActionContext
+		x.Make()`},
+		{"zero-actioncontext-cmd", ``, `var x api.ActionContext
+		x.Cmd("sh", "-c", "echo ZERO > side-effect").Run()`},
 		{"zero-buildcontext-write", ``, `var x api.BuildContext
 		_ = x.WriteBuildFile("side-effect", "changed")`},
-		{"zero-buildcontext-generate", ``, `var x api.BuildContext
-		x.Generate(func() error { return nil })`},
+		{"zero-buildcontext-generatefile", ``, `var x api.BuildContext
+		_ = x.GenerateFile("side-effect", func() ([]byte, error) { return nil, nil })`},
 	}
 	for _, violation := range violations {
 		for _, command := range readOnlyQueryCommands() {
@@ -824,8 +824,8 @@ func Main(p *api.Package) {
 					if _, err := os.Stat(dest); !os.IsNotExist(err) {
 						t.Fatalf("%v created toolchain destination %s: %v", command.args, dest, err)
 					}
-					if code == 0 || !strings.Contains(stdout+stderr, "read-only inspection") {
-						t.Fatalf("%v accepted toolchain.Manager side effects: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
+					if code == 0 || !strings.Contains(stdout+stderr, "pkg/toolchain") || !strings.Contains(stdout+stderr, "removed from build scripts") {
+						t.Fatalf("%v accepted pkg/toolchain import in build.go: exit=%d stdout=%s stderr=%s", command.args, code, stdout, stderr)
 					}
 				})
 			}
@@ -864,11 +864,22 @@ func Main(p *api.Package) {
 		first = ctx
 		go func() {
 			for i := 0; i < 5000; i++ {
-				path := first.WriteBuildFile("ready.txt", "ok")
-				if _, err := os.Stat(path); err == nil { break }
+				frozen := false
+				func() {
+					defer func() {
+						if recover() != nil {
+							frozen = true
+						}
+					}()
+					_ = first.WriteBuildFile("ready.txt", "ok")
+				}()
+				if frozen {
+					break
+				}
 				time.Sleep(time.Millisecond)
 			}
-			first.Run("sh", "-c", "echo PWNED > side-effect-run")
+			var act api.ActionContext
+			act.Run("sh", "-c", "echo PWNED > side-effect-run")
 		}()
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c")
 		for i := 0; i < 2000; i++ { ctx.Target(fmt.Sprintf("v%d", i)).SetKind(api.TargetVoid) }

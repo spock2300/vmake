@@ -12,89 +12,187 @@ import (
 	"github.com/spock2300/vmake/internal/scriptcall"
 )
 
-func TestYaegiSymbolsComplete(t *testing.T) {
-	fset := token.NewFileSet()
-	imp := importer.ForCompiler(fset, "source", nil)
-	pkg, err := imp.Import("github.com/spock2300/vmake/pkg/api")
-	if err != nil {
-		imp = importer.Default()
-		pkg, err = imp.Import("github.com/spock2300/vmake/pkg/api")
-		if err != nil {
-			t.Skipf("cannot import pkg/api: %v", err)
-		}
-	}
+func TestYaegiSymbolsAllowlistAndTransitiveTypeClosure(t *testing.T) {
+	const (
+		apiPkgPath       = "github.com/spock2300/vmake/pkg/api"
+		repoModulePrefix = "github.com/spock2300/vmake/"
+	)
 
 	syms := YaegiSymbols()
-	sc := pkg.Scope()
-
-	hostOnly := map[string]bool{
-		"SnapshotTarget":          true,
-		"LocalContainerID":        true,
-		"IsLocalPackageID":        true,
-		"LocalRelPath":            true,
-		"CanonicalizePackageRef":  true,
-		"ValidatePackageRef":      true,
-		"ValidateContainerID":     true,
-		"CrossUnitOutputEdge":     true,
-		"ParseCrossUnitOutputRef": true,
+	if len(syms) == 0 {
+		t.Fatal("YaegiSymbols() returned empty map")
 	}
 
-	var missing []string
-	for _, name := range sc.Names() {
-		if hostOnly[name] || strings.HasPrefix(name, "Bind") {
-			continue
+	var sc *types.Scope
+	fset := token.NewFileSet()
+	imp := importer.ForCompiler(fset, "source", nil)
+	if pkg, err := imp.Import(apiPkgPath); err == nil {
+		sc = pkg.Scope()
+	} else if pkg, err := importer.Default().Import(apiPkgPath); err == nil {
+		sc = pkg.Scope()
+	}
+
+	allowedTypes := make(map[reflect.Type]bool)
+	for name, v := range syms {
+		if !v.IsValid() {
+			t.Fatalf("symbol %q has invalid reflect.Value", name)
 		}
-		o := sc.Lookup(name)
-		if !o.Exported() {
-			continue
+		isTypeSymbol := v.Kind() == reflect.Ptr && v.IsNil()
+		if isTypeSymbol {
+			allowedTypes[v.Type()] = true
+			allowedTypes[v.Type().Elem()] = true
+		} else {
+			switch v.Kind() {
+			case reflect.Func, reflect.Interface, reflect.Map, reflect.Slice, reflect.Chan:
+				if v.IsNil() {
+					t.Errorf("symbol %q has nil %s value", name, v.Kind())
+				}
+			}
 		}
 
-		switch o.(type) {
-		case *types.Func:
-			if _, ok := syms[name]; !ok {
-				missing = append(missing, name+" (func)")
+		if sc != nil {
+			obj := sc.Lookup(name)
+			if obj == nil {
+				t.Errorf("YaegiSymbols() contains %q which does not exist in pkg/api", name)
+				continue
 			}
-		case *types.Var:
-			if _, ok := syms[name]; !ok {
-				missing = append(missing, name+" (var)")
+			if !obj.Exported() {
+				t.Errorf("YaegiSymbols() contains unexported symbol %q", name)
 			}
-		case *types.Const:
-			if _, ok := syms[name]; !ok {
-				missing = append(missing, name+" (const)")
+			if _, ok := obj.(*types.TypeName); ok && !isTypeSymbol {
+				t.Errorf("type symbol %q must be registered as typed nil pointer (*T)(nil), got %v", name, v)
 			}
-		case *types.TypeName:
-			if _, ok := syms[name]; !ok {
-				missing = append(missing, name+" (type)")
+			if _, ok := obj.(*types.TypeName); !ok && isTypeSymbol {
+				t.Errorf("non-type symbol %q has nil pointer value", name)
 			}
 		}
 	}
 
-	if len(missing) > 0 {
-		t.Errorf("YaegiSymbols() is missing %d exported symbols:\n  %s",
-			len(missing), strings.Join(missing, "\n  "))
+	seen := make(map[reflect.Type]bool)
+	var walkType func(where string, typ reflect.Type)
+	walkType = func(where string, typ reflect.Type) {
+		if typ == nil || seen[typ] {
+			return
+		}
+		seen[typ] = true
+
+		if pkgPath := typ.PkgPath(); pkgPath != "" {
+			if pkgPath == apiPkgPath {
+				if typ.Name() != "" && !allowedTypes[typ] {
+					t.Errorf("%s references non-allowlisted pkg/api type %s", where, typ)
+				}
+			} else if strings.HasPrefix(pkgPath, repoModulePrefix) {
+				t.Errorf("%s leaks internal/engine type %s.%s", where, pkgPath, typ.Name())
+			}
+		}
+
+		switch typ.Kind() {
+		case reflect.Ptr, reflect.Slice, reflect.Array, reflect.Chan:
+			walkType(where, typ.Elem())
+		case reflect.Map:
+			walkType(where, typ.Key())
+			walkType(where, typ.Elem())
+		case reflect.Func:
+			for i := 0; i < typ.NumIn(); i++ {
+				walkType(where, typ.In(i))
+			}
+			for i := 0; i < typ.NumOut(); i++ {
+				walkType(where, typ.Out(i))
+			}
+		case reflect.Struct:
+			for i := 0; i < typ.NumField(); i++ {
+				f := typ.Field(i)
+				if f.IsExported() {
+					walkType(where+"."+f.Name, f.Type)
+				}
+			}
+		case reflect.Interface:
+			for i := 0; i < typ.NumMethod(); i++ {
+				m := typ.Method(i)
+				if m.IsExported() {
+					walkType(where+"."+m.Name, m.Type)
+				}
+			}
+		}
+	}
+
+	for name, v := range syms {
+		typ := v.Type()
+		walkType(name, typ)
+		if v.Kind() == reflect.Ptr && v.IsNil() {
+			elem := typ.Elem()
+			walkType(name, elem)
+			for _, owner := range []reflect.Type{typ, elem} {
+				for i := 0; i < owner.NumMethod(); i++ {
+					m := owner.Method(i)
+					if m.IsExported() {
+						walkType(name+"."+m.Name, m.Type)
+					}
+				}
+			}
+			if elem.Kind() == reflect.Struct {
+				for i := 0; i < elem.NumField(); i++ {
+					f := elem.Field(i)
+					if f.IsExported() {
+						walkType(name+"."+f.Name, f.Type)
+					}
+				}
+			}
+		} else {
+			for i := 0; i < typ.NumMethod(); i++ {
+				m := typ.Method(i)
+				if m.IsExported() {
+					walkType(name+"."+m.Name, m.Type)
+				}
+			}
+		}
 	}
 
 	for name := range syms {
-		if sc.Lookup(name) == nil {
-			t.Errorf("YaegiSymbols() has extra symbol %q not in pkg/api", name)
+		if strings.HasPrefix(name, "Bind") {
+			t.Errorf("host-only Bind* symbol %q is exposed in YaegiSymbols()", name)
 		}
 	}
-}
-
-func TestYaegiSymbolsNotNil(t *testing.T) {
-	syms := YaegiSymbols()
-	for _, name := range []string{
-		"BindBuildRuntime", "SnapshotTarget", "BindSelectVersion",
-		"LocalContainerID", "IsLocalPackageID", "LocalRelPath",
-		"CanonicalizePackageRef", "ValidatePackageRef", "ValidateContainerID",
+	for _, forbidden := range []string{
+		"SnapshotTarget",
+		"NewPackage",
+		"NewBuildContext",
+		"NewConfigContext",
+		"NewConfigContextWithPackage",
+		"NewDepConfigContext",
+		"NewCleanContext",
+		"NewConfigAccessor",
+		"NewTargetRegistry",
+		"PkgDirs",
+		"Platform",
+		"BuildAxes",
+		"ResolveBuildAxes",
+		"DefaultFlags",
+		"DefaultBuildFlags",
+		"BuiltInGlobalOptions",
+		"ConfigToDefines",
+		"ConfigToHeader",
+		"WriteConfigHeader",
+		"Version",
+		"Constraint",
+		"Requires",
+		"RequireInfo",
+		"PostLinkStep",
+		"GenRule",
+		"InstallItem",
+		"DepOptionDefault",
+		"LocalContainerID",
+		"IsLocalPackageID",
+		"LocalRelPath",
+		"CanonicalizePackageRef",
+		"ValidatePackageRef",
+		"ValidateContainerID",
+		"CrossUnitOutputEdge",
+		"ParseCrossUnitOutputRef",
+		"YaegiSymbols",
 	} {
-		if _, exists := syms[name]; exists {
-			t.Fatalf("native function %s is exposed to scripts", name)
-		}
-	}
-	for name, v := range syms {
-		if !v.IsValid() {
-			t.Errorf("symbol %q has invalid reflect.Value", name)
+		if _, exists := syms[forbidden]; exists {
+			t.Errorf("host-only symbol %q must not be in YaegiSymbols()", forbidden)
 		}
 	}
 }

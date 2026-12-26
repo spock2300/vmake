@@ -76,7 +76,7 @@ container-level `vmake pkg link`, `install/manifest.json`, and `vmake inspect --
 ## Locating helper assets and canonical package IDs
 
 Because imported helpers execute inside the consumer's `scriptfs` (whose
-relative base is the consumer package's `SourceDir()`), `*api.Package` provides
+relative base is the consumer package's `RecipeDir()`), `*api.Package` (and every phase context) provides
 two phase-wide helpers (available in `Main` and all later phases,
 including declaration):
 
@@ -101,7 +101,7 @@ assets read by helpers must still be declared via `AddInputs`.
 
 ## Usage
 
-A build script can import a package under the declared module path:
+A build script can import a package under the declared module path (note that `github.com/spock2300/vmake/pkg/toolchain` is reserved for extension plugins and rejected in both `build.go` and `script.module` helpers):
 
 ```go
 package main
@@ -113,8 +113,8 @@ import (
 
 func Main(p *api.Package) {
     p.OnBuild(func(ctx *api.BuildContext) {
-        p.Generate(func() error {
-            return layout.Generate(partitionFile, policyFile, templateFile, p.BuildDir())
+        ctx.GenerateFile("generated/layout.h", func() ([]byte, error) {
+            return layout.RenderHeader(partitionFile, policyFile, templateFile)
         })
     })
 }

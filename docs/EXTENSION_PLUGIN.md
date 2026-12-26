@@ -8,7 +8,7 @@
 2. 注册与项目无关的全局编译/链接选项
 3. 按宿主 OS/架构声明、下载并注册编译器
 
-“编译什么、怎么编译”由项目的 `build.go` 决定。扩展不参与编译过程，也不向构建脚本提供 API。
+“编译什么、怎么编译”由项目的 `build.go` 决定。扩展不参与编译过程，也不向构建脚本提供 API（`github.com/spock2300/vmake/pkg/toolchain` 仅对扩展插件挂载，构建脚本与 `script.module` 辅助包不可导入）。
 
 ## 快速开始
 
@@ -252,16 +252,18 @@ ctx.AddGlobalCFlags("-ffunction-sections", "-fdata-sections")
 ctx.AddGlobalCxxFlags("-ffunction-sections", "-fdata-sections")
 ```
 
-### AddGlobalLdFlags
+### AddGlobalLdFlags / AddGlobalLinks
 
 ```go
 AddGlobalLdFlags func(flags ...string)
+AddGlobalLinks   func(links ...string)
 ```
 
-为所有构建目标注入全局链接选项。影响所有使用 vmake 构建的项目。
+为所有构建目标注入全局链接选项与链接库（`-l`，已存在项按顺序去重）。影响所有使用 vmake 构建的项目。
 
 ```go
 ctx.AddGlobalLdFlags("-Wl,--gc-sections", "-Wl,--as-needed")
+ctx.AddGlobalLinks("c", "m")
 ```
 
 ### DownloadFile
@@ -319,7 +321,7 @@ err := ctx.RunGitLFS(ctx.RepoDir, "pull", "--include=assets/toolchains/aarch64-g
 |------|------|------|
 | `Name` | `string` | 工具链标识符（如 `"aarch64-linux-gnu"`） |
 | `DisplayName` | `string` | 可读名称（如 `"ARM GCC 12.2.0"`），`vmake toolchain list` 显示 |
-| `Prefix` | `string` | 交叉编译前缀（如 `"aarch64-linux-gnu-"`），作为 `CROSS_COMPILE` 传给外部构建；设置 `InstallPath` 且前缀为相对路径时，`Package.Env()` 会把它改写成 `<InstallPath>/bin/<prefix>` 的斜杠路径。vmake 不会用 `Prefix` 拼接 `Tools` 中的工具名，`Tools` 必须写完整可执行文件名。设为 `""` 表示无前缀 |
+| `Prefix` | `string` | 交叉编译前缀（如 `"aarch64-linux-gnu-"`），作为 `CROSS_COMPILE` 传给外部构建；设置 `InstallPath` 且前缀为相对路径时，`ActionContext.Env()` 会把它改写成 `<InstallPath>/bin/<prefix>` 的斜杠路径。vmake 不会用 `Prefix` 拼接 `Tools` 中的工具名，`Tools` 必须写完整可执行文件名。设为 `""` 表示无前缀 |
 | `TargetOS`/`TargetTriple` | `string` | 项目未设置时使用的目标默认值，可由 `toolchain.json` 或插件注册时提供 |
 | `Tools` | `Tools` | 各工具的可执行文件名 |
 | `InstallPath` | `string` | 工具链安装目录的绝对路径（必须为 clean 绝对路径，不含 NUL/控制字符），为空表示使用 PATH/显式绝对工具路径模式 |
@@ -344,7 +346,7 @@ err := ctx.RunGitLFS(ctx.RepoDir, "pull", "--include=assets/toolchains/aarch64-g
 
 ### Toolchain.Env()
 
-`Toolchain` 提供一个 `Env()` 方法，返回传给外部构建系统（如 `p.Make`）的环境变量映射：
+`Toolchain` 提供一个 `Env()` 方法，返回传给外部构建系统（如 `act.Make`）的环境变量映射：
 
 | 变量 | 来源 |
 |------|------|

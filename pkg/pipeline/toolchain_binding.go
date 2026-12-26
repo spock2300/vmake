@@ -125,7 +125,7 @@ func (in *Inspection) declareWithHostLayout(name string, dirs *api.PkgDirs, decl
 	if err != nil || bc == nil {
 		return bc, err
 	}
-	demand := build.HostCompilerOptional.WithTargets(bc.GetTargets())
+	demand := build.HostCompilerOptional.WithTargets(api.BindBuildContextTargets(bc))
 	if demand == build.HostCompilerOptional {
 		return bc, nil
 	}

@@ -493,7 +493,7 @@ func TestEndToEndObjectCompositionKeepSymbolsAndPrivateDeps(t *testing.T) {
 	tcs := make(map[string]*toolchain.Toolchain, len(pkgDirs))
 	for name, dir := range pkgDirs {
 		dirs[name] = &api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}
-		pkgs[name] = api.NewPackage().SetName(name)
+		pkgs[name] = api.BindNewTestPackage(name, "")
 		tcs[name] = tc
 	}
 	env := testBuildEnv(dirs, pkgs, tcs, NewSession(nil), root)

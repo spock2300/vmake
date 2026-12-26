@@ -121,7 +121,7 @@ func TestHasSetRootInSiblingFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "build.go")
 	_ = os.WriteFile(path, []byte("package main\nfunc Main() {}\n"), 0644)
-	if err := os.WriteFile(filepath.Join(dir, "root.go"), []byte("package main\nfunc root() { _ = \"SetRoot(true)\" }\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "root.go"), []byte("package main\nfunc root(p interface{ SetRoot(bool) }) { p.SetRoot(true) }\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if !hasSetRoot(buildscript.Source{Path: path, Dir: dir}) {
@@ -277,6 +277,197 @@ func TestFixtureOnly(t *testing.T) {}
 		}
 		if !strings.Contains(stdout+stderr, "internal/secret") {
 			t.Fatalf("expected manifest error mentioning internal/secret, got:\nstdout=%s\nstderr=%s", stdout, stderr)
+		}
+	})
+}
+
+func TestDoctorV2MigrationChecksBuildScriptsAndScriptExports(t *testing.T) {
+	t.Run("detects removed 1.x APIs and pkg/toolchain import in build.go and sibling files while ignoring tests, comments, and strings", func(t *testing.T) {
+		dir := t.TempDir()
+		src := makeBuildGoInDir(dir, "//", `package main
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/toolchain"
+)
+// p.OnInstall(nil) and ctx.SyncConfigDefines("//x") in comments must be ignored
+func Main(p *api.Package) {
+	_ = "p.SetProvidedLinkerScript(\"a.ld\") and ctx.ImportConfig(\"//x\") in string literal"
+	_ = toolchain.GetManager
+	p.OnPackage(func(*api.Package) {})
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.Option("x").SetOnApply(nil)
+	})
+}
+`)
+		if err := os.WriteFile(filepath.Join(dir, "extra.go"), []byte(`package main
+import "github.com/spock2300/vmake/pkg/api"
+func extra(ctx *api.BuildContext) {
+	_ = ctx.DepOutput("//lib:a")
+}
+`), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "ignored_test.go"), []byte(`package main
+func TestIgnored() {
+	var fake struct{ UseDepLinkerScript func() }
+	fake.UseDepLinkerScript()
+}
+`), 0644); err != nil {
+			t.Fatal(err)
+		}
+
+		findings := checkSourceV2Migration(src)
+		var msgs []string
+		for _, f := range findings {
+			if f.Severity != "error" || f.Category != "v2Migration" {
+				t.Errorf("unexpected finding metadata: %+v", f)
+			}
+			msgs = append(msgs, f.Message)
+		}
+		joined := strings.Join(msgs, "\n")
+		for _, want := range []string{
+			`import "github.com/spock2300/vmake/pkg/toolchain" was removed`,
+			"OnPackage() was removed in VMake 2.0",
+			"SetOnApply() was removed in VMake 2.0",
+			"DepOutput() was removed in VMake 2.0",
+		} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("missing expected v2Migration finding %q in:\n%s", want, joined)
+			}
+		}
+		for _, unwanted := range []string{
+			"OnInstall()",
+			"SyncConfigDefines()",
+			"SetProvidedLinkerScript()",
+			"ImportConfig()",
+			"UseDepLinkerScript()",
+		} {
+			if strings.Contains(joined, unwanted) {
+				t.Errorf("unexpected false-positive v2Migration finding %q in:\n%s", unwanted, joined)
+			}
+		}
+	})
+
+	t.Run("scans vmake.json script.exports helper directories and fails vmake doctor CLI", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		state := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json": `{
+				"script": {
+					"module": "acme-helpers",
+					"root": ".",
+					"exports": ["buildlib/foo"]
+				}
+			}`,
+			"buildlib/foo/helper.go": `package foo
+import (
+	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/toolchain"
+)
+// p.OnInstall(nil)
+const literal = "p.RequireUnitIf()"
+func Wire(p *api.Package, ctx *api.BuildContext) {
+	_ = toolchain.GetManager
+	p.OnPackage(nil)
+	_ = ctx.DepOutput("//x:y")
+}
+`,
+			"buildlib/foo/helper_test.go": `package foo
+func TestHelperOnly() {
+	var fake struct{ SetOnApply func() }
+	fake.SetOnApply()
+}
+`,
+		})
+
+		manifest, _, err := buildscript.LoadManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings := checkScriptExportsV2Migration(dir, manifest)
+		if len(findings) != 3 {
+			t.Fatalf("expected 3 findings (pkg/toolchain, OnPackage, DepOutput), got %d: %+v", len(findings), findings)
+		}
+
+		stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
+		combined := stdout + stderr
+		if code == 0 {
+			t.Fatalf("expected vmake doctor to fail on script.exports 1.x APIs, got code=0:\n%s", combined)
+		}
+		for _, want := range []string{"pkg/toolchain", "OnPackage()", "DepOutput()"} {
+			if !strings.Contains(combined, want) {
+				t.Errorf("doctor output missing %q:\n%s", want, combined)
+			}
+		}
+		for _, unwanted := range []string{"OnInstall()", "RequireUnitIf()", "SetOnApply()"} {
+			if strings.Contains(combined, unwanted) {
+				t.Errorf("doctor output contained false positive %q:\n%s", unwanted, combined)
+			}
+		}
+	})
+
+	t.Run("handles non-dot script.root, KConfigEntry.SetRoot vs Package.SetRoot, api.Bind*, SetBuildFunc(*api.Package), and @pattern", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		kconfigSrc := makeBuildGoInDir(dir, "//", `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnConfig(func(ctx *api.ConfigContext) {
+		ctx.KConfig("app").SetRoot("Kconfig")
+	})
+}
+`)
+		if hasSetRoot(kconfigSrc) {
+			t.Fatal("KConfigEntry.SetRoot(\"Kconfig\") falsely triggered deprecated Package.SetRoot()")
+		}
+		badRootSrc := makeBuildGoInDir(canonicalTempDir(t), "//", `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) { p.SetRoot(true) }
+`)
+		if !hasSetRoot(badRootSrc) {
+			t.Fatal("p.SetRoot(true) was not detected by hasSetRoot")
+		}
+
+		subRoot := canonicalTempDir(t)
+		writeCLIFiles(t, subRoot, map[string]string{
+			"vmake.json": `{
+				"script": {
+					"module": "nested-helpers",
+					"root": "gohelpers",
+					"exports": ["kit"]
+				}
+			}`,
+			"gohelpers/kit/kit.go": `package kit
+import "github.com/spock2300/vmake/pkg/api"
+func Bad(cfg *api.ConfigContext, ctx *api.BuildContext) {
+	cfg.Option("g").SetGroup("Global")
+	_ = api.BindBuildContextTargets(ctx)
+	_ = ctx.Toolchain()
+	_ = ctx.CMakeInstallDir()
+	ctx.Target("t").AddPublicIncludes("include", "@foo.h").SetBuildFunc(func(_ *api.Package) error { return nil })
+}
+`,
+		})
+		manifest, _, err := buildscript.LoadManifest(subRoot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		findings := checkScriptExportsV2Migration(subRoot, manifest)
+		var msgs []string
+		for _, f := range findings {
+			msgs = append(msgs, f.Message)
+		}
+		joined := strings.Join(msgs, "\n")
+		for _, want := range []string{
+			`Option.SetGroup("Global") was removed`,
+			"api.BindBuildContextTargets is a host-only VMake binding",
+			"Toolchain() was replaced by ToolchainName()",
+			"CMakeInstallDir() was renamed to StagingDir()",
+			"@pattern header filters in AddPublicIncludes were removed",
+			"SetBuildFunc(func(*api.Package) error) was replaced",
+		} {
+			if !strings.Contains(joined, want) {
+				t.Errorf("missing expected finding %q in:\n%s", want, joined)
+			}
 		}
 	})
 }

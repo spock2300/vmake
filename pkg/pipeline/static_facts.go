@@ -11,11 +11,12 @@ type staticPackageFacts struct {
 	sourceOnlyOptions   map[string]map[string]*api.Option
 	rejectRules         map[string][]api.BindRejectRule
 	unitRequires        map[string][]api.BindUnitRequire
+	flagRules           map[string][]api.BindGlobalFlagRule
+	visibilityRules     map[string][]api.BindVisibilityRule
 	kconfigs            map[string][]*api.KConfigEntry
 	pkgChipProfiles     map[string]api.ChipProfile
 	hostFlags           map[string]bool
 	visibilityHidden    map[string]bool
-	linkerScripts       map[string]string
 	compilerIndependent map[string]bool
 	chipProfiles        map[string]api.ChipProfile
 	globalOptions       map[string]*api.Option
@@ -28,11 +29,12 @@ func newStaticPackageFacts() *staticPackageFacts {
 		sourceOnlyOptions:   make(map[string]map[string]*api.Option),
 		rejectRules:         make(map[string][]api.BindRejectRule),
 		unitRequires:        make(map[string][]api.BindUnitRequire),
+		flagRules:           make(map[string][]api.BindGlobalFlagRule),
+		visibilityRules:     make(map[string][]api.BindVisibilityRule),
 		kconfigs:            make(map[string][]*api.KConfigEntry),
 		pkgChipProfiles:     make(map[string]api.ChipProfile),
 		hostFlags:           make(map[string]bool),
 		visibilityHidden:    make(map[string]bool),
-		linkerScripts:       make(map[string]string),
 		compilerIndependent: make(map[string]bool),
 		chipProfiles:        make(map[string]api.ChipProfile),
 		configGlobalFlags:   make(map[string]api.BindGlobalFlags),

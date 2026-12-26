@@ -26,7 +26,7 @@ func newKConfigClaim(unit string, ctx *RuntimeContext, pkg string, k *api.KConfi
 	if ctx != nil && ctx.Config != nil {
 		intent = requestedIntent(ctx.Config.Entries[pkg])
 	}
-	if ctx != nil && k.BuildConfigPath() != "" && intent.Text == "" {
+	if ctx != nil && api.BindKConfigSpec(k).BuildConfigPath != "" && intent.Text == "" {
 		intent.Preset = ctx.kconfigPresetFor(pkg)
 	}
 	claim, err := kconfig.NewClaim(kconfig.ClaimOptions{

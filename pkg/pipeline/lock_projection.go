@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/lockfile"
 	"github.com/spock2300/vmake/pkg/resolver"
 )
@@ -201,7 +202,7 @@ func (s *sourceStage) lockDecisions() ([]lockDecision, error) {
 			continue
 		}
 		url := ""
-		if urls := node.Pkg.GitURLs(); len(urls) > 0 {
+		if urls := api.BindPackageGitURLs(node.Pkg); len(urls) > 0 {
 			url = urls[0]
 		}
 		decisions = append(decisions, lockDecision{

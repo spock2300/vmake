@@ -6,12 +6,11 @@ func Main(p *api.Package) {
 	p.AddRequires("//libs/libcore")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		libcoreSo := ctx.DepOutput("//libs/libcore:core")
-
-		ctx.Target("sensordaemon").
+		t := ctx.Target("sensordaemon").
 			SetKind(api.TargetBinary).
 			AddFiles("src/*.c").
-			AddDeps("//libs/libcore:core").
-			AddLdFlags(libcoreSo, "-Wl,-rpath=/usr/lib")
+			AddDeps("//libs/libcore:core")
+		libcoreSo := t.UseTargetOutput("//libs/libcore:core")
+		t.AddLdFlags(libcoreSo, "-Wl,-rpath=/usr/lib")
 	})
 }

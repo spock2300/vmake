@@ -11,7 +11,7 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 	srcDir := t.TempDir()
 	buildDir := filepath.Join(srcDir, "build", "key1")
 
-	p := NewPackage().SetName("demo")
+	p := NewPackage().setName("demo")
 
 	genCalls := 0
 	var hdrPath, srcPath string
@@ -20,11 +20,6 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 		srcPath = ctx.GenerateFile("generated/gen.c", func() ([]byte, error) {
 			genCalls++
 			return []byte("int demo_val(void) { return 42; }\n"), nil
-		})
-		ctx.Generate(func() error {
-			genCalls++
-			ctx.WriteBuildFile("generated/extra.txt", "extra")
-			return nil
 		})
 	})
 
@@ -57,11 +52,11 @@ func TestPackageDeclarativeGeneratorsDeferDuringOnBuild(t *testing.T) {
 	if err := BindBuildContextRunGenerators(ctx, srcDir, buildDir, func(string) { written++ }); err != nil {
 		t.Fatalf("RunGenerators: %v", err)
 	}
-	if genCalls != 2 {
-		t.Fatalf("RunGenerators ran %d callbacks, want 2", genCalls)
+	if genCalls != 1 {
+		t.Fatalf("RunGenerators ran %d callbacks, want 1", genCalls)
 	}
-	if written != 3 {
-		t.Fatalf("RunGenerators wrote %d files, want 3", written)
+	if written != 2 {
+		t.Fatalf("RunGenerators wrote %d files, want 2", written)
 	}
 	data, err := os.ReadFile(hdrPath)
 	if err != nil || string(data) != "#define DEMO_VAL 42\n" {
@@ -82,34 +77,39 @@ func TestBuildPathSymbolicWhenBuildDirEmpty(t *testing.T) {
 	if got := ctx.BuildPath("generated", "foo.h"); got != filepath.Join(BindBuildDirToken(), "generated", "foo.h") {
 		t.Fatalf("BuildPath without BuildDir = %q", got)
 	}
-	if got := ctx.CMakeInstallDir(); got != filepath.Join(BindBuildDirToken(), "staging") {
-		t.Fatalf("CMakeInstallDir without BuildDir = %q", got)
+	if got := ctx.StagingDir(); got != filepath.Join(BindBuildDirToken(), "staging") {
+		t.Fatalf("StagingDir without BuildDir = %q", got)
 	}
 }
 
-func TestWriteBuildFileRejectsEscapingPath(t *testing.T) {
-	ctx := NewBuildContext("demo", nil)
-	defer func() {
-		r := recover()
-		if r == nil {
-			t.Fatal("expected panic for escaping path")
-		}
-		err, ok := r.(*BuildScriptError)
-		if !ok || !strings.Contains(err.Error(), "escapes build directory") {
-			t.Fatalf("unexpected panic: %T %v", r, r)
-		}
-	}()
-	ctx.WriteBuildFile("../outside.h", "bad")
+func TestWriteBuildFileRejectsOutsideOnBuildAndEscapingPath(t *testing.T) {
+	outside := NewBuildContext("strictpkg", nil)
+	expectBuildScriptError(t, func() {
+		outside.WriteBuildFile("ok.h", "bad")
+	}, "WriteBuildFile")
+
+	p := NewPackage().setName("demo")
+	p.OnBuild(func(ctx *BuildContext) {
+		ctx.WriteBuildFile("../outside.h", "bad")
+	})
+	dir := t.TempDir()
+	_, err := BindEvalBuild(BindBuildInput{
+		WorkDir: dir,
+		Facts:   testBuildFacts(p, "demo", dir, filepath.Join(dir, "build")),
+	})
+	if err == nil || !strings.Contains(err.Error(), "escapes build directory") {
+		t.Fatalf("expected escaping path error, got %v", err)
+	}
 }
 
 func TestMultipleOnBuildCallbacksKeepEveryGenerator(t *testing.T) {
-	p := NewPackage().SetName("pkg")
+	p := NewPackage().setName("pkg")
 	p.OnBuild(func(ctx *BuildContext) {
 		ctx.WriteBuildFile("first.txt", "one")
 	})
 	p.OnBuild(func(ctx *BuildContext) {
 		ctx.WriteBuildFile("second.txt", "two")
-		ctx.SetProvidedLinkerScript("pkg.ld")
+		ctx.AddInstalls("second.txt", "share/second.txt")
 	})
 	res, err := BindEvalBuild(BindBuildInput{
 		WorkDir: t.TempDir(),
@@ -124,7 +124,7 @@ func TestMultipleOnBuildCallbacksKeepEveryGenerator(t *testing.T) {
 	if len(files) != 2 {
 		t.Fatalf("generators = %v, want both callbacks' files", files)
 	}
-	if got := BindBuildContextProvidedLinkerScript(ctx); got != "pkg.ld" {
-		t.Fatalf("provided linker script = %q, want pkg.ld", got)
+	if items := BindBuildContextInstallItems(ctx); len(items) != 1 || items[0].Dest != "share/second.txt" {
+		t.Fatalf("install items = %+v, want [share/second.txt]", items)
 	}
 }

@@ -48,10 +48,10 @@ func newStageFixture(t *testing.T, names ...string) *stageFixture {
 		if err := os.WriteFile(filepath.Join(dir, "build.go"), []byte("package main\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal)
+		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, false)
 		src.Container = api.LocalContainerID
 		src.RelPath = rel
-		r.Graph().Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.NewPackage().SetName(name))
+		r.Graph().Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.BindNewTestPackage(name, ""))
 		needed[name] = true
 	}
 	ctx := &RuntimeContext{

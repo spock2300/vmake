@@ -163,7 +163,7 @@ func BuildPackageSource(mgr RepoAccess, repoName, pkgName, buildGo, commit strin
 		Name:   repoName + "/" + pkgName,
 		Path:   buildGo,
 		Dir:    dir,
-		Origin: api.SourceRemote,
+		Remote: true,
 		Repo:   repoName,
 		Commit: commit,
 	}
@@ -373,8 +373,8 @@ func ApplySearchMetadata(entry *SearchEntry, interpreted *api.Package, state *re
 	if len(versions) > 0 {
 		entry.Latest = versions[0]
 	}
-	entry.License = interpreted.License()
-	entry.Description = interpreted.Description()
+	entry.License = api.BindPackageLicense(interpreted)
+	entry.Description = api.BindPackageDescription(interpreted)
 }
 
 func EntryMatches(entry SearchEntry, pattern string) bool {
@@ -391,7 +391,7 @@ func EntryMatches(entry SearchEntry, pattern string) bool {
 }
 
 func SortedPackageVersions(pkg *api.Package) []string {
-	versions := pkg.GetVersions()
+	versions := api.BindPackageVersionNames(pkg)
 	sort.SliceStable(versions, func(i, j int) bool {
 		left, leftOK := api.ParseVersion(versions[i])
 		right, rightOK := api.ParseVersion(versions[j])
@@ -409,7 +409,7 @@ func SortedPackageVersions(pkg *api.Package) []string {
 func FormatPackageRequires(pkg *api.Package) []string {
 	seen := make(map[string]bool)
 	var result []string
-	for _, require := range pkg.GetRequires().Get() {
+	for _, require := range api.BindPackageRequiresObject(pkg).Get() {
 		value := require.Name
 		if seen[value] {
 			continue
@@ -545,10 +545,10 @@ func ShowPackage(env Env, repoName, pkgName, version string) (*ShowResult, bool,
 		if err != nil {
 			return nil, false, fmt.Errorf("read metadata from %s: %w", buildGo, err)
 		}
-		result.Description = interpreted.Description()
-		result.License = interpreted.License()
-		result.Homepage = interpreted.Homepage()
-		result.Git = interpreted.GitURLs()
+		result.Description = api.BindPackageDescription(interpreted)
+		result.License = api.BindPackageLicense(interpreted)
+		result.Homepage = api.BindPackageHomepage(interpreted)
+		result.Git = api.BindPackageGitURLs(interpreted)
 		result.Requires = FormatPackageRequires(interpreted)
 		result.Versions = SortedPackageVersions(interpreted)
 		versionsKnown = len(result.Versions) > 0
@@ -570,7 +570,7 @@ func ShowPackage(env Env, repoName, pkgName, version string) (*ShowResult, bool,
 		result.Version = version
 		result.Ref = version
 		if interpreted != nil {
-			result.Ref = cmp.Or(interpreted.GetRef(version), version)
+			result.Ref = cmp.Or(api.BindPackageGetRef(interpreted, version), version)
 		}
 	}
 	result.Add = AddRequiresSnippet(repoName, pkgName, cmp.Or(result.Version, result.Latest))

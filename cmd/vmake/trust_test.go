@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/internal/truststore"
-	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/plugin"
 	repoPkg "github.com/spock2300/vmake/pkg/repo"
@@ -110,7 +109,7 @@ func TestRemoteScriptTrustCheckerTrustsRepository(t *testing.T) {
 	if err := testApp(t).addTrustedRepo("testrepo"); err != nil {
 		t.Fatal(err)
 	}
-	base := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Commit: commit, Origin: api.SourceRemote}
+	base := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Commit: commit, Remote: true}
 	if err := testApp(t).remoteScriptTrustChecker(base); err != nil {
 		t.Fatalf("trusted repository rejected: %v", err)
 	}
@@ -204,7 +203,7 @@ func TestCheckScriptTrustRedactsMalformedOriginCredentials(t *testing.T) {
 	}
 	tmp, _ := setupTrustRepo(t)
 	t.Setenv("VMAKE_TRUST_ALL", "")
-	src := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Origin: api.SourceRemote}
+	src := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Remote: true}
 	for i, tc := range []struct {
 		raw     string
 		secrets []string
@@ -381,7 +380,7 @@ func TestNativeRepoTrustWithoutCommit(t *testing.T) {
 	if trusted, err := repoScriptTrusted("native"); err != nil || !trusted {
 		t.Fatalf("native repository not trusted: %v, %v", trusted, err)
 	}
-	src := buildscript.Source{Name: "native/pkg", Repo: "native", Origin: api.SourceRemote}
+	src := buildscript.Source{Name: "native/pkg", Repo: "native", Remote: true}
 	if err := testApp(t).remoteScriptTrustChecker(src); err != nil {
 		t.Fatalf("native repository checker rejected trust: %v", err)
 	}
@@ -516,7 +515,7 @@ func TestTrustStoreCorruptionFailsClosed(t *testing.T) {
 	if _, err := openTrustStore(); err == nil {
 		t.Fatal("corrupt trust store was accepted")
 	}
-	if err := testApp(t).remoteScriptTrustChecker(buildscript.Source{Repo: "testrepo", Origin: api.SourceRemote}); err == nil {
+	if err := testApp(t).remoteScriptTrustChecker(buildscript.Source{Repo: "testrepo", Remote: true}); err == nil {
 		t.Fatal("trust checker accepted a corrupt store")
 	}
 }
@@ -536,8 +535,8 @@ func TestManifestDeclaredRepoTrustBoundToURL(t *testing.T) {
 	setupTrustRepo(t)
 	urlA := "https://atomgit.com/henlin/{name}"
 	urlB := "https://evil.invalid/henlin/{name}"
-	srcA := buildscript.Source{Repo: "hl", RepoURL: urlA, Origin: api.SourceRemote}
-	srcB := buildscript.Source{Repo: "hl", RepoURL: urlB, Origin: api.SourceRemote}
+	srcA := buildscript.Source{Repo: "hl", RepoURL: urlA, Remote: true}
+	srcB := buildscript.Source{Repo: "hl", RepoURL: urlB, Remote: true}
 
 	if err := testApp(t).remoteScriptTrustChecker(srcA); err == nil || !strings.Contains(err.Error(), "--url") {
 		t.Fatalf("untrusted manifest repo error = %v, want --url guidance", err)
@@ -609,7 +608,7 @@ func TestLegacyTrustRecordRejectedWithMigrationHint(t *testing.T) {
 	if err := os.WriteFile(path, []byte(legacy), 0644); err != nil {
 		t.Fatal(err)
 	}
-	src := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Origin: api.SourceRemote}
+	src := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Remote: true}
 	err := testApp(t).remoteScriptTrustChecker(src)
 	if err == nil || !strings.Contains(err.Error(), "not trusted") {
 		t.Fatalf("legacy record error = %v, want not trusted", err)
@@ -630,7 +629,7 @@ func TestLegacyTrustRecordRejectedWithMigrationHint(t *testing.T) {
 
 func TestTrustAllRequiresIsolatedVmakeHome(t *testing.T) {
 	t.Setenv("VMAKE_TRUST_ALL", "1")
-	src := buildscript.Source{Repo: "repo", Origin: api.SourceRemote}
+	src := buildscript.Source{Repo: "repo", Remote: true}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	defaultDir := filepath.Join(home, ".vmake")

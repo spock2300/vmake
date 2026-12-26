@@ -12,8 +12,6 @@ func Main(p *api.Package) {
 	p.AddRequires("//sdk")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		bootBin := ctx.TargetOutput("@boot://boot:boot")
-
 		app := ctx.Target("app").
 			SetKind(api.TargetBinary).
 			AddFiles("main.c").
@@ -26,17 +24,18 @@ func Main(p *api.Package) {
 			AddInputs("build.go").
 			AddOutputs(bundleOut).
 			SetInstall(true).
-			AddDeps("app").
-			SetBuildFunc(func(p *api.Package) error {
-				if err := os.MkdirAll(filepath.Dir(bundleOut), 0755); err != nil {
-					return err
-				}
-				info, err := os.Stat(bootBin)
-				if err != nil {
-					return err
-				}
-				return os.WriteFile(bundleOut, []byte(fmt.Sprintf("boot=%v\n", info.Size() > 0)), 0644)
-			})
-		bundle.UseTargetOutput("@boot://boot:boot")
+			AddDeps("app")
+		bootBin := bundle.UseTargetOutput("@boot://boot:boot")
+		bundle.SetBuildFunc(func(act *api.ActionContext) error {
+			outPath := act.BuildPath("bundle.txt")
+			if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
+				return err
+			}
+			info, err := os.Stat(bootBin)
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(outPath, []byte(fmt.Sprintf("boot=%v\n", info.Size() > 0)), 0644)
+		})
 	})
 }

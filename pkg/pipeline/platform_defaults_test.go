@@ -44,7 +44,7 @@ func TestProjectPlatformUsesToolchainTargetDefaults(t *testing.T) {
 				options.GlobalOption(key).SetType(api.OptionString).SetDefault(value)
 			}
 			node := localNode("app")
-			ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}, globalOptions: options.GetOptions()}}
+			ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": api.BindConfigOptions(options)}, globalOptions: api.BindConfigOptions(options)}}
 			ctx.Config.Global.Toolchain = tcName
 			ctx.Config.Global.Options = test.global
 
@@ -65,7 +65,7 @@ func TestPackagePlatformUsesPackageToolchainTargetDefaults(t *testing.T) {
 
 	options := api.NewConfigContext("app")
 	node := localNode("app")
-	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}, globalOptions: options.GetOptions()}}
+	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": api.BindConfigOptions(options)}, globalOptions: api.BindConfigOptions(options)}}
 	ctx.Config.Global.Toolchain = projectTC
 	config.SetEntry(ctx.Config, "app", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: packageTC}})
 
@@ -94,7 +94,7 @@ func TestPackagePlatformUsesEffectiveToolchainSelection(t *testing.T) {
 
 	options := api.NewConfigContext("app")
 	node := localNode("app")
-	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}}}
+	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": api.BindConfigOptions(options)}}}
 	var err error
 	ctx.facts().globalOptions, err = api.MergeGlobalOptions(ctx.facts().options, []string{first, "host", second})
 	if err != nil {
@@ -155,7 +155,7 @@ func TestPackageToolchainOptionDefaultRespectedWhenUnset(t *testing.T) {
 	options := api.NewConfigContext("app")
 	options.ToolchainOption().SetDefault(packageTC)
 	node := localNode("app")
-	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": options.GetOptions()}, globalOptions: map[string]*api.Option{}}}
+	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"app": node}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"app": api.BindConfigOptions(options)}, globalOptions: map[string]*api.Option{}}}
 	ctx.Config.Global.Toolchain = projectTC
 
 	if got := evaluateForPackages(ctx, nil).PackageToolchain("app"); got != packageTC {

@@ -30,10 +30,13 @@ Registry 用于包装已有的 C/C++ 第三方库（如 zlib、curl、mbedtls）
 ```go
 // Registry 中的 build.go wrapper 示例
 func Main(p *api.Package) {
+    p.SetGit("https://github.com/madler/zlib.git").AddVersion("1.3.1", "v1.3.1")
     p.OnBuild(func(ctx *api.BuildContext) {
-        // 调用第三方库自带的 CMakeLists.txt
-        ctx.Target("zlib").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error {
-            // 执行 cmake + make
+        // 调用第三方库自带的 CMakeLists.txt 并暂存到 StagingDir()
+        ctx.Target("zlib").SetKind(api.TargetVoid).AddProvidedLibs("z").SetBuildFunc(func(act *api.ActionContext) error {
+            act.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF")
+            act.CMakeBuild()
+            act.CMakeInstall()
             return nil
         })
     })
@@ -119,30 +122,34 @@ func Main(p *api.Package) {
 VMake 的所有公共 API 都支持方法链式调用，构建定义清晰而优雅：
 
 ```go
-ctx.Target("app").
+t := ctx.Target("app").
     SetKind(api.TargetBinary).
     AddFiles("src/*.c").
     AddIncludes("include").
-    AddDefines(ctx.If("debug", "DEBUG")).
-    AddDeps("lib:utils")
+    AddDeps("//lib:utils")
+if ctx.Bool("debug") {
+    t.AddDefines("DEBUG")
+}
 ```
 
-条件编译同样简洁——`If`、`When`、`Select` 一行搞定，无需冗长的 `if-else` 块。
+条件配置与条件编译同样清晰——声明期使用 `api.Condition`（`AddRequiresIf`、`ConfigContext.When` / `RejectIf`、`Option.SetShowIf`），构建期使用强类型的 `ctx.Bool`、`ctx.String`、`ctx.Int` 与 `ctx.Matches`。
 
-### 3. 三阶段执行模型
+### 3. 五阶段闭环执行模型
 
-VMake 的运行时执行流程分为清晰的三个阶段：
+VMake 2.0 的运行时执行流程分为职责严格隔离的五个阶段：
 
 ```
-Phase 1: AddRequires  →  扫描 build.go → 解释构建脚本 → 解析依赖（远程包在此阶段一并解析）
+Phase 1: Main(p)          →  按路径懒加载 build.go → 发现所有条件分支的包依赖
     ↓
-Phase 2a: OnConfig  →  执行配置回调 → 收集 Options → 运行 OnApply 回调 → 合并全局配置
+Phase 2: OnConfig         →  纯声明收集 Options / KConfig / ChipProfile / When 规则 → 合并全局选项
     ↓
-Phase 2b: FilterDeps  →  用已解析的包级配置求值条件依赖 → 更新拓扑排序 → BFS 收集 needed 包
+Phase 3: OnConfigureDeps  →  FilterDeps 过滤条件依赖 → 沿 DAG 自顶向下派生默认选项 → BFS 收集 needed 包
     ↓
-Phase 3: OnBuild  →  执行构建回调 → 生成 Targets → 拓扑排序编译/链接
+Phase 4: OnBuild          →  纯声明生成 Targets、延迟文件生成与 AddInstalls（返回即冻结 BuildContext）
     ↓
-(Optional) Install  →  安装产物 → 生成 manifest.json
+Phase 5: Scheduler        →  按拓扑序串行构建 Targets（并行编译/链接或执行 TargetVoid SetBuildFunc(act)）
+    ↓
+(Optional) Install        →  复用冻结的 BuildContext 原子安装产物 → 生成 manifest.json
 ```
 
 此外，VMake 还支持 KConfig 预设管理，可自动处理 U-Boot、Linux Kernel、BusyBox 等固件组件的 `.config` 生成与维护，实现完整的固件构建流程。
@@ -164,7 +171,7 @@ Toolchain 抽象层统一管理所有编译工具链：
 
 - 内置 `host` 工具链：Linux/Windows 默认使用 PATH 中的 `gcc`/`g++`；macOS 使用系统 `cc`/`c++`，且不声明 `objcopy`/`objdump`
 - 扩展仓库通过 `toolchain.json` 声明交叉编译工具链（如 ARM 嵌入式工具链），vmake 自动扫描、按宿主平台下载并注册
-- 目标系统与三元组由项目 `build.go` 声明（工具链也可提供默认值），自动生成 `CMAKE_SYSTEM_NAME`、`--host` 等跨编译参数
+- 目标系统与三元组由项目 `build.go` 声明（芯片画像与工具链也可提供默认值），自动生成 `CMAKE_SYSTEM_NAME`、`CMAKE_*_COMPILER_TARGET` 等交叉编译参数
 - 支持 RTOS/嵌入式后处理步骤（objcopy、size、strip）
 
 ---
@@ -265,6 +272,6 @@ AI 不再只是一个代码补全工具，而是成为了一个**能够理解和
 
 ## 结语
 
-VMake 的长期目标很具体：一个外部采用者在真实 C/C++ 项目上，由他的 AI agent 在单次会话内完成构建、测试与安装，并正确解释一处构建状态。Registry 包装存量生态，Native 分享自有代码，三阶段执行模型让每一步都可检查。
+VMake 的长期目标很具体：一个外部采用者在真实 C/C++ 项目上，由他的 AI agent 在单次会话内完成构建、测试与安装，并正确解释一处构建状态。Registry 包装存量生态，Native 分享自有代码，五阶段闭环执行模型让每一步都可检查。
 
 如果你在评估一个构建系统是否适合 agent 驱动的开发，先看它能否被稳定操作、状态能否被验证——这也是 VMake 全部设计的起点。里程碑、平台支持与非目标见 [GOALS.md](GOALS.md)。

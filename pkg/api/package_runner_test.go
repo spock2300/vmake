@@ -13,7 +13,7 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
-func TestRunEnvFindsUnconfiguredToolchainProgram(t *testing.T) {
+func TestCmdEnvFindsUnconfiguredToolchainProgram(t *testing.T) {
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
 	if err := os.Mkdir(bin, 0755); err != nil {
@@ -40,9 +40,10 @@ func TestRunEnvFindsUnconfiguredToolchainProgram(t *testing.T) {
 		Toolchain: &toolchain.Toolchain{InstallPath: root},
 		Dirs:      PkgDirs{BuildDir: root},
 	})
+	act := BindNewActionContext(p, "", "")
 	t.Setenv("PATH", "")
 	env := map[string]string{"VMAKE_SHELL_TOOL_PROCESS": "1"}
-	if err := p.RunEnv(env, name, "-test.run=^TestShellToolProcess$", "--", "output"); err != nil {
+	if err := act.Cmd(name, "-test.run=^TestShellToolProcess$", "--", "output").Env(env).TryRun(); err != nil {
 		t.Fatal(err)
 	}
 	if data, err := os.ReadFile(filepath.Join(root, "output")); err != nil || string(data) != "CONFIG_OK=y\n" {
@@ -53,12 +54,12 @@ func TestRunEnvFindsUnconfiguredToolchainProgram(t *testing.T) {
 		key = "Path"
 	}
 	env[key] = t.TempDir()
-	if err := p.RunEnv(env, name, "-test.run=^TestShellToolProcess$", "--", "output"); !errors.Is(err, exec.ErrNotFound) {
+	if err := act.Cmd(name, "-test.run=^TestShellToolProcess$", "--", "output").Env(env).TryRun(); !errors.Is(err, exec.ErrNotFound) {
 		t.Fatalf("extra PATH did not replace toolchain PATH: %v", err)
 	}
-	testBindBuildToolchain(p, &toolchain.Toolchain{InstallPath: t.TempDir(), Tools: toolchain.Tools{CC: name}})
+	act.env.tc = &toolchain.Toolchain{InstallPath: t.TempDir(), Tools: toolchain.Tools{CC: name}}
 	env[key] = bin
-	if err := p.RunEnv(env, name, "-test.run=^TestShellToolProcess$", "--", "output"); err == nil {
+	if err := act.Cmd(name, "-test.run=^TestShellToolProcess$", "--", "output").Env(env).TryRun(); err == nil {
 		t.Fatal("configured tool fell back to extra PATH outside its installation")
 	}
 	if got := os.Getenv("PATH"); got != "" {
@@ -120,7 +121,8 @@ func TestCMakeBareMetalUsesConfiguredTools(t *testing.T) {
 	if p.TargetTriple() != "arm-none-eabi" {
 		t.Fatalf("TargetTriple = %q", p.TargetTriple())
 	}
-	env := p.Env()
+	act := BindNewActionContext(p, "", "")
+	env := act.Env()
 	for _, key := range []string{"CC", "CXX", "AR", "RANLIB", "MAKE"} {
 		if env[key] != filepath.ToSlash(toolPath) {
 			t.Errorf("env %s = %q", key, env[key])
@@ -198,12 +200,13 @@ func TestMenuconfigCommandPreservesArguments(t *testing.T) {
 	args := []string{"--config", "config files/project config"}
 	k := (&KConfigEntry{}).SetMenuconfigCmd("C:/Program Files/Kconfig/menu.exe", args...)
 	args[0] = "changed"
-	got := k.MenuconfigArgs()
-	if k.MenuconfigCmd() != "C:/Program Files/Kconfig/menu.exe" || !slices.Equal(got, []string{"--config", "config files/project config"}) {
-		t.Fatalf("command = %q %q", k.MenuconfigCmd(), got)
+	spec := BindKConfigSpec(k)
+	got := spec.MenuconfigArgs
+	if spec.MenuconfigCmd != "C:/Program Files/Kconfig/menu.exe" || !slices.Equal(got, []string{"--config", "config files/project config"}) {
+		t.Fatalf("command = %q %q", spec.MenuconfigCmd, got)
 	}
 	got[0] = "changed"
-	if k.MenuconfigArgs()[0] != "--config" {
+	if BindKConfigSpec(k).MenuconfigArgs[0] != "--config" {
 		t.Fatal("getter exposes mutable arguments")
 	}
 }
@@ -222,7 +225,7 @@ func TestShellToolProcess(t *testing.T) {
 	os.Exit(0)
 }
 
-func TestMakeAndConfigurePreserveSpacedToolPaths(t *testing.T) {
+func TestMakePreservesSpacedToolPaths(t *testing.T) {
 	makePath, err := exec.LookPath("make")
 	if err != nil {
 		t.Skip(err)
@@ -257,10 +260,6 @@ func TestMakeAndConfigurePreserveSpacedToolPaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(makefile), 0644); err != nil {
 		t.Fatal(err)
 	}
-	configure := "#!/bin/sh\neval \"$CC -test.run=TestShellToolProcess -- configure.out\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "configure"), []byte(configure), 0755); err != nil {
-		t.Fatal(err)
-	}
 	tc := &toolchain.Toolchain{
 		Prefix: "arm-none-eabi-", InstallPath: installDir,
 		Tools: toolchain.Tools{CC: toolName, MAKE: makePath},
@@ -277,32 +276,26 @@ func TestMakeAndConfigurePreserveSpacedToolPaths(t *testing.T) {
 			return true, nil
 		},
 	})
+	act := BindNewActionContext(p, "", "")
 	t.Setenv("VMAKE_SHELL_TOOL_PROCESS", "1")
-	if err := p.Make(); err != nil {
-		t.Fatal(err)
-	}
+	act.Make()
 	cleanCtx := NewCleanContext("firmware", nil)
 	testBindCleanRuntime(cleanCtx, BindPhaseFacts{
 		Toolchain: tc,
 		Dirs:      dirs,
 	})
-	if err := cleanCtx.Make("clean"); err != nil {
-		t.Fatal(err)
-	}
-	if !p.EnsureConfig(dir) {
+	cleanCtx.Make("clean")
+	if !act.EnsureConfig(dir) {
 		t.Fatal("preset was not generated")
 	}
-	if err := p.Configure(); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"cc.out", "prefix.out", "clean.out", ".config", "configure.out"} {
+	for _, name := range []string{"cc.out", "prefix.out", "clean.out", ".config"} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || string(data) != "CONFIG_OK=y\n" {
 			t.Errorf("%s = %q, %v", name, data, err)
 		}
 	}
-	if p.Env()["CC"] != filepath.ToSlash(toolPath) {
-		t.Errorf("raw CC environment changed: %q", p.Env()["CC"])
+	if act.Env()["CC"] != filepath.ToSlash(toolPath) {
+		t.Errorf("raw CC environment changed: %q", act.Env()["CC"])
 	}
 }
 
@@ -320,21 +313,16 @@ func TestMakeExecutedHelperStageCount(t *testing.T) {
 		Toolchain: &toolchain.Toolchain{Tools: toolchain.Tools{MAKE: makePath}},
 		Dirs:      PkgDirs{SourceDir: dir, BuildDir: dir},
 	})
-	if err := p.Make(); err != nil {
-		t.Fatal(err)
-	}
+	act := BindNewActionContext(p, "", "")
+	act.Make()
 	if got := BindBuildContextExecutedHelperStages(p); got != 1 {
 		t.Fatalf("make stages = %d, want 1", got)
 	}
-	if err := p.Make(); err != nil {
-		t.Fatal(err)
-	}
+	act.Make()
 	if got := BindBuildContextExecutedHelperStages(p); got != 2 {
 		t.Fatalf("make stages = %d, want 2", got)
 	}
-	if err := p.Make(); err != nil {
-		t.Fatal(err)
-	}
+	act.Make()
 	if got := BindBuildContextExecutedHelperStages(p); got != 3 {
 		t.Fatalf("make stages = %d, want 3", got)
 	}

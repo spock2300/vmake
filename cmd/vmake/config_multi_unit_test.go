@@ -223,10 +223,8 @@ func TestWorkbenchSaveBlocksOnBuildDeclarationErrorAndAllowsUnmaterializedSetGit
 		"thirdparty/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("file:///nonexistent/unmaterialized.git")
-		p.AddVersion("1.0.0", "0123456789abcdef0123456789abcdef01234567")
-	})
+	p.SetGit("file:///nonexistent/unmaterialized.git")
+	p.AddVersion("1.0.0", "0123456789abcdef0123456789abcdef01234567")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("tp").SetKind(api.TargetObject).AddFiles("missing.c")
 	})

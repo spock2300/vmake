@@ -107,7 +107,7 @@ import (
 )
 func Main(p *api.Package) {
     p.OnClean(func(ctx *api.CleanContext) {
-        if err := os.WriteFile("clean-hook", []byte(ctx.Toolchain().Tools.CC), 0644); err != nil { panic(err) }
+        if err := os.WriteFile("clean-hook", []byte(ctx.ToolchainName()), 0644); err != nil { panic(err) }
     })
 }
 `)

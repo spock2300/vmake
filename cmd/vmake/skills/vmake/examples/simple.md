@@ -66,7 +66,7 @@ ls build/                  # list variants if the glob is ambiguous
 
 - No `OnConfig` needed if no build options
 - No `AddRequires` needed if no third-party dependencies
-- Glob patterns (`src/*.c`) match multiple files and resolve against the package build source root (`RecipeDir()` for local/native, the materialized checkout `SourceDir()` for registry packages), not the current working directory; for a local/native `SetGit` checkout use absolute `ctx.SourceDir()` paths
+- Glob patterns (`src/*.c`) match multiple files and resolve against `RecipeDir()` (the directory containing `build.go` across local, native, and registry packages); for any `SetGit` or registry upstream checkout use `ctx.SourcePath(...)` / `ctx.SourceDir()` paths
 - A glob that matches nothing is not an error: a binary target fails later at link time with no inputs, while a static target produces an empty archive
 - For local packages (including local `SetGit`) the output binary goes to `<package>/build/<keyDir>/<target>`; remote registry and native packages build under `.vmake_deps/out/<canonical-key>/<keyDir>/build/`
 - The full build key hashes the build format version, toolchain, build axes, options, and the global-flags hash (plus a `default-visibility=hidden` marker when active); local `SetGit` packages add their source commit, remote packages add version/commit/patch hash, and a `pkg link`ed package adds the link path (host packages use the host axes and toolchain-global flags; see [BuildKey](../references/dirs.md#buildkey--build-directory-naming) for tool identity)

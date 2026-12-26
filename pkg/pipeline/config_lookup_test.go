@@ -13,10 +13,9 @@ import (
 
 func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	owner := localNode("//owner")
-	ownerAccessor := api.NewConfigAccessor(nil, nil)
-	ownerOpts := map[string]*api.Option{
-		"feature": ownerAccessor.Option("feature").SetDefault(true),
-	}
+	ownerCfg := api.NewConfigContext("//owner")
+	ownerCfg.Option("feature").SetDefault(true)
+	ownerOpts := api.BindConfigOptions(ownerCfg)
 
 	reader := localNode("//reader")
 	reader.Pkg.OnBuild(func(ctx *api.BuildContext) {
@@ -39,7 +38,7 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind := buildCtx.GetTargets()["main"].Kind(); kind != api.TargetObject {
+	if kind := api.BindBuildContextTargets(buildCtx)["main"].Kind(); kind != api.TargetObject {
 		t.Fatalf("feature on target kind = %s, want object", kind)
 	}
 
@@ -48,17 +47,16 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if kind := buildCtx.GetTargets()["main"].Kind(); kind != api.TargetVoid {
+	if kind := api.BindBuildContextTargets(buildCtx)["main"].Kind(); kind != api.TargetVoid {
 		t.Fatalf("feature off target kind = %s, want void", kind)
 	}
 }
 
 func TestConfigLookupUsesBoundValuesAndReportsMissing(t *testing.T) {
 	owner := localNode("owner")
-	ownerAccessor := api.NewConfigAccessor(nil, nil)
-	ownerOpts := map[string]*api.Option{
-		"feature": ownerAccessor.Option("feature").SetDefault(true),
-	}
+	ownerCfg := api.NewConfigContext("owner")
+	ownerCfg.Option("feature").SetDefault(true)
+	ownerOpts := api.BindConfigOptions(ownerCfg)
 
 	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
 		"owner": owner,
@@ -86,8 +84,9 @@ func TestConfigLookupUsesBoundValuesAndReportsMissing(t *testing.T) {
 
 func TestConfigLookupGlobalOption(t *testing.T) {
 	reader := localNode("reader")
-	globalAccessor := api.NewConfigAccessor(nil, nil)
-	globalOpt := globalAccessor.Option("chip").SetDefault("py32f539").SetGroup(api.GroupGlobal)
+	globalCfg := api.NewConfigContext("reader")
+	globalCfg.GlobalOption("chip").SetDefault("py32f539")
+	globalOpt := api.BindConfigOptions(globalCfg)["chip"]
 	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
 		"reader": reader,
 	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{}, globalOptions: map[string]*api.Option{"chip": globalOpt}}}
@@ -103,8 +102,9 @@ func TestConfigLookupGlobalOption(t *testing.T) {
 
 func TestConfigLookupGlobalOptionUsesPackageOverride(t *testing.T) {
 	reader := localNode("reader")
-	globalAccessor := api.NewConfigAccessor(nil, nil)
-	globalOpt := globalAccessor.Option("chip").SetDefault("py32f539").SetGroup(api.GroupGlobal)
+	globalCfg := api.NewConfigContext("reader")
+	globalCfg.GlobalOption("chip").SetDefault("py32f539")
+	globalOpt := api.BindConfigOptions(globalCfg)["chip"]
 	cfg := emptyConfig()
 	cfg.Entries["reader"] = &config.EntryConfig{Options: map[string]any{"chip": "py32f537"}}
 	ctx := &RuntimeContext{Config: cfg, DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
@@ -145,8 +145,8 @@ func TestGlobalOptionSetExportDefineFalseSuppressesGlobalMacro(t *testing.T) {
 		dir := t.TempDir()
 		return &resolver.PackageNode{
 			ID:     name,
-			Source: buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal),
-			Pkg:    api.NewPackage().SetName(name),
+			Source: buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, false),
+			Pkg:    api.BindNewTestPackage(name, ""),
 			Deps:   deps,
 		}
 	}
@@ -181,16 +181,13 @@ func TestOnConfigureDepsDerivationPrecedenceAndConflicts(t *testing.T) {
 	rctx := s.ctx
 	makeNode := func(name, container string, kind resolver.SourceKind, deps ...string) *resolver.PackageNode {
 		dir := t.TempDir()
-		origin := api.SourceRemote
-		if kind == resolver.SourceKindLocal {
-			origin = api.SourceLocal
-		}
+		remote := kind != resolver.SourceKindLocal
 		return &resolver.PackageNode{
 			ID:        name,
 			Container: container,
 			Kind:      kind,
-			Source:    buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, origin),
-			Pkg:       api.NewPackage().SetName(name),
+			Source:    buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, remote),
+			Pkg:       api.BindNewTestPackage(name, ""),
 			Deps:      deps,
 		}
 	}
@@ -268,17 +265,14 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	rctx := s.ctx
 	makeNode := func(name, container string, kind resolver.SourceKind, deps ...string) *resolver.PackageNode {
 		dir := t.TempDir()
-		origin := api.SourceRemote
-		if kind == resolver.SourceKindLocal {
-			origin = api.SourceLocal
-		}
-		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, origin)
+		remote := kind != resolver.SourceKindLocal
+		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, remote)
 		return &resolver.PackageNode{
 			ID:        name,
 			Container: container,
 			Kind:      kind,
 			Source:    src,
-			Pkg:       api.NewPackage().SetName(name),
+			Pkg:       api.BindNewTestPackage(name, ""),
 			Deps:      deps,
 		}
 	}
@@ -364,8 +358,8 @@ func TestOnConfigureDepsHasOptionHeterogeneousBoard(t *testing.T) {
 			ID:        name,
 			Container: "//",
 			Kind:      resolver.SourceKindLocal,
-			Source:    buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal),
-			Pkg:       api.NewPackage().SetName(name),
+			Source:    buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, false),
+			Pkg:       api.BindNewTestPackage(name, ""),
 			Deps:      deps,
 		}
 	}
@@ -425,8 +419,8 @@ func TestOnConfigureDepsIsExplicitDistinguishesDefaultFromExplicit(t *testing.T)
 				ID:        name,
 				Container: "//",
 				Kind:      resolver.SourceKindLocal,
-				Source:    buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal),
-				Pkg:       api.NewPackage().SetName(name),
+				Source:    buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, false),
+				Pkg:       api.BindNewTestPackage(name, ""),
 				Deps:      deps,
 			}
 		}
@@ -481,14 +475,13 @@ func TestConfigLookupHidesInternalOptionsInErrorHintAcrossContainers(t *testing.
 		Container: "org/sdk",
 		RelPath:   "core",
 		Exported:  true,
-		Source:    &buildscript.Source{Name: "org/sdk/core", Origin: api.SourceRemote},
+		Source:    &buildscript.Source{Name: "org/sdk/core", Remote: true},
 		Pkg:       api.NewPackage(),
 	}
-	extAccessor := api.NewConfigAccessor(nil, nil)
-	extOpts := map[string]*api.Option{
-		"public_opt": extAccessor.Option("public_opt").SetDefault(true),
-		"secret_opt": extAccessor.Option("secret_opt").SetDefault(false).SetInternal(true),
-	}
+	extCfg := api.NewConfigContext("org/sdk/core")
+	extCfg.Option("public_opt").SetDefault(true)
+	extCfg.Option("secret_opt").SetDefault(false).SetInternal(true)
+	extOpts := api.BindConfigOptions(extCfg)
 
 	ctx := &RuntimeContext{Config: emptyConfig(), DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
 		"//app":        reader,

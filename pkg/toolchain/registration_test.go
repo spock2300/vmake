@@ -19,8 +19,9 @@ func TestRegistrationPublishesTogetherAndCopiesTools(t *testing.T) {
 	r.AddGlobalCFlags("first", "repeat", "repeat")
 	r.AddGlobalCxxFlags("cxx")
 	r.AddGlobalLdFlags("ld")
+	r.AddGlobalLinks("m")
 	r.SetOnMissing("plugin", func(string) (*Toolchain, error) { return nil, errors.New("missing") })
-	if len(m.extensions) != 0 || len(m.onMissing) != 0 || len(m.GetGlobalCFlags()) != 0 {
+	if len(m.extensions) != 0 || len(m.onMissing) != 0 || len(m.GetGlobalCFlags()) != 0 || len(m.GetGlobalLinks()) != 0 {
 		t.Fatal("registration became visible before commit")
 	}
 	if err := r.Commit(); err != nil {
@@ -29,7 +30,7 @@ func TestRegistrationPublishesTogetherAndCopiesTools(t *testing.T) {
 	if m.extensions["plugin"].Tools.CC != "original" || m.onMissing["plugin"] == nil {
 		t.Fatal("toolchain snapshot or missing handler was not published")
 	}
-	if !slices.Equal(m.GetGlobalCFlags(), []string{"first", "repeat", "repeat"}) || !slices.Equal(m.GetGlobalCxxFlags(), []string{"cxx"}) || !slices.Equal(m.GetGlobalLdFlags(), []string{"ld"}) {
+	if !slices.Equal(m.GetGlobalCFlags(), []string{"first", "repeat", "repeat"}) || !slices.Equal(m.GetGlobalCxxFlags(), []string{"cxx"}) || !slices.Equal(m.GetGlobalLdFlags(), []string{"ld"}) || !slices.Equal(m.GetGlobalLinks(), []string{"m"}) {
 		t.Fatal("flag ordering changed")
 	}
 	r.GetToolchains()["plugin"].Tools.CC = "after commit"
@@ -40,7 +41,8 @@ func TestRegistrationPublishesTogetherAndCopiesTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.AddGlobalCFlags("late")
-	if !slices.Equal(m.GetGlobalCFlags(), []string{"first", "repeat", "repeat", "late"}) {
+	r.AddGlobalLinks("pthread")
+	if !slices.Equal(m.GetGlobalCFlags(), []string{"first", "repeat", "repeat", "late"}) || !slices.Equal(m.GetGlobalLinks(), []string{"m", "pthread"}) {
 		t.Fatal("late committed flag callback was lost")
 	}
 }
@@ -53,13 +55,15 @@ func TestRegistrationAbortDiscardsEveryMutation(t *testing.T) {
 	}
 	r.SetOnMissing("plugin", func(string) (*Toolchain, error) { return nil, nil })
 	r.AddGlobalCFlags("failed")
+	r.AddGlobalLinks("m")
 	r.Abort()
 	r.AddGlobalCFlags("late")
+	r.AddGlobalLinks("late-link")
 	r.SetOnMissing("other", func(string) (*Toolchain, error) { return nil, nil })
 	if err := r.Commit(); err == nil {
 		t.Fatal("aborted registration committed")
 	}
-	if len(m.extensions) != 0 || len(m.onMissing) != 0 || len(m.GetGlobalCFlags()) != 0 {
+	if len(m.extensions) != 0 || len(m.onMissing) != 0 || len(m.GetGlobalCFlags()) != 0 || len(m.GetGlobalLinks()) != 0 {
 		t.Fatal("aborted plugin left registered state")
 	}
 }
@@ -106,7 +110,7 @@ func TestRegistrationPostCommitSnapshotsToolchains(t *testing.T) {
 
 func TestRegistrationNativeSymbolsAreNotExposed(t *testing.T) {
 	for _, name := range []string{"Registration", "NewRegistration"} {
-		if _, exists := YaegiSymbols()[name]; exists {
+		if _, exists := PluginYaegiSymbols()[name]; exists {
 			t.Fatalf("native symbol %s is exposed to scripts", name)
 		}
 	}

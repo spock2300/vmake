@@ -239,31 +239,33 @@ func TestWriteManifestShapes(t *testing.T) {
 	ctx.Lock.SetSource("script/helper", &lockfile.LockedSource{Version: "0.1.0", Commit: "scriptcommit"})
 	local := &resolver.PackageNode{
 		ID: "//", Container: api.LocalContainerID, RelPath: "", Kind: resolver.SourceKindLocal,
-		Source: buildscript.NewSource("//", filepath.Join(project, "build.go"), project, api.SourceLocal), Pkg: api.NewPackage(),
+		Source: buildscript.NewSource("//", filepath.Join(project, "build.go"), project, false), Pkg: api.NewPackage(),
 	}
 	linked := &resolver.PackageNode{
 		ID: "//linked", Container: api.LocalContainerID, RelPath: "linked", Kind: resolver.SourceKindLocal,
 		Source: &buildscript.Source{
-			Name: "//linked", Dir: filepath.Join(project, "linked"), Origin: api.SourceLocal,
+			Name: "//linked", Dir: filepath.Join(project, "linked"), Remote: false,
 			Link: &buildscript.SourceLink{LocalSource: true, Path: "/linked", Commit: linkHead},
 		},
 		Pkg: api.NewPackage(),
 	}
 	native := &resolver.PackageNode{
 		ID: "repo/mod", Container: "repo", RelPath: "mod", Kind: resolver.SourceKindNative,
-		Source: buildscript.NewSource("repo/mod", filepath.Join(project, "repo", "build.go"), filepath.Join(project, "repo"), api.SourceRemote),
+		Source: buildscript.NewSource("repo/mod", filepath.Join(project, "repo", "build.go"), filepath.Join(project, "repo"), true),
 		Pkg:    api.NewPackage().SetGit("https://example.invalid/repo.git"),
 	}
 	scriptHelper := &resolver.PackageNode{
 		ID: "//", Container: api.LocalContainerID, RelPath: "", Kind: resolver.SourceKindLocal,
-		Source:           buildscript.NewSource("//", filepath.Join(project, "build.go"), project, api.SourceLocal),
+		Source:           buildscript.NewSource("//", filepath.Join(project, "build.go"), project, false),
 		Pkg:              api.NewPackage(),
 		ScriptContainers: []string{"script/helper"},
 	}
+	regPkg := api.NewPackage().SetGit("https://example.invalid/reg.git")
+	api.BindSetPackageVersions(regPkg, map[string]string{"2.0.0": "v2.0.0"})
 	registry := &resolver.PackageNode{
 		ID: "official/reg", Container: "official/reg", Kind: resolver.SourceKindRegistry,
-		Source: buildscript.NewSource("official/reg", filepath.Join(project, "reg", "build.go"), filepath.Join(project, "reg"), api.SourceRemote),
-		Pkg:    api.NewPackage().SetGit("https://example.invalid/reg.git").SetVersions(map[string]string{"2.0.0": "v2.0.0"}),
+		Source: buildscript.NewSource("official/reg", filepath.Join(project, "reg", "build.go"), filepath.Join(project, "reg"), true),
+		Pkg:    regPkg,
 	}
 	ctx.DepGraph.Order = []string{"//", "//linked", "repo/mod", "official/reg"}
 	ctx.DepGraph.Packages["//"] = scriptHelper
@@ -280,8 +282,8 @@ func TestWriteManifestShapes(t *testing.T) {
 			"//linked": {SourceDir: filepath.Join(project, "linked")},
 			"repo/mod": {SourceDir: filepath.Join(project, "repo")},
 		},
-		InstalledPkgs: map[string]*api.InstalledPackage{
-			"official/reg": {Name: "official/reg", Version: "2.0.0"},
+		InstalledVersions: map[string]string{
+			"official/reg": "2.0.0",
 		},
 		TcName: "host", Axes: api.BuildAxes{Optimization: "2", DebugInfo: true, Assertions: false},
 	}
@@ -492,7 +494,7 @@ func TestCheckoutManifestLocalsVariants(t *testing.T) {
 	if err := CheckoutManifestLocals(makeCtx(map[string]*resolver.PackageNode{"//": nonLocal}, nil), &InstallManifest{Packages: []InstallManifestEntry{localEntry}}); err == nil || !strings.Contains(err.Error(), "not a local package") {
 		t.Fatalf("non-local node = %v", err)
 	}
-	managed := &resolver.PackageNode{ID: "//", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage().SetGit("u"), Source: buildscript.NewSource("//", filepath.Join(project, "build.go"), project, api.SourceLocal)}
+	managed := &resolver.PackageNode{ID: "//", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage().SetGit("u"), Source: buildscript.NewSource("//", filepath.Join(project, "build.go"), project, false)}
 	if err := CheckoutManifestLocals(makeCtx(map[string]*resolver.PackageNode{"//": managed}, nil), &InstallManifest{Packages: []InstallManifestEntry{localEntry}}); err != nil {
 		t.Fatalf("managed local checkout = %v", err)
 	}
@@ -500,11 +502,11 @@ func TestCheckoutManifestLocalsVariants(t *testing.T) {
 	if err := CheckoutManifestLocals(makeCtx(map[string]*resolver.PackageNode{"//": noSource}, nil), &InstallManifest{Packages: []InstallManifestEntry{localEntry}}); err == nil || !strings.Contains(err.Error(), "no source directory") {
 		t.Fatalf("no source directory = %v", err)
 	}
-	mismatchNode := &resolver.PackageNode{ID: "//", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage(), Source: buildscript.NewSource("//", filepath.Join(project, "build.go"), otherDir, api.SourceLocal)}
+	mismatchNode := &resolver.PackageNode{ID: "//", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage(), Source: buildscript.NewSource("//", filepath.Join(project, "build.go"), otherDir, false)}
 	if err := CheckoutManifestLocals(makeCtx(map[string]*resolver.PackageNode{"//": mismatchNode}, nil), &InstallManifest{Packages: []InstallManifestEntry{localEntry}}); err == nil || !strings.Contains(err.Error(), "does not match local package") {
 		t.Fatalf("mismatched source = %v", err)
 	}
-	okNode := &resolver.PackageNode{ID: "//", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage(), Source: buildscript.NewSource("//", filepath.Join(project, "build.go"), project, api.SourceLocal)}
+	okNode := &resolver.PackageNode{ID: "//", Kind: resolver.SourceKindLocal, Pkg: api.NewPackage(), Source: buildscript.NewSource("//", filepath.Join(project, "build.go"), project, false)}
 	if err := CheckoutManifestLocals(makeCtx(map[string]*resolver.PackageNode{"//": okNode}, nil), &InstallManifest{Packages: []InstallManifestEntry{localEntry}}); err != nil {
 		t.Fatalf("successful local checkout: %v", err)
 	}

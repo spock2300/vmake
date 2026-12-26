@@ -16,52 +16,28 @@ import (
 	"github.com/spock2300/vmake/internal/scriptfs"
 	"github.com/spock2300/vmake/internal/yaegibase"
 	"github.com/spock2300/vmake/pkg/api"
-	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 var ErrNoEntryPoint = errors.New("build script has no Main function")
 
-func yaegiExports(readOnly bool, checkToolAccess func(string)) interp.Exports {
-	var apiSyms, tools map[string]reflect.Value
+func yaegiExports(readOnly bool) interp.Exports {
+	var apiSyms map[string]reflect.Value
 	if readOnly {
 		apiSyms = api.BindReadOnlyYaegiSymbols()
-		tools = toolchain.BindReadOnlyYaegiSymbols()
 	} else {
 		apiSyms = api.YaegiSymbols()
-		tools = toolchain.YaegiSymbols()
-	}
-	for _, name := range []string{"GetManager", "GetBuiltinHost", "Install", "ResolveToolPath", "ValidateToolchain"} {
-		if readOnly && (name == "GetManager" || name == "Install") {
-			continue
-		}
-		fn := tools[name]
-		toolName := "toolchain." + name
-		tools[name] = reflect.MakeFunc(fn.Type(), func(args []reflect.Value) []reflect.Value {
-			checkToolAccess(toolName)
-			return fn.Call(args)
-		})
 	}
 	return interp.Exports{
-		"github.com/spock2300/vmake/pkg/api/api":             apiSyms,
-		"github.com/spock2300/vmake/pkg/toolchain/toolchain": tools,
+		"github.com/spock2300/vmake/pkg/api/api": apiSyms,
 	}
 }
 
-// ScriptTrustChecker decides whether scripts from a remote repository may be
-// executed. Trust is bound to the repository identity, not to a resolved
-// commit.
 type ScriptTrustChecker func(src Source) error
 
-// LoadBuildScript loads a buildscript without a trust checker. Remote sources
-// are rejected by LoadBuildScriptWithTrust; use that entry point for remote
-// packages.
 func LoadBuildScript(src Source) (*api.Package, error) {
 	return LoadBuildScriptWithTrust(src, nil)
 }
 
-// LoadBuildScriptWithTrust gates remote scripts on a trust decision before
-// interpretation. Remote scripts without a repository identity or a trust
-// checker are refused rather than executed by default.
 func LoadBuildScriptWithTrust(src Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
 	return LoadBuildScriptWithTrustMeta(&src, trustChecker)
 }
@@ -70,14 +46,10 @@ func LoadBuildScriptWithTrustMeta(src *Source, trustChecker ScriptTrustChecker) 
 	return loadWithTrust(src, trustChecker, false, nil)
 }
 
-// InspectBuildScript preserves source identity and trust checks while restricting
-// the interpreter bindings used during configuration.
 func InspectBuildScript(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
 	return loadWithTrust(src, trustChecker, true, io.Discard)
 }
 
-// InspectBuildScriptWithOutput preserves source identity and trust checks while
-// restricting interpreter bindings; script stdout is written to stdout.
 func InspectBuildScriptWithOutput(src *Source, trustChecker ScriptTrustChecker, stdout io.Writer) (*api.Package, error) {
 	if stdout == nil {
 		stdout = io.Discard
@@ -132,13 +104,12 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 		interpOpts.GoPath = goPath
 		interpOpts.SourcecodeFilesystem = newWhitelistModuleFS(goPath, allowedPkgs)
 	}
-	checkToolAccess, bindToolAccess := api.BindScriptToolAccess(src.Name)
 	scriptFS := scriptfs.New(src.Dir)
 	newInterpreter := yaegibase.NewWithOptions
 	if readOnly {
 		newInterpreter = yaegibase.NewReadOnly
 	}
-	i, err := newInterpreter(interpOpts, yaegiExports(readOnly, checkToolAccess), scriptFS.Exports())
+	i, err := newInterpreter(interpOpts, yaegiExports(readOnly), scriptFS.Exports())
 	if err != nil {
 		return nil, err
 	}
@@ -179,6 +150,5 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 		return nil, err
 	}
 
-	pkg.OnConfig(bindToolAccess)
 	return pkg, nil
 }

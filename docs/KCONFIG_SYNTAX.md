@@ -564,7 +564,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 
 ### 7.5 `KCONFIG_CONFIG`
 
-前端用它指定目标配置文件（默认为源码树下的 `.config`）。vmake 在 `ConfigPath()` 不是 `.config` 时把它传给 preset 生成、menuconfig 和 `EnsureConfig`；自定义前端需要遵循该变量才能写回目标文件。`SetConfigPath` 只接受 `SrcDir()` 内的相对本地路径（如 `.config`、`blocked/.config`），拒绝绝对路径、Windows volume、反斜杠、控制字符和 `..` 段；claim、恢复、TUI menuconfig 与 preset 生成都会复核该约束，并解析文件/父目录 symlink 与 symlink 链：规范化后的真实目标必须仍在规范化 `SrcDir()` 内，逃逸（即使目标缺失）或 symlink 环会报错，不会把 `KCONFIG_CONFIG` 指向源码目录外。`SrcDir()` 内的缺失目标/父目录按规范化路径处理；`SrcDir()` 自身仍允许 `..` 共享目录。
+前端用它指定目标配置文件（默认为源码树下的 `.config`）。vmake 在配置路径不是默认 `.config` 时把它传给 preset 生成、menuconfig 和 `EnsureConfig`；自定义前端需要遵循该变量才能写回目标文件。`SetConfigPath` 只接受 KConfig 源码目录（`SourceDir()` 或 `SetSrcDir` 指定目录）内的相对本地路径（如 `.config`、`blocked/.config`），拒绝绝对路径、Windows volume、反斜杠、控制字符和 `..` 段；claim、恢复、TUI menuconfig 与 preset 生成都会复核该约束，并解析文件/父目录 symlink 与 symlink 链：规范化后的真实目标必须仍在规范化的 KConfig 源码目录内，逃逸（即使目标缺失）或 symlink 环会报错，不会把 `KCONFIG_CONFIG` 指向源码目录外。源码目录内的缺失目标/父目录按规范化路径处理；`SetSrcDir` 自身仍允许 `..` 共享目录。
 
 ### 7.6 `autoconf.h`
 
@@ -590,8 +590,8 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 | 方法 | 对应 Kconfig 概念 |
 |------|-------------------|
 | `AddPreset(name)` | `make <name>` 目标（defconfig 名字，**不是**文件路径） |
-| `SetDefaultPreset(name)` / `SelectPreset(name)` | 未选择时/当前选中的 preset |
-| `SetConfigPath(path)` | `.config` 相对路径（默认 `.config`，必须留在 `SrcDir()` 内；拒绝绝对路径/`..`/反斜杠/volume/控制字符及规范化后的 symlink 逃逸/环） |
+| `SetDefaultPreset(name)` | 未显式选择 preset 时的默认 preset |
+| `SetConfigPath(path)` | `.config` 相对路径（默认 `.config`，必须留在 KConfig 源码目录内；拒绝绝对路径/`..`/反斜杠/volume/控制字符及规范化后的 symlink 逃逸/环） |
 | `SetSrcDir(dir)` | `.config` 所在目录（相对包源码根；远程包会被 rebase；允许 `..` 共享目录） |
 | `SetAllowShell(allow)` / `SetShellTimeout(timeout)` | 是否允许 `$(shell,...)` 及单次超时（默认禁用、30 秒） |
 | `SetMenuconfigCmd(program, args...)` | 替代 `make menuconfig` 的前端命令 |
@@ -609,7 +609,7 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 
 `SetSrcDir` 相对实际源码根目录解析，优先于 `EnsureConfig` 的回退目录。`SetGit` 包的 `SourceDir()` 已是 checkout 根，不要为 checkout 本身再追加 `src`。保存的文本恢复时先应用补丁，再比较最终内容。
 
-预设选择顺序为单元配置的 `selected_preset`、脚本的 `SelectPreset`、`SetDefaultPreset`。`SetBuildConfigPath` 指定的产物路径、`SetSrcDir` 声明、配置意图和生成参数也参与有效依赖该包的消费者构建键。`SetSeed` 在配方目录求值；构建目录内遗留的配置不覆盖 seed 或已保存的文本。
+预设选择顺序为单元配置的 `selected_preset`、`SetDefaultPreset`。`SetBuildConfigPath` 指定的产物路径、`SetSrcDir` 声明、配置意图和生成参数也参与有效依赖该包的消费者构建键。`SetSeed` 在配方目录求值；构建目录内遗留的配置不覆盖 seed 或已保存的文本。
 
 ### 8.2 `restoreKConfigFiles`（构建前）
 
@@ -648,18 +648,17 @@ make board_defconfig      # 把 configs/board_defconfig 复制为 .config 并重
 
 `.config` 内容和 preset 不参与 BuildKey；它们位于源码树中，由外部 Make 自己判断是否需要重新编译。改变工具链、模式、选项、全局 flags、源码 commit（远程包还包括版本与补丁集）才会切换 `build/<keyDir>`。
 
-### 8.6 内置解析（`SetRoot`）与回调逃生口
+### 8.6 内置解析（`SetRoot`）
 
 调用 `SetRoot(dir)` 后，vmake 在配置和构建两条路径上都用 `pkg/kconfig` 解析这棵树：
 
-- **树**：`Items()` 投影成 `KConfigTree`；可见性、默认值、`select`/`imply`、choice 全由解析器负责。`SetHiddenSymbols` 把 build-policy 符号（如构建轴的 `COMPILE_*`）从菜单里移除，但值仍参与构建。
+- **树**：`Items()` 投影为内置菜单树；可见性、默认值、`select`/`imply`、choice 全由解析器负责。`SetHiddenSymbols` 把 build-policy 符号（如构建轴的 `COMPILE_*`）从菜单里移除，但值仍参与构建。
 - **打开页面**：解析一次并缓存；载入 profile 文本用 `Reset`+`Apply`（Linux 树约 46 ms），每次改值做增量 `Apply`（约 6 ms）。
 - **保存**：`Config()` 生成 `.config`，再交给可选的 `OnRenderText(values, text)` 改写，结果写入 `configs/*.json` 的 `kconfig` 字段。
-- **构建**：文本优先级是 restore 后的 `<SrcDir>/<ConfigPath>`（含补丁）→ profile 文本 → `SetSeed`；解析后通过 `ctx.KConfigResult(name)` 读取 `KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本自己写 `config.h`/`config.gni`。
+- **构建**：文本优先级是 restore 后的 `<KConfigSourceDir>/<ConfigPath>`（含补丁）→ profile 文本 → `SetSeed`；解析后通过 `ctx.KConfigResult(name)`（或 `act.KConfigResult(name)`）读取 `KConfigResult{Values, Types, Config, Autoconf, Warnings}`，脚本用 `ctx.WriteBuildFile` 等写出 `config.h`/`config.gni`。
 - **seed** 只在 profile 没有 `.config` 文本时调用一次；**`SetEnv`** 显式提供 `$(VAR)` 与 `$(shell,...)` 的环境，shell 子进程只拿到这些显式键和最小的宿主运行键（不继承其余进程环境），`$(VAR)` 仍只读回退到宿主进程环境；**`$(shell,...)`** 默认禁用，需条目调用 `SetAllowShell(true)`，超时默认 30 秒（`SetShellTimeout`），失败/超时/缺少 `sh` 均报错且不缓存失败；**`SetForcedValues`** 在求值后钉住值，即使符号被 Kconfig 隐藏也生效（构建轴符号就用它）。
-- 旧的 `SetTree`/`OnEval`/`OnRender`/`OnLoad` 仍然可用，且优先级最高：需要完全自定义语义时走回调；否则不要设置它们。设置 `SetTree`/`OnEval`/`OnLoad` 会进入脚本回调模式（`OnRender` 配合 `SetTree` 使用），它是脚本接管的逃生口，不经过前述内置解析器的 `$(shell,...)` 与 `source` 根包含限制；`SetConfigPath` 校验仍对所有 KConfig 条目生效。
 
-Linux 树首次打开约 0.9 s、约 100 MB；解析结果在一条命令内缓存。API 见 `docs/BUILD_SCRIPT_API.md` 的 "KConfig 配置树（内置 TUI）"。
+Linux 树首次打开约 0.9 s、约 100 MB；解析结果在一条命令内缓存。API 见 `docs/BUILD_SCRIPT_API.md` 的「KConfig（固件配置）」。
 
 ---
 
@@ -741,10 +740,11 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 })
 
 p.OnBuild(func(ctx *api.BuildContext) {
-    ctx.Target("example").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {
-        srcDir := pkg.SourceDir()
-        pkg.EnsureConfig(srcDir)
-        return pkg.Make("-C", filepath.ToSlash(srcDir))
+    ctx.Target("example").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+        srcDir := act.SourceDir()
+        act.EnsureConfig(srcDir)
+        act.Make("-C", filepath.ToSlash(srcDir))
+        return nil
     })
 })
 ```
@@ -769,7 +769,7 @@ p.OnBuild(func(ctx *api.BuildContext) {
 | `m` 值变成 `y` | 没有 `modules` 符号或 `MODULES=n` | 声明 `modules` 属性并打开 `MODULES` |
 | `Kconfig $(shell,...) is disabled by default` | 未显式开启 shell | 确需时在条目上调用 `SetAllowShell(true)`，并按需用 `SetShellTimeout` 限制超时 |
 | `Kconfig source cycle` 或 `source ... escapes` | `source` 成环、深/多或越出 Repo 根 | 拆分包含环，路径留在 Repo 内（含 symlink 目标） |
-| `SetConfigPath` 报错 | 配置路径非 `SrcDir()` 内相对本地路径，或 symlink 解析后逃出 `SrcDir()`/成环 | 使用 `.config` 或 `blocked/.config` 一类路径，不使用绝对路径/`..`/反斜杠；让 symlink 目标留在 `SrcDir()` 内 |
+| `SetConfigPath` 报错 | 配置路径非 KConfig 源码目录（`SourceDir()` 或 `SetSrcDir`）内相对本地路径，或 symlink 解析后逃出源码目录/成环 | 使用 `.config` 或 `blocked/.config` 一类路径，不使用绝对路径/`..`/反斜杠；让 symlink 目标留在源码目录内 |
 | `Kconfig path ... escapes` | 初始 `Kconfig` 或 `source` 通过 symlink 指向 Repo 根外 | 把入口/包含文件放回 Repo 根内，或替换 symlink 目标 |
 
 ---
@@ -787,7 +787,7 @@ Linux 内核（Kconfig 的实现与文档，按版本读取）：
 仓库内相关文档与 fixture：
 
 - `docs/FIRMWARE_BUILD_DESIGN.md` — vmake 固件流程与 KConfig 管理设计
-- `docs/ARCHITECTURE.md` — `KConfigEntry`、`EnsureConfig`、`ApplyKConfigPatches`、`restoreKConfigFiles`
+- `docs/ARCHITECTURE.md` — `KConfigEntry`、`EnsureConfig`、`SetKConfigPatches`、`restoreKConfigFiles`
 - `docs/BUILD_SCRIPT_API.md` — KConfig API 参考
 - `test_linux/17_firmware/{linux,uboot}/Kconfig` — 最小 `Kconfig` 示例
 - `test_linux/17_firmware/scripts/{gen-autoconf.sh,kconfig-menu.sh}` — fixture 自己的 `.config` 读写脚本

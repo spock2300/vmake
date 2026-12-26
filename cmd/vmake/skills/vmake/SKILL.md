@@ -26,17 +26,17 @@ Five rules prevent the expensive misunderstandings:
 
 ## Lifecycle & Dependency-Graph Model
 
-During script loading, each package runs `Main`, then `OnPackage`, then package edge discovery before its dependencies load (`OnPackage` interleaves with dependency loading).
+During script loading, each package runs `Main` (declaring package metadata, `SetGit`/`AddVersion`/`AddPatches`, and `AddRequires*` edges) before its dependencies load.
 
 | Phase | Graph Layer | Hooks & Declarative Primitives | What Belongs Here |
 | --- | --- | --- | --- |
-| 1 | Package graph | `OnPackage` | Upstream git URL (`SetGit`), versions, patches (`AddPatches`) |
+| 1 | Package graph | `Main` | Package metadata, upstream git URL (`SetGit`), versions, patches (`AddPatches`), `AddRequires*` edges |
 | 2 | Package graph | Discovery | Visit every declared dependency, including conditional branches |
-| 3 | Package graph | `OnConfig`, `SetOnApply` | Options (`SetDefault`/`SetValues` infer type), `KConfig` entries/presets/seed, `SetChipProfile`, `SetHostPackage`, workspace `AddGlobal*` flags |
-| 4 | Package graph | `FilterDeps`, `OnConfigureDeps` | Evaluates conditions with resolved options to prune unreachable deps; `OnConfigureDeps` propagates defaults top-down (runs in `OnConfig` preview and again here); `SetOnApply` re-runs for needed packages |
+| 3 | Package graph | `OnConfig`, `When` | Options (`SetDefault`/`SetValues` infer type), `KConfig` entries/presets/seed, `SetChipProfile`, `SetHostPackage`, `RejectIf`, `RequireUnit`, conditional/unconditional `AddGlobal*` flags and `SetDefaultVisibilityHidden` |
+| 4 | Package graph | `FilterDeps`, `OnConfigureDeps` | Evaluates conditions with resolved options to prune unreachable deps; `OnConfigureDeps` propagates defaults top-down (runs in `OnConfig` preview and again here); evaluates `OnConfig` flag/visibility rules for needed packages |
 | 5 | Source prep | Lockfile & patches | Fetch/checkout git sources, apply patches, write/verify `.vmake/vmake.lock` (v2), restore shared Kconfig text by file; ordinary options never delete `.config` |
-| 6 | Target DAG | `OnBuild`, `WriteBuildFile`, `GenerateFile`, `Generate`, `TargetVoid` + `SetBuildFunc`, `AddPostLink*` | Compile/link targets (`AddDeps`/`UseRequires`/`UseTargetOutput`), declarative codegen into `BuildDir()`, custom/CMake/Make nodes (`AddInputs` + `AddOutputs` for caching), post-link binary transforms; targets execute serially in topological order; `-j` controls compilation within each target and Make/CMake helpers (ADR-0015) |
-| 7 | Post-build / Clean | `OnInstall`, `OnClean` | Staging declarations reusing `BuildContext`s (`--install`, no `OnBuild` replay); package-specific cleanup (`vmake clean`) |
+| 6 | Target DAG | `OnBuild`, `WriteBuildFile`, `GenerateFile`, `TargetVoid` + `SetBuildFunc`, `AddPostLink*` | Compile/link targets (`AddDeps`/`UseRequires`/`UseTargetOutput`), declarative codegen into `BuildDir()`, custom/CMake/Make nodes (`AddInputs` + `AddOutputs` for caching), post-link binary transforms, `AddInstalls`; targets execute serially in topological order; `-j` controls compilation within each target and Make/CMake helpers (ADR-0015) |
+| 7 | Post-build / Clean | Install, `OnClean` | Atomic installation reusing `BuildContext`s (`--install`, no `OnBuild` replay); package-specific cleanup (`vmake clean`) |
 
 ## Minimal `build.go`
 
@@ -108,14 +108,14 @@ Local/root packages (including local `SetGit`) write `build/<keyDir>/`; remote r
 ## Core Invariants
 
 - **Build Scope**: Roots come from active config `"root"`/`"roots"` → `vmake.json` `"roots"` → `dev_roots` → `"//"` (if root `build.go` exists). `vmake build`/`rebuild`/`test` support repeatable `--package <pkg>` and `--target <package>:<target>` filters (`-p`/`--prefix` is the install prefix; `vmake -C <dir>` selects the project root). Filters select globally across requested units, validate every entry against active targets, skip units with no match while retaining required cross-unit target dependencies, and install/test consume the same filtered closure. `SetRoot(true)` was removed in VMake 2.0.
-- **Toolchain Resolution Order**: (1) package override `entries.<pkg>.options.toolchain` or `-s [@unit:]//<pkg>:toolchain=<name>` → (2) `--toolchain <name>` (build/test/rebuild/doctor/check-symbols; `inspect` rejects it) → (3) `-s [@unit:]toolchain=<name>` → (4) project `toolchain` option → (5) active chip profile `PreferredToolchain` (`ctx.SetChipProfile`) → (6) built-in `host`. Inspect via `vmake toolchain list`, `vmake toolchain show <name>`, and `vmake doctor --toolchain <name>`; inside `OnBuild`, `ctx.Env()["CC"]` is the resolved absolute path.
+- **Toolchain Resolution Order**: (1) package override `entries.<pkg>.options.toolchain` or `-s [@unit:]//<pkg>:toolchain=<name>` → (2) `--toolchain <name>` (build/test/rebuild/doctor/check-symbols; `inspect` rejects it) → (3) `-s [@unit:]toolchain=<name>` → (4) project `toolchain` option → (5) active chip profile `PreferredToolchain` (`ctx.SetChipProfile`) → (6) built-in `host`. Inspect via `vmake toolchain list`, `vmake toolchain show <name>`, and `vmake doctor --toolchain <name>`; inside `SetBuildFunc`, `act.CC()` and `act.Env()["CC"]` resolve the absolute compiler path.
 - **High-Frequency Script Pitfalls**:
-  - Pass `[]string` directly to `...any` setters/removers (`t.AddCFlags(flags)`, `t.RemoveCFlags(flags)`, `t.AddFiles(files)`) — spreading `flags...` fails in yaegi.
+  - All variadic list setters/removers take `...string` — spread slices normally (`t.AddCFlags(flags...)`, `t.RemoveCFlags(flags...)`, `t.AddFiles(files...)`).
   - Use `p.AddRequiresIf(api.Enabled("tls"), "//tls")` or `p.AddRequiresBy` for conditional dependencies in `Main`.
   - Use `t.AddPublic*` for library-consumer flags/defines/links; reserve `AddGlobal*` for workspace-wide flags (which rotate every non-host package's `BuildDir`).
   - Strip default (e.g. `host`) or previously added target flags by exact match with `t.RemoveCFlags` / `t.RemoveCxxFlags` / `t.RemoveLdFlags` (and `t.RemovePublic*Flags` for own public flags); they cannot remove build-axis, global (`AddGlobal*`), or dependency-propagated `AddPublic*` flags (there is no `RemoveGlobal*` API).
-  - Declare options only in `OnConfig`; in `OnBuild`, use `ctx.WriteBuildFile`/`ctx.GenerateFile`/`ctx.Generate` + `ctx.BuildPath` instead of `os.WriteFile`, and put real commands in `SetBuildFunc`.
-  - For in-source Makefiles, pass `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), ...)`.
+  - Declare options only in `OnConfig`; `OnBuild` is pure declaration (frozen on return), so use `ctx.WriteBuildFile`/`ctx.GenerateFile` + `ctx.BuildPath` instead of `os.WriteFile`, and put real commands in `SetBuildFunc(func(act *api.ActionContext) error)`.
+  - For in-source Makefiles, pass `act.Make("-C", filepath.ToSlash(act.SourceDir()), ...)` (void fail-fast).
   - While `pkg link` is active, edit and run `vmake build` directly — no commit, tag, version bump, or `deps update` is needed. Put version pins in `.vmake/project.json` via `vmake deps pin`, never in `configs/*.json`.
 
 ## Task Routing (References & Examples)
@@ -126,10 +126,10 @@ Read the matching reference before acting on that area:
 | --- | --- | --- |
 | Package containers, `vmake.json`, `AddRequires`, `vmake.lock` v2, `pkg link`, `internal/` & header boundaries, repo/ext trust | [references/containers-and-deps.md](references/containers-and-deps.md) | [examples/multi-package.md](examples/multi-package.md), [examples/third-party.md](examples/third-party.md) |
 | Option lookup, saved and temporary overrides, `configs/**/*.json`, `CONFIG_` defines/`autoconf.h`, cross-package `<pkg>:<opt>`, build axes, default flags & `Remove*Flags` | [references/options-and-flags.md](references/options-and-flags.md) | [examples/config-and-conditional.md](examples/config-and-conditional.md) |
-| Target kinds, `AddPublic*`, incremental `TargetVoid`, `UseTargetOutput`, host packages, CMake/prebuilt, symbols, RTOS/KConfig, `OnInstall`/`OnClean`, `script.module` | [references/advanced-build.md](references/advanced-build.md) | [examples/embedded-firmware.md](examples/embedded-firmware.md), [examples/lifecycle-hooks.md](examples/lifecycle-hooks.md), [examples/subbuild.md](examples/subbuild.md), [examples/symbol-management.md](examples/symbol-management.md) |
-| Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `ctx.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
+| Target kinds, `AddPublic*`, incremental `TargetVoid`, `UseTargetOutput`, host packages, CMake/prebuilt, symbols, RTOS/KConfig, `AddInstalls`/`OnClean`, `script.module` | [references/advanced-build.md](references/advanced-build.md) | [examples/embedded-firmware.md](examples/embedded-firmware.md), [examples/lifecycle-hooks.md](examples/lifecycle-hooks.md), [examples/subbuild.md](examples/subbuild.md), [examples/symbol-management.md](examples/symbol-management.md) |
+| Toolchain resolution, `toolchain.json` install manifests, compiler outside PATH, `act.Env()` | [references/toolchains.md](references/toolchains.md) | [examples/simple.md](examples/simple.md) |
 | Linux / macOS / Windows host requirements & `target_os` cross-platform rules | [references/platforms.md](references/platforms.md) | — |
-| `RecipeDir` vs `SourceDir`, `BuildDir` / BuildKey hashing, CMake dirs, `SetGit` path resolution | [references/dirs.md](references/dirs.md) | [examples/third-party.md](examples/third-party.md) |
+| `RecipeDir`, `SourceDir`, `BuildDir` / BuildKey hashing, `StagingDir` & CMake dirs, `SetGit` path resolution | [references/dirs.md](references/dirs.md) | [examples/third-party.md](examples/third-party.md) |
 | `vmake inspect` JSON schema, option provenance, constraints, diagnostics, declaration semantics | [references/inspect.md](references/inspect.md) | — |
 | `build/vmake-build.json` & `vmake-test.json` schema and error diagnostics | [references/build-result.md](references/build-result.md) | — |
 | Complete `pkg/api` signatures and methods | [references/api.md](references/api.md) | [examples/complete.md](examples/complete.md) |

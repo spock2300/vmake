@@ -11,7 +11,7 @@ import (
 
 func TestLateCallbackCannotOverwriteCompilerCheck(t *testing.T) {
 	dir := t.TempDir()
-	src := Source{Name: "//app", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	src := Source{Name: "//app", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 	if err := os.WriteFile(src.Path, []byte(`package main
 import "github.com/spock2300/vmake/pkg/api"
 import "github.com/spock2300/vmake/pkg/toolchain"
@@ -25,18 +25,14 @@ func Main(p *api.Package){
 }`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	p, err := LoadBuildScript(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := api.BindEvalConfig(p, src.Name, dir); err == nil || !strings.Contains(err.Error(), "GetManager") {
-		t.Fatalf("compiler check: %v", err)
+	if _, err := LoadBuildScript(src); err == nil || !strings.Contains(err.Error(), "was removed from build scripts in VMake 2.0") {
+		t.Fatalf("pkg/toolchain import rejection = %v", err)
 	}
 }
 
 func TestLateConditionalDependencyRejected(t *testing.T) {
 	dir := t.TempDir()
-	src := Source{Name: "//app", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+	src := Source{Name: "//app", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 	if err := os.WriteFile(src.Path, []byte(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){
@@ -51,7 +47,7 @@ func Main(p *api.Package){
 	if _, err = api.BindEvalConfig(p, src.Name, dir); err == nil || !strings.Contains(err.Error(), "Main") {
 		t.Fatalf("late dependency declaration: %v", err)
 	}
-	if len(p.GetRequires().Get()) != 0 {
+	if len(api.BindPackageRequires(p)) != 0 {
 		t.Fatal("declaration changed after discovery")
 	}
 }
@@ -62,12 +58,12 @@ func TestLoadConditionalDependencyScript(t *testing.T) {
 		{"similar name", `p.OnRequirements()`, "OnRequirements"},
 		{"obsolete", `p.OnRequire(func(c *api.RequireContext){ c.AddRequires("//old") })`, "AddRequiresIf"},
 		{"invalid", `p.AddRequiresIf(api.Condition{},"//a")`, "uninitialized"},
-		{"cases", `p.AddRequiresBy("mode",api.Case("off"),api.Case("on",[]string{"//a","//b"}),api.Default("//other"))
+		{"cases", `p.AddRequiresBy("mode",api.Case("off"),api.Case("on",[]string{"//a","//b"}...),api.Default("//other"))
 p.AddRequiresIf(api.All(api.Enabled("enabled"),api.Not(api.In("mode","off","skip"))),"//c")`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			src := Source{Name: "//app", Dir: dir, Path: filepath.Join(dir, "build.go"), Origin: api.SourceLocal}
+			src := Source{Name: "//app", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
 			if err := os.WriteFile(src.Path, []byte(`package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){`+tc.body+`}`), 0644); err != nil {

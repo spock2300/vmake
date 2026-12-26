@@ -25,11 +25,20 @@ func TestFailedInstallRestoresLastDelivery(t *testing.T) {
 		if strings.Contains(hook, "os.WriteFile") {
 			imports += `; "os"`
 		}
+		extra := ""
+		if strings.HasPrefix(hook, "c.AddInstalls(") {
+			extra = hook
+		} else if hook != "" {
+			extra = `var once bool; c.SetInstallFilter(func(path string, isTarget bool) bool { if !once { once = true; ` + hook + ` }; return true })`
+		}
 		writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
 import (`+imports+`)
 func Main(p *api.Package) {
-    p.OnBuild(func(c *api.BuildContext) { c.Target("job").SetKind(api.TargetVoid).SetBuildFunc(func(p *api.Package) error { return nil }); c.AddInstalls("input", "asset.txt") })
-    p.OnInstall(func(c *api.InstallContext) { `+hook+` })
+    p.OnBuild(func(c *api.BuildContext) {
+        c.Target("job").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return nil })
+        c.AddInstalls("input", "asset.txt")
+        `+extra+`
+    })
 }`)
 	}
 	runWithPrefix := func(targetPrefix, wantError string, extraArgs ...string) {

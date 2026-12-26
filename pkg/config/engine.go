@@ -1306,7 +1306,6 @@ func ProjectPackageOptions(values map[string]any, defs, _ map[string]*api.Option
 	if len(defs) == 0 {
 		return nil
 	}
-	acc := api.NewConfigAccessor(values, defs)
 	names := slices.Sorted(maps.Keys(defs))
 	out := make([]OptionValue, 0, len(names))
 	for _, name := range names {
@@ -1321,21 +1320,10 @@ func ProjectPackageOptions(values map[string]any, defs, _ map[string]*api.Option
 			continue
 		}
 		value.Resolved = true
-		value.Value = typedOptionValue(&acc, def.Type(), name)
+		value.Value = api.BindReadTypedOptionValue(values, defs, def.Type(), name)
 		out = append(out, value)
 	}
 	return out
-}
-
-func typedOptionValue(acc *api.ConfigAccessor, typ api.OptionType, name string) any {
-	switch typ {
-	case api.OptionBool:
-		return acc.Bool(name)
-	case api.OptionInt:
-		return acc.Int(name)
-	default:
-		return acc.String(name)
-	}
 }
 
 func GlobalVisibleToPackage(isLocal bool, pkgOpts map[string]*api.Option, name string, opt *api.Option) bool {

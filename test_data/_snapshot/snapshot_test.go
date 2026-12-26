@@ -513,6 +513,9 @@ func withEnvOverride(base []string, overrides ...string) []string {
 
 func normalizeBytes(data []byte, root string, run runEnv) []byte {
 	normalized := bytes.ReplaceAll(data, []byte(root), []byte("<ROOT>"))
+	if run.vmakeHome != "" {
+		normalized = bytes.ReplaceAll(normalized, []byte(run.vmakeHome), []byte("<VMAKE_HOME>"))
+	}
 	if run.home != "" {
 		normalized = bytes.ReplaceAll(normalized, []byte(run.home), []byte("<HOME>"))
 	}

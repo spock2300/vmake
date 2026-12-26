@@ -15,7 +15,7 @@ func SnapshotTarget(target *Target) *Target {
 		&copy.providedLibs, &copy.deps, &copy.privateDeps, &copy.objectInputs,
 		&copy.cflags, &copy.publicCFlags, &copy.cxxflags, &copy.publicCxxFlags,
 		&copy.ldflags, &copy.publicLdFlags, &copy.excludeLibs,
-		&copy.postLinkDeps, &copy.postLinkOutputs, &copy.inputs, &copy.outputs,
+		&copy.postLinkDeps, &copy.inputs, &copy.consumedOutputs, &copy.outputs,
 	} {
 		*p = slices.Clone(*p)
 	}
@@ -28,7 +28,7 @@ func SnapshotTarget(target *Target) *Target {
 	}
 	copy.namedOutputs = maps.Clone(target.namedOutputs)
 	copy.meta = maps.Clone(target.meta)
-	copy.actionInputs = target.ActionInputs()
+	copy.actionInputs = target.cloneActionInputs()
 	if target.includeRules != nil {
 		copy.includeRules = make(map[string][]string, len(target.includeRules))
 		for name, rules := range target.includeRules {

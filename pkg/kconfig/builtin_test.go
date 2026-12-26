@@ -50,7 +50,7 @@ func builtinEntry(t *testing.T) *api.KConfigEntry {
 	return api.NewConfigContextWithPackage("kernel", api.NewPackage()).KConfig("kernel").SetRoot(dir).SetSrcDir(dir).SetConfigPath("out.config")
 }
 
-func collectNodeIDs(n *api.KConfigNode, out map[string]bool) {
+func collectNodeIDs(n *Node, out map[string]bool) {
 	if n == nil {
 		return
 	}
@@ -63,11 +63,12 @@ func collectNodeIDs(n *api.KConfigNode, out map[string]bool) {
 func TestBuiltinKConfigTreeLoadsEvalsAndRendersWithoutMutatingEntry(t *testing.T) {
 	e := builtinEntry(t)
 	e.SetHiddenSymbols("A")
+	beforeSpec := api.BindKConfigSpec(e)
 	b, ok := BindEditor(e, false)
 	if !ok {
 		t.Fatal("BindEditor returned ok=false")
 	}
-	if raw := api.BindKConfigHooks(e); raw.Tree != nil || raw.Eval != nil || raw.Load != nil || raw.Render != nil {
+	if afterSpec := api.BindKConfigSpec(e); afterSpec.RootDir != beforeSpec.RootDir || afterSpec.ConfigPath != beforeSpec.ConfigPath {
 		t.Fatal("BindEditor mutated shared *api.KConfigEntry")
 	}
 	if b.Tree == nil || b.Eval == nil || b.Load == nil || b.Render == nil {
@@ -91,7 +92,7 @@ func TestBuiltinKConfigTreeLoadsEvalsAndRendersWithoutMutatingEntry(t *testing.T
 	}
 
 	ev := b.Eval(map[string]string{"B": "y"})
-	var bState *api.NodeState
+	var bState *NodeState
 	for i := range ev.States {
 		if ev.States[i].ID == "B" {
 			bState = &ev.States[i]
@@ -155,15 +156,14 @@ func TestBuiltinForcedValuesBypassVisibility(t *testing.T) {
 	}
 }
 
-func TestBuiltinKConfigLeavesScriptManagedEntriesAlone(t *testing.T) {
-	e := builtinEntry(t)
-	e.OnEval(func(map[string]string) api.EvalResult { return api.EvalResult{} })
+func TestBuiltinKConfigSkipsNonBuiltinEntries(t *testing.T) {
+	e := api.NewConfigContextWithPackage("kernel", api.NewPackage()).KConfig("kernel").SetSrcDir(t.TempDir())
 	b, ok := BindEditor(e, false)
 	if ok || b.Tree != nil {
-		t.Error("BindEditor replaced a script-managed entry's tree")
+		t.Error("BindEditor bound an external menuconfig entry without SetRoot")
 	}
 	if res, err := AttachBuiltin("pkg", []*api.KConfigEntry{e}, ""); err != nil || res != nil {
-		t.Errorf("AttachBuiltin(script-managed) = %v, %v; want nil, nil", res, err)
+		t.Errorf("AttachBuiltin(non-builtin) = %v, %v; want nil, nil", res, err)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestBuiltinSeedRunsOnlyWithoutProfileText(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("seed ran %d times, want 1", calls)
 	}
-	if got := withoutText.SeedText(); got != "CONFIG_B=y\n" {
+	if got := api.BindKConfigSeedText(withoutText); got != "CONFIG_B=y\n" {
 		t.Errorf("SeedText = %q", got)
 	}
 	if calls != 1 {
@@ -238,7 +238,7 @@ func TestAttachBuiltinKConfigFillsTheBuildResult(t *testing.T) {
 	if res == nil {
 		t.Fatal("KConfigResult is missing")
 	}
-	if res.Values["A"] != "y" || res.Types["B"] != api.KConfigBool {
+	if res.Values["A"] != "y" || res.Types["B"] != "bool" {
 		t.Errorf("result = %+v", res)
 	}
 	if !strings.Contains(res.Config, "CONFIG_A=y") || !strings.Contains(res.Autoconf, "CONFIG_A") {

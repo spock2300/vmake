@@ -16,76 +16,85 @@ type PostLinkStep struct {
 }
 
 type Target struct {
-	name               string
-	pkgName            string
-	ownerCtx           *BuildContext
-	kind               TargetKind
-	isDefault          bool
-	isTest             bool
-	testSerial         bool
-	testTimeout        int
-	skipReason         string
-	files              []string
-	excludeFiles       []string
-	includes           []string
-	publicIncludes     []string
-	includeRules       map[string][]string
-	defines            []string
-	publicDefines      []string
-	links              []string
-	publicLinks        []string
-	providedLibs       []string
-	deps               []string
-	privateDeps        []string
-	objectInputs       []string
-	unitDeps           []CrossUnitOutputEdge
-	useRequires        bool
-	noLink             bool
-	cflags             []string
-	publicCFlags       []string
-	cxxflags           []string
-	publicCxxFlags     []string
-	ldflags            []string
-	publicLdFlags      []string
-	installDir         string
-	installState       BindTargetInstallMode
-	buildFunc          func(p *Package) error
-	prebuilt           string
-	linkerScript       string
-	versionScript      string
-	excludeLibs        []string
-	symbolBinding      string
-	symbolPrefix       string
-	keepGlobalSymbols  string
-	useDepLinkerScript bool
-	postLinks          []PostLinkStep
-	postLinkDeps       []string
-	postLinkOutputs    []string
-	inputs             []string
-	outputs            []string
-	namedOutputs       map[string]namedOutput
-	meta               map[string]any
-	actionInputs       map[string]any
-	genRules           []GenRule
-	externalActions    []externalplan.Action
+	name              string
+	pkgName           string
+	ownerCtx          *BuildContext
+	kind              TargetKind
+	isDefault         bool
+	isTest            bool
+	testSerial        bool
+	testTimeout       int
+	skipReason        string
+	files             []string
+	excludeFiles      []string
+	includes          []string
+	publicIncludes    []string
+	includeRules      map[string][]string
+	defines           []string
+	publicDefines     []string
+	links             []string
+	publicLinks       []string
+	providedLibs      []string
+	deps              []string
+	privateDeps       []string
+	objectInputs      []string
+	unitDeps          []CrossUnitOutputEdge
+	useRequires       bool
+	noLink            bool
+	cflags            []string
+	publicCFlags      []string
+	cxxflags          []string
+	publicCxxFlags    []string
+	ldflags           []string
+	publicLdFlags     []string
+	installDir        string
+	installState      BindTargetInstallMode
+	buildFunc         ActionFunc
+	prebuilt          string
+	linkerScript      string
+	versionScript     string
+	excludeLibs       []string
+	symbolBinding     string
+	symbolPrefix      string
+	keepGlobalSymbols string
+	postLinks         []PostLinkStep
+	postLinkDeps      []string
+	inputs            []string
+	consumedOutputs   []string
+	outputs           []string
+	namedOutputs      map[string]string
+	meta              map[string]any
+	actionInputs      map[string]any
+	genRules          []GenRule
+	externalActions   []externalplan.Action
+}
+
+func (t *Target) requireMutable(op string) {
+	if t != nil && t.ownerCtx != nil {
+		t.ownerCtx.requireMutable(op)
+	}
 }
 
 func (t *Target) SetKind(kind TargetKind) *Target {
+	t.requireMutable("SetKind")
 	t.kind = kind
 	return t
 }
 
 func (t *Target) SetDefault(isDefault bool) *Target {
+	t.requireMutable("SetDefault")
 	t.isDefault = isDefault
 	return t
 }
 
 func (t *Target) SetTest(v bool) *Target {
+	t.requireMutable("SetTest")
 	t.isTest = v
 	return t
 }
 
 func (t *Target) SetSkip(reason string) *Target {
+	t.requireMutable("SetSkip")
 	trimmed := strings.TrimSpace(reason)
 	if trimmed == "" {
 		fatalScript(t.pkgName, "SetSkip", "target %q: skip reason must not be empty", t.name)
@@ -94,16 +103,18 @@ func (t *Target) SetSkip(reason string) *Target {
 	return t
 }
 
-func (t *Target) SkipReason() string { return t.skipReason }
+func (t *Target) skipReasonStr() string { return t.skipReason }
 
 func (t *Target) SetTestSerial(v bool) *Target {
+	t.requireMutable("SetTestSerial")
 	t.testSerial = v
 	return t
 }
 
-func (t *Target) IsTestSerial() bool { return t.testSerial }
+func (t *Target) isTestSerialFlag() bool { return t.testSerial }
 
 func (t *Target) SetTestTimeout(seconds int) *Target {
+	t.requireMutable("SetTestTimeout")
 	if seconds < 0 {
 		fatalScript(t.pkgName, "SetTestTimeout", "target %q: timeout must be >= 0 seconds, got %d", t.name, seconds)
 	}
@@ -111,63 +122,79 @@ func (t *Target) SetTestTimeout(seconds int) *Target {
 	return t
 }
 
-func (t *Target) TestTimeout() int { return t.testTimeout }
+func (t *Target) testTimeoutSec() int { return t.testTimeout }
 
-func (t *Target) addStrings(dst *[]string, items []any) *Target {
-	*dst = append(*dst, flattenAny(items)...)
+func (t *Target) addStrings(dst *[]string, items []string) *Target {
+	t.requireMutable("Add*")
+	*dst = append(*dst, filterNonEmpty(items)...)
 	return t
 }
 
-func (t *Target) removeFrom(dst *[]string, items []any) *Target {
-	*dst = removeStrings(*dst, flattenAny(items)...)
+func (t *Target) removeFrom(dst *[]string, items []string) *Target {
+	t.requireMutable("Remove*")
+	*dst = removeStrings(*dst, filterNonEmpty(items)...)
 	return t
 }
 
-func (t *Target) AddFiles(files ...any) *Target {
+func (t *Target) AddFiles(files ...string) *Target {
 	return t.addStrings(&t.files, files)
 }
 
-func (t *Target) RemoveFiles(files ...any) *Target {
+func (t *Target) RemoveFiles(files ...string) *Target {
 	return t.addStrings(&t.excludeFiles, files)
 }
 
-func (t *Target) AddIncludes(dirs ...any) *Target {
+func (t *Target) AddIncludes(dirs ...string) *Target {
 	return t.addStrings(&t.includes, dirs)
 }
 
-func (t *Target) AddPublicIncludes(args ...any) *Target {
-	strs := flattenAny(args)
+func (t *Target) AddPublicIncludes(dirs ...string) *Target {
+	t.requireMutable("AddPublicIncludes")
+	strs := filterNonEmpty(dirs)
 	if len(strs) == 0 {
 		return t
 	}
-
-	if pattern, ok := strings.CutPrefix(strs[len(strs)-1], "@"); ok {
-		dirs := strs[:len(strs)-1]
-		if len(dirs) == 0 {
-			dirs = []string{"."}
-		}
-		t.publicIncludes = append(t.publicIncludes, dirs...)
-		if t.includeRules == nil {
-			t.includeRules = make(map[string][]string)
-		}
-		for _, d := range dirs {
+	t.publicIncludes = append(t.publicIncludes, strs...)
+	if t.includeRules != nil {
+		for _, d := range strs {
 			key := filepath.ToSlash(filepath.Clean(d))
-			t.includeRules[key] = append(t.includeRules[key], pattern)
-		}
-	} else {
-		t.publicIncludes = append(t.publicIncludes, strs...)
-		if t.includeRules != nil {
-			for _, d := range strs {
-				key := filepath.ToSlash(filepath.Clean(d))
-				delete(t.includeRules, key)
-			}
+			delete(t.includeRules, key)
 		}
 	}
-
 	return t
 }
 
-func (t *Target) IncludeRule(dir string) []string {
+func (t *Target) AddPublicIncludeFiles(dir string, patterns ...string) *Target {
+	t.requireMutable("AddPublicIncludeFiles")
+	trimmedDir := strings.TrimSpace(dir)
+	if trimmedDir == "" {
+		fatalScript(t.pkgName, "AddPublicIncludeFiles", "target %q: include directory must not be empty", t.name)
+	}
+	if len(patterns) == 0 {
+		fatalScript(t.pkgName, "AddPublicIncludeFiles", "target %q: at least one header pattern is required", t.name)
+	}
+	cleanPatterns := make([]string, 0, len(patterns))
+	for _, p := range patterns {
+		tp := strings.TrimSpace(p)
+		if tp == "" {
+			fatalScript(t.pkgName, "AddPublicIncludeFiles", "target %q: header pattern must not be empty", t.name)
+		}
+		tp = strings.TrimPrefix(tp, "@")
+		if tp == "" {
+			fatalScript(t.pkgName, "AddPublicIncludeFiles", "target %q: header pattern must not be empty", t.name)
+		}
+		cleanPatterns = append(cleanPatterns, tp)
+	}
+	t.publicIncludes = append(t.publicIncludes, trimmedDir)
+	if t.includeRules == nil {
+		t.includeRules = make(map[string][]string)
+	}
+	key := filepath.ToSlash(filepath.Clean(trimmedDir))
+	t.includeRules[key] = append(t.includeRules[key], cleanPatterns...)
+	return t
+}
+
+func (t *Target) includeRule(dir string) []string {
 	if t.includeRules == nil {
 		return nil
 	}
@@ -178,31 +205,29 @@ func (t *Target) IncludeRule(dir string) []string {
 	return t.includeRules[dir]
 }
 
-func (t *Target) AddDefines(defines ...any) *Target {
+func (t *Target) AddDefines(defines ...string) *Target {
 	return t.addStrings(&t.defines, defines)
 }
 
-func (t *Target) AddPublicDefines(defines ...any) *Target {
+func (t *Target) AddPublicDefines(defines ...string) *Target {
 	return t.addStrings(&t.publicDefines, defines)
 }
 
-func (t *Target) AddLinks(libs ...any) *Target {
+func (t *Target) AddLinks(libs ...string) *Target {
 	return t.addStrings(&t.links, libs)
 }
 
-func (t *Target) AddPublicLinks(libs ...any) *Target {
+func (t *Target) AddPublicLinks(libs ...string) *Target {
 	return t.addStrings(&t.publicLinks, libs)
 }
 
-func (t *Target) AddProvidedLibs(libs ...any) *Target {
+func (t *Target) AddProvidedLibs(libs ...string) *Target {
 	return t.addStrings(&t.providedLibs, libs)
 }
 
-func (t *Target) appendDepRefs(dst *[]string, op string, rejectCrossUnit bool, crossUnitSuffix string, targets ...any) *Target {
-	for _, d := range flattenAny(targets) {
-		if d == "" {
-			continue
-		}
+func (t *Target) appendDepRefs(dst *[]string, op string, rejectCrossUnit bool, crossUnitSuffix string, targets ...string) *Target {
+	t.requireMutable(op)
+	for _, d := range filterNonEmpty(targets) {
 		if rejectCrossUnit && strings.HasPrefix(d, "@") {
 			fatalScript(t.pkgName, op, "cross-unit reference %q is not allowed in %s%s", d, op, crossUnitSuffix)
 		}
@@ -214,15 +239,15 @@ func (t *Target) appendDepRefs(dst *[]string, op string, rejectCrossUnit bool, c
 	return t
 }
 
-func (t *Target) AddDeps(targets ...any) *Target {
+func (t *Target) AddDeps(targets ...string) *Target {
 	return t.appendDepRefs(&t.deps, "AddDeps", false, "", targets...)
 }
 
-func (t *Target) AddPrivateDeps(targets ...any) *Target {
+func (t *Target) AddPrivateDeps(targets ...string) *Target {
 	return t.appendDepRefs(&t.privateDeps, "AddPrivateDeps", true, "; use UseTargetOutput instead", targets...)
 }
 
-func (t *Target) AddObjectInputs(targets ...any) *Target {
+func (t *Target) AddObjectInputs(targets ...string) *Target {
 	return t.appendDepRefs(&t.objectInputs, "AddObjectInputs", true, "", targets...)
 }
 
@@ -243,6 +268,7 @@ func (t *Target) UseOptionalTargetOutput(ref string, name ...string) string {
 }
 
 func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...string) string {
+	t.requireMutable(op)
 	if len(name) > 1 {
 		fatalScript(t.pkgName, op, "expected at most 1 output name, got %d", len(name))
 	}
@@ -281,61 +307,67 @@ func (t *Target) useTargetOutput(op string, optional bool, ref string, name ...s
 		}) {
 			t.unitDeps = append(t.unitDeps, edge)
 		}
-	} else if !t.HasDep(ref) && !t.HasPrivateDep(ref) {
+	} else if !t.hasDep(ref) && !t.hasPrivateDep(ref) {
 		t.AddPrivateDeps(ref)
 	}
-	t.AddInputs(pathOrToken)
+	if !slices.Contains(t.consumedOutputs, pathOrToken) {
+		t.consumedOutputs = append(t.consumedOutputs, pathOrToken)
+	}
 	return pathOrToken
 }
 
 func (t *Target) UseRequires() *Target {
+	t.requireMutable("UseRequires")
 	t.useRequires = true
 	return t
 }
 
-func (t *Target) UsesRequires() bool { return t.useRequires }
+func (t *Target) usesRequires() bool { return t.useRequires }
 
 func (t *Target) SetLinkable(v bool) *Target {
+	t.requireMutable("SetLinkable")
 	t.noLink = !v
 	return t
 }
 
 func (t *Target) IsLinkable() bool { return !t.noLink }
 
-func (t *Target) AddCFlags(flags ...any) *Target {
+func (t *Target) AddCFlags(flags ...string) *Target {
 	return t.addStrings(&t.cflags, flags)
 }
 
-func (t *Target) AddPublicCFlags(flags ...any) *Target {
+func (t *Target) AddPublicCFlags(flags ...string) *Target {
 	return t.addStrings(&t.publicCFlags, flags)
 }
 
-func (t *Target) AddCxxFlags(flags ...any) *Target {
+func (t *Target) AddCxxFlags(flags ...string) *Target {
 	return t.addStrings(&t.cxxflags, flags)
 }
 
-func (t *Target) AddPublicCxxFlags(flags ...any) *Target {
+func (t *Target) AddPublicCxxFlags(flags ...string) *Target {
 	return t.addStrings(&t.publicCxxFlags, flags)
 }
 
-func (t *Target) AddLdFlags(flags ...any) *Target {
+func (t *Target) AddLdFlags(flags ...string) *Target {
 	return t.addStrings(&t.ldflags, flags)
 }
 
-func (t *Target) AddPublicLdFlags(flags ...any) *Target {
+func (t *Target) AddPublicLdFlags(flags ...string) *Target {
 	return t.addStrings(&t.publicLdFlags, flags)
 }
 
-func (t *Target) SetBuildFunc(fn func(p *Package) error) *Target {
+func (t *Target) SetBuildFunc(fn ActionFunc) *Target {
+	t.requireMutable("SetBuildFunc")
 	t.buildFunc = fn
 	return t
 }
 
-func (t *Target) BuildFunc() func(p *Package) error {
+func (t *Target) getBuildFunc() ActionFunc {
 	return t.buildFunc
 }
 
 func (t *Target) SetPrebuilt(path string) *Target {
+	t.requireMutable("SetPrebuilt")
 	setOnceString(t.pkgName, "SetPrebuilt", "prebuilt", &t.prebuilt, path)
 	return t
 }
@@ -345,20 +377,23 @@ func (t *Target) Prebuilt() string {
 }
 
 func (t *Target) SetLinkerScript(path string) *Target {
+	t.requireMutable("SetLinkerScript")
 	setOnceString(t.pkgName, "SetLinkerScript", "linker script", &t.linkerScript, path)
 	return t
 }
 
 func (t *Target) SetVersionScript(path string) *Target {
+	t.requireMutable("SetVersionScript")
 	setOnceString(t.pkgName, "SetVersionScript", "version script", &t.versionScript, path)
 	return t
 }
 
-func (t *Target) AddExcludeLibs(libs ...any) *Target {
+func (t *Target) AddExcludeLibs(libs ...string) *Target {
 	return t.addStrings(&t.excludeLibs, libs)
 }
 
 func (t *Target) SetSymbolBinding(mode string) *Target {
+	t.requireMutable("SetSymbolBinding")
 	switch mode {
 	case "", "static", "static-functions":
 		t.symbolBinding = mode
@@ -369,83 +404,59 @@ func (t *Target) SetSymbolBinding(mode string) *Target {
 }
 
 func (t *Target) SetSymbolPrefix(prefix string) *Target {
+	t.requireMutable("SetSymbolPrefix")
 	setOnceString(t.pkgName, "SetSymbolPrefix", "prefix", &t.symbolPrefix, prefix)
 	return t.AddPostLink("objcopy", "--prefix-symbols="+prefix, "{output}")
 }
 
 func (t *Target) SetKeepGlobalSymbols(path string) *Target {
+	t.requireMutable("SetKeepGlobalSymbols")
 	setOnceString(t.pkgName, "SetKeepGlobalSymbols", "keep-global-symbols file", &t.keepGlobalSymbols, path)
 	return t.AddPostLink("objcopy", "--keep-global-symbols="+path, "{output}").AddPostLinkDeps(path)
 }
 
 func (t *Target) KeepGlobalSymbols() string { return t.keepGlobalSymbols }
 
-func (t *Target) UseDependencyLinkerScript() *Target {
-	t.useDepLinkerScript = true
-	return t
-}
-
-func (t *Target) UseDepLinkerScript() bool { return t.useDepLinkerScript }
-
 func (t *Target) AddPostLink(tool string, args ...string) *Target {
+	t.requireMutable("AddPostLink")
 	t.postLinks = append(t.postLinks, PostLinkStep{Tool: tool, Args: args})
 	return t
 }
 
 func (t *Target) AddPostLinkDeps(files ...string) *Target {
-	t.postLinkDeps = append(t.postLinkDeps, files...)
+	t.requireMutable("AddPostLinkDeps")
+	t.postLinkDeps = append(t.postLinkDeps, filterNonEmpty(files)...)
 	return t
-}
-
-func (t *Target) AddPostLinkOutputs(paths ...string) *Target {
-	t.postLinkOutputs = append(t.postLinkOutputs, paths...)
-	return t
-}
-
-type namedOutput struct {
-	path     string
-	postLink bool
-}
-
-func (t *Target) registerNamedOutput(op, name, path string, postLink bool) {
-	trimmedName := strings.TrimSpace(name)
-	if trimmedName == "" {
-		fatalScript(t.pkgName, op, "target %q: output name must not be empty", t.name)
-	}
-	if strings.TrimSpace(path) == "" {
-		fatalScript(t.pkgName, op, "target %q: output path for %q must not be empty", t.name, trimmedName)
-	}
-	if t.namedOutputs == nil {
-		t.namedOutputs = make(map[string]namedOutput)
-	}
-	if prev, exists := t.namedOutputs[trimmedName]; exists {
-		fatalScript(t.pkgName, op, "target %q: duplicate named output %q (already registered as %q)", t.name, trimmedName, prev.path)
-	}
-	t.namedOutputs[trimmedName] = namedOutput{path: path, postLink: postLink}
 }
 
 func (t *Target) AddNamedOutput(name, path string) *Target {
-	t.registerNamedOutput("AddNamedOutput", name, path, false)
+	t.requireMutable("AddNamedOutput")
+	trimmedName := strings.TrimSpace(name)
+	if trimmedName == "" {
+		fatalScript(t.pkgName, "AddNamedOutput", "target %q: output name must not be empty", t.name)
+	}
+	if strings.TrimSpace(path) == "" {
+		fatalScript(t.pkgName, "AddNamedOutput", "target %q: output path for %q must not be empty", t.name, trimmedName)
+	}
+	if t.namedOutputs == nil {
+		t.namedOutputs = make(map[string]string)
+	}
+	if prev, exists := t.namedOutputs[trimmedName]; exists {
+		fatalScript(t.pkgName, "AddNamedOutput", "target %q: duplicate named output %q (already registered as %q)", t.name, trimmedName, prev)
+	}
+	t.namedOutputs[trimmedName] = path
 	return t.AddOutputs(path)
-}
-
-func (t *Target) AddNamedPostLinkOutput(name, path string) *Target {
-	t.registerNamedOutput("AddNamedPostLinkOutput", name, path, true)
-	return t.AddPostLinkOutputs(path)
 }
 
 func (t *Target) NamedOutputs() map[string]string {
 	if len(t.namedOutputs) == 0 {
 		return nil
 	}
-	out := make(map[string]string, len(t.namedOutputs))
-	for k, v := range t.namedOutputs {
-		out[k] = v.path
-	}
-	return out
+	return maps.Clone(t.namedOutputs)
 }
 
 func (t *Target) SetMeta(key string, value any) *Target {
+	t.requireMutable("SetMeta")
 	trimmed := strings.TrimSpace(key)
 	if trimmed == "" {
 		fatalScript(t.pkgName, "SetMeta", "target %q: metadata key must not be empty", t.name)
@@ -484,6 +495,7 @@ func cloneActionInputValue(value any) (any, bool) {
 }
 
 func (t *Target) AddActionInput(key string, value any) *Target {
+	t.requireMutable("AddActionInput")
 	trimmed := strings.TrimSpace(key)
 	if trimmed == "" {
 		fatalScript(t.pkgName, "AddActionInput", "target %q: action input key must not be empty", t.name)
@@ -502,7 +514,7 @@ func (t *Target) AddActionInput(key string, value any) *Target {
 	return t
 }
 
-func (t *Target) ActionInputs() map[string]any {
+func (t *Target) cloneActionInputs() map[string]any {
 	if len(t.actionInputs) == 0 {
 		return nil
 	}
@@ -514,37 +526,58 @@ func (t *Target) ActionInputs() map[string]any {
 	return out
 }
 
-func (t *Target) AddInputs(files ...any) *Target {
+func (t *Target) AddInputs(files ...string) *Target {
 	return t.addStrings(&t.inputs, files)
 }
 
-func (t *Target) RemoveInputs(files ...any) *Target {
-	return t.removeFrom(&t.inputs, files)
+func (t *Target) RemoveInputs(files ...string) *Target {
+	t.removeFrom(&t.inputs, files)
+	return t.removeFrom(&t.consumedOutputs, files)
 }
 
-func (t *Target) Inputs() []string { return t.inputs }
+func (t *Target) Inputs() []string {
+	if len(t.consumedOutputs) == 0 {
+		return t.inputs
+	}
+	if len(t.inputs) == 0 {
+		return append([]string(nil), t.consumedOutputs...)
+	}
+	return slices.Concat(t.inputs, t.consumedOutputs)
+}
 
-func (t *Target) AddOutputs(files ...any) *Target {
+func (t *Target) AddOutputs(files ...string) *Target {
 	return t.addStrings(&t.outputs, files)
 }
 
-func (t *Target) RemoveOutputs(files ...any) *Target {
-	removed := flattenAny(files)
+func (t *Target) RemoveOutputs(files ...string) *Target {
+	t.requireMutable("RemoveOutputs")
+	removed := filterNonEmpty(files)
 	t.outputs = removeStrings(t.outputs, removed...)
-	maps.DeleteFunc(t.namedOutputs, func(_ string, output namedOutput) bool {
-		return !output.postLink && slices.Contains(removed, output.path)
+	maps.DeleteFunc(t.namedOutputs, func(_ string, outPath string) bool {
+		return slices.Contains(removed, outPath)
 	})
 	return t
 }
 
-func (t *Target) Outputs() []string { return t.outputs }
+func (t *Target) Outputs() []string {
+	if t.kind != TargetVoid {
+		return nil
+	}
+	var out []string
+	for _, p := range t.outputs {
+		if !strings.Contains(p, "{output}") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
 
 func (t *Target) AddPostLinkHex() *Target {
-	return t.AddPostLink("objcopy", "-O", "ihex", "{output}", "{output}.hex").AddNamedPostLinkOutput("hex", "{output}.hex")
+	return t.AddPostLink("objcopy", "-O", "ihex", "{output}", "{output}.hex").AddNamedOutput("hex", "{output}.hex")
 }
 
 func (t *Target) AddPostLinkBin() *Target {
-	return t.AddPostLink("objcopy", "-O", "binary", "{output}", "{output}.bin").AddNamedPostLinkOutput("bin", "{output}.bin")
+	return t.AddPostLink("objcopy", "-O", "binary", "{output}", "{output}.bin").AddNamedOutput("bin", "{output}.bin")
 }
 
 func (t *Target) AddPostLinkSize() *Target {
@@ -552,11 +585,12 @@ func (t *Target) AddPostLinkSize() *Target {
 }
 
 func (t *Target) AddPostLinkStrip() *Target {
-	return t.AddPostLink("strip", "-o", "{output}.stripped", "{output}").AddPostLinkOutputs("{output}.stripped")
+	return t.AddPostLink("strip", "-o", "{output}.stripped", "{output}").AddOutputs("{output}.stripped")
 }
 
-func (t *Target) AddBinHeader(inputs ...any) *Target {
-	for _, input := range flattenAny(inputs) {
+func (t *Target) AddBinHeader(inputs ...string) *Target {
+	t.requireMutable("AddBinHeader")
+	for _, input := range filterNonEmpty(inputs) {
 		stem := strings.TrimSuffix(filepath.Base(input), filepath.Ext(input))
 		t.genRules = append(t.genRules, GenRule{
 			kind:       GenRuleBinHeader,
@@ -567,14 +601,14 @@ func (t *Target) AddBinHeader(inputs ...any) *Target {
 	return t
 }
 
-func (t *Target) GenRules() []GenRule { return t.genRules }
+func (t *Target) getGenRules() []GenRule { return t.genRules }
 
 func (t *Target) Name() string             { return t.name }
 func (t *Target) Kind() TargetKind         { return t.kind }
 func (t *Target) IsDefault() bool          { return t.isDefault }
 func (t *Target) IsTest() bool             { return t.isTest }
 func (t *Target) Files() []string          { return t.files }
-func (t *Target) ExcludedFiles() []string  { return t.excludeFiles }
+func (t *Target) excludedFiles() []string  { return t.excludeFiles }
 func (t *Target) Includes() []string       { return t.includes }
 func (t *Target) PublicIncludes() []string { return t.publicIncludes }
 func (t *Target) Defines() []string        { return t.defines }
@@ -586,11 +620,11 @@ func (t *Target) Deps() []string           { return t.deps }
 func (t *Target) PrivateDeps() []string    { return t.privateDeps }
 func (t *Target) ObjectInputs() []string   { return t.objectInputs }
 
-func (t *Target) HasDep(depRef string) bool {
+func (t *Target) hasDep(depRef string) bool {
 	return slices.Contains(t.deps, depRef)
 }
 
-func (t *Target) HasPrivateDep(depRef string) bool {
+func (t *Target) hasPrivateDep(depRef string) bool {
 	return slices.Contains(t.privateDeps, depRef)
 }
 func (t *Target) CFlags() []string         { return t.cflags }
@@ -602,6 +636,7 @@ func (t *Target) PublicLdFlags() []string  { return t.publicLdFlags }
 func (t *Target) InstallDir() string       { return t.installDir }
 
 func (t *Target) SetInstallDir(dir string) *Target {
+	t.requireMutable("SetInstallDir")
 	if err := fs.ValidateInstallDestination(dir); err != nil {
 		fatalScript(t.pkgName, "SetInstallDir", "target %q: %w", t.name, err)
 	}
@@ -610,6 +645,7 @@ func (t *Target) SetInstallDir(dir string) *Target {
 }
 
 func (t *Target) SetInstall(install bool) *Target {
+	t.requireMutable("SetInstall")
 	if install {
 		t.installState = BindTargetInstallEnabled
 	} else {
@@ -618,7 +654,7 @@ func (t *Target) SetInstall(install bool) *Target {
 	return t
 }
 
-func (t *Target) NoInstall() bool {
+func (t *Target) noInstall() bool {
 	switch t.installState {
 	case BindTargetInstallEnabled:
 		return false
@@ -639,103 +675,104 @@ func (t *Target) VersionScript() string         { return t.versionScript }
 func (t *Target) ExcludeLibs() []string         { return t.excludeLibs }
 func (t *Target) SymbolBinding() string         { return t.symbolBinding }
 func (t *Target) SymbolPrefix() string          { return t.symbolPrefix }
-func (t *Target) PostLinkSteps() []PostLinkStep { return t.postLinks }
-func (t *Target) PostLinkDeps() []string        { return t.postLinkDeps }
-func (t *Target) PostLinkOutputs() []string     { return t.postLinkOutputs }
+func (t *Target) postLinkSteps() []PostLinkStep { return t.postLinks }
+func (t *Target) getPostLinkDeps() []string     { return t.postLinkDeps }
+func (t *Target) postLinkOutputs() []string {
+	if t.kind != TargetVoid {
+		return slices.Clone(t.outputs)
+	}
+	var out []string
+	for _, p := range t.outputs {
+		if strings.Contains(p, "{output}") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
 
-func (t *Target) RemoveCFlags(flags ...any) *Target {
+func (t *Target) RemoveCFlags(flags ...string) *Target {
 	return t.removeFrom(&t.cflags, flags)
 }
 
-func (t *Target) RemovePublicCFlags(flags ...any) *Target {
+func (t *Target) RemovePublicCFlags(flags ...string) *Target {
 	return t.removeFrom(&t.publicCFlags, flags)
 }
 
-func (t *Target) RemoveCxxFlags(flags ...any) *Target {
+func (t *Target) RemoveCxxFlags(flags ...string) *Target {
 	return t.removeFrom(&t.cxxflags, flags)
 }
 
-func (t *Target) RemovePublicCxxFlags(flags ...any) *Target {
+func (t *Target) RemovePublicCxxFlags(flags ...string) *Target {
 	return t.removeFrom(&t.publicCxxFlags, flags)
 }
 
-func (t *Target) RemoveLdFlags(flags ...any) *Target {
+func (t *Target) RemoveLdFlags(flags ...string) *Target {
 	return t.removeFrom(&t.ldflags, flags)
 }
 
-func (t *Target) RemovePublicLdFlags(flags ...any) *Target {
+func (t *Target) RemovePublicLdFlags(flags ...string) *Target {
 	return t.removeFrom(&t.publicLdFlags, flags)
 }
 
-func (t *Target) RemoveDefines(defines ...any) *Target {
+func (t *Target) RemoveDefines(defines ...string) *Target {
 	return t.removeFrom(&t.defines, defines)
 }
 
-func (t *Target) RemovePublicDefines(defines ...any) *Target {
+func (t *Target) RemovePublicDefines(defines ...string) *Target {
 	return t.removeFrom(&t.publicDefines, defines)
 }
 
-func (t *Target) RemoveIncludes(dirs ...any) *Target {
+func (t *Target) RemoveIncludes(dirs ...string) *Target {
 	return t.removeFrom(&t.includes, dirs)
 }
 
-func (t *Target) RemovePublicIncludes(dirs ...any) *Target {
-	rem := flattenAny(dirs)
+func (t *Target) RemovePublicIncludes(dirs ...string) *Target {
+	t.requireMutable("RemovePublicIncludes")
+	rem := filterNonEmpty(dirs)
 	t.publicIncludes = removeStrings(t.publicIncludes, rem...)
 	if t.includeRules != nil {
 		for _, d := range rem {
-			delete(t.includeRules, d)
+			delete(t.includeRules, filepath.ToSlash(filepath.Clean(strings.TrimSpace(d))))
 		}
 	}
 	return t
 }
 
-func (t *Target) RemoveLinks(libs ...any) *Target {
+func (t *Target) RemoveLinks(libs ...string) *Target {
 	return t.removeFrom(&t.links, libs)
 }
 
-func (t *Target) RemovePublicLinks(libs ...any) *Target {
+func (t *Target) RemovePublicLinks(libs ...string) *Target {
 	return t.removeFrom(&t.publicLinks, libs)
 }
 
-func (t *Target) RemoveProvidedLibs(libs ...any) *Target {
+func (t *Target) RemoveProvidedLibs(libs ...string) *Target {
 	return t.removeFrom(&t.providedLibs, libs)
 }
 
-func (t *Target) RemoveDeps(targets ...any) *Target {
+func (t *Target) RemoveDeps(targets ...string) *Target {
 	return t.removeFrom(&t.deps, targets)
 }
 
-func (t *Target) RemovePrivateDeps(targets ...any) *Target {
+func (t *Target) RemovePrivateDeps(targets ...string) *Target {
 	return t.removeFrom(&t.privateDeps, targets)
 }
 
-func (t *Target) RemoveObjectInputs(targets ...any) *Target {
+func (t *Target) RemoveObjectInputs(targets ...string) *Target {
 	return t.removeFrom(&t.objectInputs, targets)
 }
 
-func flattenAny(items []any) []string {
-	var result []string
-	for _, item := range items {
-		switch v := item.(type) {
-		case nil:
-		case string:
-			if v != "" {
-				result = append(result, v)
-			}
-		case []string:
-			for _, s := range v {
-				if s != "" {
-					result = append(result, s)
-				}
-			}
-		case []any:
-			result = append(result, flattenAny(v)...)
-		default:
-			fatalScript("", "Add*", "unsupported argument type %T (%v); only string, []string and []any are accepted", item, item)
+func filterNonEmpty(items []string) []string {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(items))
+	for _, s := range items {
+		if s != "" {
+			out = append(out, s)
 		}
 	}
-	return result
+	return out
 }
 
 func removeStrings(slice []string, remove ...string) []string {

@@ -48,7 +48,7 @@ func Main(p *api.Package) {
 	p.OnConfig(func(c *api.ConfigContext) { c.SetCompilerIndependent(true) })
 	p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetVoid) })
 }`})
-	src := Source{Name: "demo", Dir: dir, Origin: api.SourceLocal}
+	src := Source{Name: "demo", Dir: dir, Remote: false}
 	var pkg *api.Package
 	var err error
 	output := captureHostStreams(t, func() {
@@ -56,7 +56,7 @@ func Main(p *api.Package) {
 	})
 	desc := ""
 	if pkg != nil {
-		desc = pkg.Description()
+		desc = api.BindPackageDescription(pkg)
 	}
 	return desc, output, err
 }

@@ -444,6 +444,7 @@ func loadPlugins(app *cliApp, definitionsOnly bool) {
 			AddGlobalCFlags:   registration.AddGlobalCFlags,
 			AddGlobalCxxFlags: registration.AddGlobalCxxFlags,
 			AddGlobalLdFlags:  registration.AddGlobalLdFlags,
+			AddGlobalLinks:    registration.AddGlobalLinks,
 			DownloadFile:      assets.DownloadFile, ExtractToDir: assets.ExtractToDir, RunGitLFS: assets.RunGitLFS,
 		}
 		if err := plugin.RunMain(loaded, ctx); err != nil {

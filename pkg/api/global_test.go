@@ -37,10 +37,9 @@ func TestMergeGlobalOptionsBuiltins(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsUserGlobal(t *testing.T) {
-	userOpt := (&Option{}).
+	userOpt := BindMarkGlobalOption((&Option{}).
 		SetType(OptionBool).
-		SetDefault(true).
-		SetGroup("Global")
+		SetDefault(true))
 	all := map[string]map[string]*Option{
 		"pkg": {"user-flag": userOpt},
 	}
@@ -54,8 +53,8 @@ func TestMergeGlobalOptionsUserGlobal(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsConflictTypeMismatch(t *testing.T) {
-	opt1 := (&Option{}).SetType(OptionBool).SetDefault(true).SetGroup("Global")
-	opt2 := (&Option{}).SetType(OptionString).SetDefault("x").SetGroup("Global")
+	opt1 := (&Option{isGlobal: true}).SetType(OptionBool).SetDefault(true)
+	opt2 := (&Option{isGlobal: true}).SetType(OptionString).SetDefault("x")
 	all := map[string]map[string]*Option{
 		"pkg1": {"g": opt1},
 		"pkg2": {"g": opt2},
@@ -67,8 +66,8 @@ func TestMergeGlobalOptionsConflictTypeMismatch(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsConflictDefaultMismatch(t *testing.T) {
-	opt1 := (&Option{}).SetType(OptionBool).SetDefault(true).SetGroup("Global")
-	opt2 := (&Option{}).SetType(OptionBool).SetDefault(false).SetGroup("Global")
+	opt1 := (&Option{isGlobal: true}).SetType(OptionBool).SetDefault(true)
+	opt2 := (&Option{isGlobal: true}).SetType(OptionBool).SetDefault(false)
 	all := map[string]map[string]*Option{
 		"pkg1": {"g": opt1},
 		"pkg2": {"g": opt2},
@@ -80,10 +79,9 @@ func TestMergeGlobalOptionsConflictDefaultMismatch(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsBuiltinMacroOptIn(t *testing.T) {
-	mode := (&Option{}).
+	mode := (&Option{isGlobal: true}).
 		SetType(OptionChoice).
 		SetDefault("0").
-		SetGroup(GroupGlobal).
 		SetMacroName("CONFIG_BUILD_MODE")
 	all := map[string]map[string]*Option{
 		"pkg": {OptimizationOptionName: mode},
@@ -102,10 +100,9 @@ func TestMergeGlobalOptionsBuiltinMacroOptIn(t *testing.T) {
 
 func TestMergeGlobalOptionsBuiltinMacroConflict(t *testing.T) {
 	mode := func(macro string) map[string]*Option {
-		return map[string]*Option{OptimizationOptionName: (&Option{}).
+		return map[string]*Option{OptimizationOptionName: (&Option{isGlobal: true}).
 			SetType(OptionChoice).
 			SetDefault("0").
-			SetGroup(GroupGlobal).
 			SetMacroName(macro)}
 	}
 	all := map[string]map[string]*Option{
@@ -118,8 +115,8 @@ func TestMergeGlobalOptionsBuiltinMacroConflict(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsBuiltinMacroMixedDeclarations(t *testing.T) {
-	withMacro := (&Option{}).SetType(OptionChoice).SetDefault("0").SetGroup(GroupGlobal).SetMacroName("CONFIG_BUILD_MODE")
-	plain := (&Option{}).SetType(OptionChoice).SetDefault("0").SetGroup(GroupGlobal)
+	withMacro := (&Option{isGlobal: true}).SetType(OptionChoice).SetDefault("0").SetMacroName("CONFIG_BUILD_MODE")
+	plain := (&Option{isGlobal: true}).SetType(OptionChoice).SetDefault("0")
 	for _, tc := range []struct {
 		name string
 		all  map[string]map[string]*Option
@@ -149,8 +146,8 @@ func TestMergeGlobalOptionsBuiltinMacroMixedDeclarations(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsMacroNameNoPreference(t *testing.T) {
-	plain := (&Option{}).SetType(OptionBool).SetDefault(true).SetGroup(GroupGlobal)
-	withMacro := (&Option{}).SetType(OptionBool).SetDefault(true).SetGroup(GroupGlobal).SetMacroName("CONFIG_FLAG")
+	plain := (&Option{isGlobal: true}).SetType(OptionBool).SetDefault(true)
+	withMacro := (&Option{isGlobal: true}).SetType(OptionBool).SetDefault(true).SetMacroName("CONFIG_FLAG")
 	for _, tc := range []struct {
 		name string
 		all  map[string]map[string]*Option
@@ -177,8 +174,8 @@ func TestMergeGlobalOptionsMacroNameNoPreference(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsCustomMacroConflict(t *testing.T) {
-	a := (&Option{}).SetType(OptionBool).SetDefault(true).SetGroup(GroupGlobal).SetMacroName("CONFIG_A")
-	b := (&Option{}).SetType(OptionBool).SetDefault(true).SetGroup(GroupGlobal).SetMacroName("CONFIG_B")
+	a := (&Option{isGlobal: true}).SetType(OptionBool).SetDefault(true).SetMacroName("CONFIG_A")
+	b := (&Option{isGlobal: true}).SetType(OptionBool).SetDefault(true).SetMacroName("CONFIG_B")
 	all := map[string]map[string]*Option{
 		"pkg-a": {"flag": a},
 		"pkg-b": {"flag": b},
@@ -189,8 +186,8 @@ func TestMergeGlobalOptionsCustomMacroConflict(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsValuesMismatch(t *testing.T) {
-	a := (&Option{}).SetType(OptionChoice).SetDefault("x").SetValues("x", "y").SetGroup(GroupGlobal)
-	b := (&Option{}).SetType(OptionChoice).SetDefault("x").SetValues("x", "z").SetGroup(GroupGlobal)
+	a := (&Option{isGlobal: true}).SetType(OptionChoice).SetDefault("x").SetValues("x", "y")
+	b := (&Option{isGlobal: true}).SetType(OptionChoice).SetDefault("x").SetValues("x", "z")
 	all := map[string]map[string]*Option{
 		"pkg-a": {"c": a},
 		"pkg-b": {"c": b},
@@ -201,8 +198,8 @@ func TestMergeGlobalOptionsValuesMismatch(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsChipUnionsValuesAndAdoptsDefault(t *testing.T) {
-	board := (&Option{}).SetType(OptionChoice).SetValues("chip-a", "chip-b").SetGroup(GroupGlobal)
-	root := (&Option{}).SetType(OptionChoice).SetDefault("chip-a").SetValues("chip-a", "chip-c").SetGroup(GroupGlobal)
+	board := (&Option{isGlobal: true}).SetType(OptionChoice).SetValues("chip-a", "chip-b")
+	root := (&Option{isGlobal: true}).SetType(OptionChoice).SetDefault("chip-a").SetValues("chip-a", "chip-c")
 	all := map[string]map[string]*Option{
 		"board":    {ChipOptionName: board},
 		"firmware": {ChipOptionName: root},
@@ -225,8 +222,8 @@ func TestMergeGlobalOptionsChipUnionsValuesAndAdoptsDefault(t *testing.T) {
 }
 
 func TestMergeGlobalOptionsChipConflictingDefaultsFail(t *testing.T) {
-	a := (&Option{}).SetType(OptionChoice).SetDefault("chip-a").SetValues("chip-a").SetGroup(GroupGlobal)
-	b := (&Option{}).SetType(OptionChoice).SetDefault("chip-b").SetValues("chip-b").SetGroup(GroupGlobal)
+	a := (&Option{isGlobal: true}).SetType(OptionChoice).SetDefault("chip-a").SetValues("chip-a")
+	b := (&Option{isGlobal: true}).SetType(OptionChoice).SetDefault("chip-b").SetValues("chip-b")
 	all := map[string]map[string]*Option{
 		"pkg-a": {ChipOptionName: a},
 		"pkg-b": {ChipOptionName: b},
@@ -237,11 +234,11 @@ func TestMergeGlobalOptionsChipConflictingDefaultsFail(t *testing.T) {
 }
 
 func TestAccessorSetOptions(t *testing.T) {
-	a := NewConfigAccessor(nil, nil)
+	a := newConfigReader(nil, nil)
 	opts := map[string]*Option{"x": {name: "x"}}
-	a.SetOptions(opts)
+	a.setOptions(opts)
 	if a.options["x"] == nil {
-		t.Error("SetOptions did not replace")
+		t.Error("setOptions did not replace")
 	}
 }
 
@@ -272,12 +269,15 @@ func TestConfigContextAllGlobalFlagsFuncs(t *testing.T) {
 	}
 }
 
-func TestConfigContextGetOptions(t *testing.T) {
+func TestBindConfigOptions(t *testing.T) {
 	ctx := NewConfigContext("app")
 	ctx.Option("foo").SetType(OptionBool)
-	opts := ctx.GetOptions()
+	opts := BindConfigOptions(ctx)
 	if len(opts) != 1 || opts["foo"] == nil {
-		t.Errorf("GetOptions = %v", opts)
+		t.Errorf("BindConfigOptions = %v", opts)
+	}
+	if BindConfigOptions(nil) != nil {
+		t.Error("BindConfigOptions(nil) should return nil")
 	}
 }
 
@@ -466,64 +466,14 @@ func TestWriteConfigHeaderOverwriteOnChange(t *testing.T) {
 	}
 }
 
-func TestApplyKConfigPatches(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".config")
-	original := "CONFIG_FOO=n\nCONFIG_BAR=y\n"
-	if err := os.WriteFile(path, []byte(original), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	ApplyKConfigPatches(path, map[string]string{
-		"CONFIG_FOO=n": "CONFIG_FOO=y",
-	})
-	data, _ := os.ReadFile(path)
-	if string(data) != "CONFIG_FOO=y\nCONFIG_BAR=y\n" {
-		t.Errorf("patched = %q", string(data))
-	}
-}
-
-func TestApplyKConfigPatchesEmptyMapNoOp(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".config")
-	original := "CONFIG_FOO=y\n"
-	_ = os.WriteFile(path, []byte(original), 0644)
-
-	ApplyKConfigPatches(path, nil)
-	data, _ := os.ReadFile(path)
-	if string(data) != original {
-		t.Errorf("empty patches should be no-op, got %q", string(data))
-	}
-}
-
-func TestApplyKConfigPatchesBareNameDoesNotOvermatch(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".config")
-	original := "CONFIG_FOO=n\nCONFIG_FOO_BAR=y\n"
-	if err := os.WriteFile(path, []byte(original), 0644); err != nil {
-		t.Fatal(err)
-	}
-
-	ApplyKConfigPatches(path, map[string]string{
-		"CONFIG_FOO": "CONFIG_FOO=y",
-	})
-	data, _ := os.ReadFile(path)
-	if string(data) != "CONFIG_FOO=y\nCONFIG_FOO_BAR=y\n" {
-		t.Errorf("patched = %q, want bare name to not over-match CONFIG_FOO_BAR", string(data))
-	}
-}
-
-func TestApplyKConfigPatchesMissingFile(t *testing.T) {
-	ApplyKConfigPatches("/nonexistent/file", map[string]string{"a": "b"})
-}
-
 func TestEnsureConfigExistingValid(t *testing.T) {
 	dir := t.TempDir()
 	configPath := filepath.Join(dir, ".config")
 	_ = os.WriteFile(configPath, []byte("CONFIG_X=y\n"), 0644)
 
 	ctx := NewBuildContext("fw", nil)
-	if ctx.EnsureConfig(dir) {
+	act := BindNewActionContext(ctx, dir, dir)
+	if act.EnsureConfig(dir) {
 		t.Error("EnsureConfig should return false when valid .config exists")
 	}
 }
@@ -552,7 +502,8 @@ func TestEnsureConfigMissingTriggersMake(t *testing.T) {
 	os.Setenv("PATH", filepath.Dir(makePath)+":"+origPath)
 	defer os.Setenv("PATH", origPath)
 
-	created := ctx.EnsureConfig(dir)
+	act := BindNewActionContext(ctx, dir, dir)
+	created := act.EnsureConfig(dir)
 	if !created {
 		t.Error("EnsureConfig should return true when it had to generate")
 	}
@@ -583,31 +534,31 @@ func TestPackageHomepageAndMetadata(t *testing.T) {
 		SetHomepage("https://example.com").
 		SetDescription("desc").
 		SetLicense("MIT")
-	if p.Homepage() != "https://example.com" {
-		t.Errorf("Homepage = %q", p.Homepage())
+	if BindPackageHomepage(p) != "https://example.com" {
+		t.Errorf("Homepage = %q", BindPackageHomepage(p))
 	}
-	if p.Description() != "desc" {
-		t.Errorf("Description = %q", p.Description())
+	if BindPackageDescription(p) != "desc" {
+		t.Errorf("Description = %q", BindPackageDescription(p))
 	}
-	if p.License() != "MIT" {
-		t.Errorf("License = %q", p.License())
+	if BindPackageLicense(p) != "MIT" {
+		t.Errorf("License = %q", BindPackageLicense(p))
 	}
 }
 
 func TestPackageSubmodules(t *testing.T) {
 	p := NewPackage()
-	if p.Submodules() {
+	if BindPackageSubmodules(p) {
 		t.Error("default should be false")
 	}
 	p.SetSubmodules(true)
-	if !p.Submodules() {
+	if !BindPackageSubmodules(p) {
 		t.Error("should be true after SetSubmodules(true)")
 	}
 }
 
 func TestPackageScriptDir(t *testing.T) {
 	p := NewPackage()
-	p.SetScriptDir("/script")
+	BindSetPackageIdentity(p, "", "", "/script")
 	if p.RecipeDir() != "/script" {
 		t.Errorf("RecipeDir = %q", p.RecipeDir())
 	}
@@ -615,10 +566,10 @@ func TestPackageScriptDir(t *testing.T) {
 
 func TestPackageGetVersionsEmpty(t *testing.T) {
 	p := NewPackage()
-	if len(p.GetVersions()) != 0 {
-		t.Errorf("GetVersions on empty = %v", p.GetVersions())
+	if len(BindPackageVersionNames(p)) != 0 {
+		t.Errorf("GetVersions on empty = %v", BindPackageVersionNames(p))
 	}
-	if _, err := p.SelectVersion(""); err == nil {
+	if _, err := BindPackageSelectVersion(p, ""); err == nil {
 		t.Error("SelectVersion on no versions should error")
 	}
 }

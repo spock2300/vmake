@@ -1,6 +1,6 @@
 # Example: Options, Conditional Dependencies & Config Propagation
 
-Demonstrates declaring typed options in `OnConfig`, conditional package edges via `AddRequiresIf`, generating `CONFIG_*` defines or `autoconf.h`, cross-package `ImportConfig`/`SyncConfigDefines`, and downward default derivation via `OnConfigureDeps`.
+Demonstrates declaring typed options in `OnConfig`, conditional package edges via `AddRequiresIf`, generating `CONFIG_*` defines or `autoconf.h`, cross-package `GenerateConfigDefines("//chip")` / `GenerateConfigHeader("//chip")`, and downward default derivation via `OnConfigureDeps`.
 
 ## Provider Package (`chip/build.go`)
 
@@ -51,6 +51,7 @@ func Main(p *api.Package) {
 	p.AddRequiresIf(api.Enabled("enable_tls"), "official/mbedtls")
 
 	// Top-down default derivation along dependency edges
+	// (SetDefault is immediately visible to subsequent ctx.Bool("//chip:use_dma") reads when not explicitly overridden)
 	p.OnConfigureDeps(func(ctx *api.DepConfigContext) {
 		if ctx.HasOption("//chip", "use_dma") && ctx.Bool("enable_tls") {
 			ctx.SetDefault("//chip", "use_dma", true)
@@ -59,19 +60,24 @@ func Main(p *api.Package) {
 
 	p.OnBuild(func(ctx *api.BuildContext) {
 		// Import //chip options and emit both -DCONFIG_* defines and generated/autoconf.h
-		ctx.SyncConfigDefines("//chip")
-		ctx.GenerateConfigHeader()
+		ctx.GenerateConfigDefines("//chip")
+		ctx.GenerateConfigHeader("//chip")
 
 		t := ctx.Target("app").
 			SetKind(api.TargetBinary).
 			AddFiles("src/*.c").
-			AddDefines(ctx.If("enable_tls", "USE_TLS=1")).
-			AddDefines(ctx.Select("log_level", map[string]string{
-				"debug": "LOG_VERBOSITY=3",
-				"info":  "LOG_VERBOSITY=2",
-				"error": "LOG_VERBOSITY=1",
-			})).
 			UseRequires()
+		if ctx.Bool("enable_tls") {
+			t.AddDefines("USE_TLS=1")
+		}
+		switch ctx.String("log_level") {
+		case "debug":
+			t.AddDefines("LOG_VERBOSITY=3")
+		case "info":
+			t.AddDefines("LOG_VERBOSITY=2")
+		case "error":
+			t.AddDefines("LOG_VERBOSITY=1")
+		}
 
 		// Cross-package option read in OnBuild
 		if ctx.String("//chip:mcu") == "stm32f407" {
@@ -92,7 +98,7 @@ func Main(p *api.Package) {
 }
 ```
 
-The `official` registry must be registered and trusted (`vmake repo add official <url>` then `vmake repo trust official`). Discovery evaluates `When(...)` as true, so `official/mbedtls` must be resolvable even when `enable_tls` is false; `FilterDeps` prunes the edge afterwards.
+The `official` registry must be registered and trusted (`vmake repo add official <url>` then `vmake repo trust official`). Discovery visits every `AddRequiresIf(...)` branch unconditionally, so `official/mbedtls` must be resolvable even when `enable_tls` is false; `FilterDeps` prunes the edge afterwards.
 
 ## Read-only queries
 
@@ -100,7 +106,7 @@ The `official` registry must be registered and trusted (`vmake repo add official
 with the restricted read-only interpreter: reads, env queries and declarations
 work, while writes, `os/exec`, network calls, `Chdir`, exits and side-effecting
 `api` helpers fail with `read-only inspection`. Put side effects in
-`SetBuildFunc`/generators/`OnInstall`/`OnClean`; this is not an OS sandbox.
+`SetBuildFunc`/generators/`OnClean`; this is not an OS sandbox.
 
 ## Commands
 
@@ -122,10 +128,10 @@ To override one build only, use `vmake build -i -s optimization=2 -s assertions=
 - **Four macro mechanisms**: `GenerateConfigDefines()` (`-DCONFIG_*`), `GenerateConfigHeader()` (package-local `generated/autoconf.h` — never include from public headers), manual `AddDefines`, and `GlobalOption` auto-export (`CONFIG_*` unless `SetExportDefine(false)`).
 - **`OptionChoice` dual macros**: Emits both `CONFIG_X="val"` and `CONFIG_X_VAL=1`.
 - **No per-target `-O*` flags**: Build axes (`optimization`, `debug_info`, `assertions`) are appended after private target flags; control optimization via `--set optimization=2` or a tracked `configs/*.json` profile.
-- **Pass slices directly**: `AddDefines(ctx.If(...))` flattens `[]string` automatically; never spread `...` into `...any` setters.
+- **Spread slices normally**: Variadic list setters take `...string` (e.g. `t.AddDefines(defs...)`), and conditionals use plain Go `if`/`switch` or `ctx.Matches(cond)`.
 
 ## See Also
 
 - `references/options-and-flags.md` — Option rules, build axes, `GlobalOption` consistency, and cross-package reads
 - `references/containers-and-deps.md` — conditional package edges
-- `references/api.md` — `Option`, `ConfigAccessor`, `DepConfigContext`
+- `references/api.md` — `Option`, `BuildContext`, `DepConfigContext`

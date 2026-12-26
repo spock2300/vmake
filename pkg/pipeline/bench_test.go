@@ -28,16 +28,16 @@ func benchRuntimeContext(b testing.TB) *RuntimeContext {
 	for _, name := range order {
 		rel := name[2:]
 		dir := filepath.Join(root, rel)
-		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, api.SourceLocal)
+		src := buildscript.NewSource(name, filepath.Join(dir, "build.go"), dir, false)
 		src.Container = api.LocalContainerID
 		src.RelPath = rel
-		r.Graph().Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.NewPackage().SetName(name))
+		r.Graph().Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.BindNewTestPackage(name, ""))
 		cfgCtx := api.NewConfigContext(name)
 		for _, optName := range []string{"feature_a", "feature_b", "level", "flavor"} {
 			cfgCtx.Option(optName).SetType(api.OptionString).SetDefault("base")
 		}
 		cfgCtx.Option("enabled").SetType(api.OptionBool).SetDefault(false)
-		allOptions[name] = cfgCtx.GetOptions()
+		allOptions[name] = api.BindConfigOptions(cfgCtx)
 	}
 	globalOptions["jobs"] = api.NewConfigContext("//").GlobalOption("jobs").SetType(api.OptionInt).SetDefault(4)
 	cfg := &config.ConfigFile{

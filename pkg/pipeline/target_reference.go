@@ -188,7 +188,7 @@ func resolveIntraTargetReference(in targetRefInput) (targetReference, error) {
 	}
 	var targets map[string]*api.Target
 	if samePkg && in.CallerCtx != nil {
-		targets = in.CallerCtx.GetTargets()
+		targets = api.BindBuildContextTargets(in.CallerCtx)
 	} else if in.KnownTargets != nil {
 		targets = in.KnownTargets[pkgName]
 	}

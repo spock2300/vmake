@@ -187,7 +187,7 @@ func evaluateUnitVisibilityE(ctx *RuntimeContext, unitName string, needed Needed
 						addEdge(fromPkg, toPkg, fromFull+" -> "+toPkg)
 					}
 				}
-				if t.UsesRequires() {
+				if api.BindTargetUsesRequires(t) {
 					for _, rawDep := range ctx.packageDeps(fromPkg) {
 						toPkg := canonicalPkgRef(ctx, fromPkg, rawDep)
 						addEdge(fromPkg, toPkg, fromFull+" -> "+toPkg+":*")

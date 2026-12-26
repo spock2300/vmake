@@ -15,8 +15,8 @@ func TestPackageMetaFullName(t *testing.T) {
 		{"official", "zlib", "official/zlib"},
 	}
 	for _, tt := range tests {
-		m := PackageMeta{repo: tt.repo, name: tt.name}
-		if got := m.FullName(); got != tt.want {
+		p := BindNewPackageRef(tt.repo, tt.name)
+		if got := BindPackageFullName(p); got != tt.want {
 			t.Errorf("FullName() = %q, want %q", got, tt.want)
 		}
 	}
@@ -27,10 +27,10 @@ func TestPackageNewPackageInit(t *testing.T) {
 	if p == nil {
 		t.Fatal("NewPackage returned nil")
 	}
-	if p.GetRequires() == nil {
-		t.Error("GetRequires should not be nil")
+	if BindPackageRequiresObject(p) == nil {
+		t.Error("BindPackageRequiresObject should not be nil")
 	}
-	if len(p.GetRequires().Get()) != 0 {
+	if len(BindPackageRequiresObject(p).Get()) != 0 {
 		t.Error("requires should be empty")
 	}
 }
@@ -38,47 +38,41 @@ func TestPackageNewPackageInit(t *testing.T) {
 func TestPackageCallbackRegistration(t *testing.T) {
 	p := NewPackage()
 	p.AddRequires("//dep").
+		AddSourceRequires("//srcdep").
 		OnConfig(func(ctx *ConfigContext) {}).
+		OnConfigureDeps(func(ctx *DepConfigContext) {}).
 		OnBuild(func(ctx *BuildContext) {}).
-		OnInstall(func(ctx *InstallContext) {}).
-		OnClean(func(ctx *CleanContext) {}).
-		OnPackage(func(p *Package) {})
+		OnClean(func(ctx *CleanContext) {})
 
-	if !BindPackageInfo(p).HasRequires {
-		t.Errorf("expected HasRequires=true")
-	}
-	if p.hostGetPackageFunc() == nil {
-		t.Error("packageFunc should be set")
+	info := BindPackageInfo(p)
+	if !info.HasRequires || !info.HasSourceRequires || !info.HasConfigureDeps || !info.HasBuild || !info.HasClean {
+		t.Errorf("unexpected BindPackageInfo: %+v", info)
 	}
 }
 
-func TestPackageOnPackageDoubleRegisterPanics(t *testing.T) {
+func TestBindInitScriptPackageDeclaresMetadataInMain(t *testing.T) {
 	p := NewPackage()
-	p.SetName("testpkg")
-	p.OnPackage(func(p *Package) {})
-
-	defer func() {
-		r := recover()
-		bse, ok := r.(*BuildScriptError)
-		if !ok {
-			t.Fatalf("expected *BuildScriptError, got %v", r)
-		}
-		if bse.Package != "testpkg" || bse.Op != "OnPackage" {
-			t.Errorf("package=%q op=%q, want testpkg/OnPackage", bse.Package, bse.Op)
-		}
-	}()
-	p.OnPackage(func(p *Package) {})
-	t.Fatal("second OnPackage should panic via fatalScript")
-}
-
-func TestPackageOnPackageSingle(t *testing.T) {
-	p := NewPackage()
-	first := func(p *Package) {}
-	p.OnPackage(first)
-	gotPtr := reflect.ValueOf(p.hostGetPackageFunc()).Pointer()
-	wantPtr := reflect.ValueOf(first).Pointer()
-	if gotPtr != wantPtr {
-		t.Error("OnPackage should store the callback")
+	dir := t.TempDir()
+	err := BindInitScriptPackage(p, "official/zlib", dir, "sha256:abc", nil, func(p *Package) {
+		p.SetGit("https://example.com/zlib.git").
+			AddVersion("1.3.1", "v1.3.1").
+			AddPatches("fix.patch").
+			AddRequires("//base")
+	})
+	if err != nil {
+		t.Fatalf("BindInitScriptPackage: %v", err)
+	}
+	if !reflect.DeepEqual(BindPackageGitURLs(p), []string{"https://example.com/zlib.git"}) {
+		t.Errorf("GitURLs = %v", BindPackageGitURLs(p))
+	}
+	if BindPackageGetRef(p, "1.3.1") != "v1.3.1" {
+		t.Errorf("GetRef(1.3.1) = %q", BindPackageGetRef(p, "1.3.1"))
+	}
+	if !reflect.DeepEqual(p.Patches(), []string{"fix.patch"}) {
+		t.Errorf("Patches = %v", p.Patches())
+	}
+	if !reflect.DeepEqual(BindPackageRequires(p), []string{"//base"}) {
+		t.Errorf("BindPackageRequires = %v", BindPackageRequires(p))
 	}
 }
 
@@ -140,7 +134,7 @@ func TestPackageExecFuncsChdir(t *testing.T) {
 func TestPackageSetGitURLs(t *testing.T) {
 	p := NewPackage()
 	p.SetGit("https://a.git", "https://b.git")
-	got := p.GitURLs()
+	got := BindPackageGitURLs(p)
 	want := []string{"https://a.git", "https://b.git"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("GitURLs() = %v, want %v", got, want)
@@ -148,28 +142,28 @@ func TestPackageSetGitURLs(t *testing.T) {
 }
 
 func TestPackageAddVersion(t *testing.T) {
-	p := NewPackage().SetName("foo")
+	p := NewPackage().setName("foo")
 	p.AddVersion("1.0.0", "v1.0.0").
 		AddVersion("2.0.0", "v2.0.0")
 
-	versions := p.GetVersions()
+	versions := BindPackageVersionNames(p)
 	sort.Strings(versions)
 	want := []string{"1.0.0", "2.0.0"}
 	if !reflect.DeepEqual(versions, want) {
 		t.Errorf("GetVersions() = %v, want %v", versions, want)
 	}
-	if p.GetRef("1.0.0") != "v1.0.0" {
-		t.Errorf("GetRef(1.0.0) = %q", p.GetRef("1.0.0"))
+	if BindPackageGetRef(p, "1.0.0") != "v1.0.0" {
+		t.Errorf("GetRef(1.0.0) = %q", BindPackageGetRef(p, "1.0.0"))
 	}
 }
 
 func TestPackageSelectVersion(t *testing.T) {
-	p := NewPackage().SetName("foo")
+	p := NewPackage().setName("foo")
 	p.AddVersion("1.0.0", "v1.0.0")
 	p.AddVersion("1.2.0", "v1.2.0")
 	p.AddVersion("2.0.0", "v2.0.0")
 
-	got, err := p.SelectVersion(">=1.0.0")
+	got, err := BindPackageSelectVersion(p, ">=1.0.0")
 	if err != nil {
 		t.Fatalf("SelectVersion: %v", err)
 	}
@@ -177,7 +171,7 @@ func TestPackageSelectVersion(t *testing.T) {
 		t.Errorf("SelectVersion(>=1.0.0) = %q, want 1.2.0 (caret-like, major 1)", got)
 	}
 
-	got, err = p.SelectVersion(">=2.0.0")
+	got, err = BindPackageSelectVersion(p, ">=2.0.0")
 	if err != nil {
 		t.Fatalf("SelectVersion: %v", err)
 	}
@@ -187,15 +181,15 @@ func TestPackageSelectVersion(t *testing.T) {
 }
 
 func TestPackageSelectVersionNoMatch(t *testing.T) {
-	p := NewPackage().SetName("foo")
+	p := NewPackage().setName("foo")
 	p.AddVersion("1.0.0", "v1.0.0")
-	if _, err := p.SelectVersion(">=2.0.0"); err == nil {
+	if _, err := BindPackageSelectVersion(p, ">=2.0.0"); err == nil {
 		t.Error("SelectVersion with no match should error")
 	}
 }
 
 func TestPackageSelectVersionMulti(t *testing.T) {
-	p := NewPackage().SetName("foo")
+	p := NewPackage().setName("foo")
 	p.AddVersion("1.0.0", "v1.0.0")
 	p.AddVersion("1.5.0", "v1.5.0")
 	p.AddVersion("2.0.0", "v2.0.0")
@@ -210,7 +204,7 @@ func TestPackageSelectVersionMulti(t *testing.T) {
 		{[]string{"=2.0.0"}, "2.0.0"},
 	}
 	for _, tt := range tests {
-		got, err := p.SelectVersionMulti(tt.constraints)
+		got, err := BindPackageSelectVersionMulti(p, tt.constraints)
 		if err != nil {
 			t.Errorf("SelectVersionMulti(%v): %v", tt.constraints, err)
 			continue
@@ -222,18 +216,18 @@ func TestPackageSelectVersionMulti(t *testing.T) {
 }
 
 func TestPackageSelectVersionMultiConflict(t *testing.T) {
-	p := NewPackage().SetName("foo")
+	p := NewPackage().setName("foo")
 	p.AddVersion("1.0.0", "v1.0.0")
 	p.AddVersion("2.0.0", "v2.0.0")
 
-	_, err := p.SelectVersionMulti([]string{">=2.0.0", "<2.0.0"})
+	_, err := BindPackageSelectVersionMulti(p, []string{">=2.0.0", "<2.0.0"})
 	if err == nil {
 		t.Error("conflicting constraints should produce no match")
 	}
 }
 
 func TestConfigContextChipProfile(t *testing.T) {
-	p := NewPackage().SetName("//chip")
+	p := NewPackage().setName("//chip")
 	p.OnConfig(func(ctx *ConfigContext) {
 		ctx.SetChipProfile(ChipProfile{
 			Name:               " chip-a ",
@@ -259,28 +253,27 @@ func TestConfigContextChipProfile(t *testing.T) {
 func TestPackagePatches(t *testing.T) {
 	p := NewPackage()
 	p.AddPatches("a.patch", "b.patch")
-	if !reflect.DeepEqual(p.GetPatches(), []string{"a.patch", "b.patch"}) {
-		t.Errorf("AddPatches = %v", p.GetPatches())
+	if !reflect.DeepEqual(p.Patches(), []string{"a.patch", "b.patch"}) {
+		t.Errorf("AddPatches = %v", p.Patches())
 	}
-	p.SetPatches("c.patch")
-	if !reflect.DeepEqual(p.GetPatches(), []string{"c.patch"}) {
-		t.Errorf("SetPatches = %v", p.GetPatches())
+	BindSetPackagePatches(p, []string{"c.patch"})
+	if !reflect.DeepEqual(p.Patches(), []string{"c.patch"}) {
+		t.Errorf("SetPatches = %v", p.Patches())
 	}
 }
 
 func TestKConfigEntryPreset(t *testing.T) {
-	entry := (&KConfigEntry{name: "linux"}).AddPreset("defconfig").SetDefaultPreset("defconfig")
-	if entry.DefaultPreset() != "defconfig" {
-		t.Errorf("default preset = %q", entry.DefaultPreset())
+	entry := (&KConfigEntry{name: "linux"}).AddPreset("defconfig").AddPreset("tinyconfig").SetDefaultPreset("defconfig")
+	spec := BindKConfigSpec(entry)
+	if spec.DefaultPreset != "defconfig" {
+		t.Errorf("default preset = %q", spec.DefaultPreset)
 	}
-
-	entry.SelectPreset("tinyconfig")
-	if entry.SelectedPreset() != "tinyconfig" {
-		t.Errorf("selected override = %q", entry.SelectedPreset())
+	if !reflect.DeepEqual(spec.Presets, []string{"defconfig", "tinyconfig"}) {
+		t.Errorf("presets = %v", spec.Presets)
 	}
 }
 
-func TestBuildContextGlobalFlagsMerge(t *testing.T) {
+func TestActionContextGlobalFlagsMerge(t *testing.T) {
 	ctx := NewBuildContext("demo", nil)
 	testBindBuildGlobalFlags(ctx,
 		[]string{"-O0"},
@@ -288,18 +281,19 @@ func TestBuildContextGlobalFlagsMerge(t *testing.T) {
 		[]string{"-lm"},
 		[]string{"pthread"},
 	)
-	if got := ctx.MergedCFlags("-g"); got != "-O0 -g" {
+	act := BindNewActionContext(ctx, "", "")
+	if got := act.MergedCFlags("-g"); got != "-O0 -g" {
 		t.Errorf("MergedCFlags = %q", got)
 	}
-	if got := ctx.MergedCxxFlags(); got != "-std=c++17" {
+	if got := act.MergedCxxFlags(); got != "-std=c++17" {
 		t.Errorf("MergedCxxFlags = %q", got)
 	}
-	if got := ctx.MergedLdFlags("-lpthread"); got != "-lm -lpthread" {
+	if got := act.MergedLdFlags("-lpthread"); got != "-lm -lpthread" {
 		t.Errorf("MergedLdFlags = %q", got)
 	}
 }
 
-func TestBuildContextCMakeGlobalFlagsArgs(t *testing.T) {
+func TestActionContextCMakeGlobalFlagsArgs(t *testing.T) {
 	ctx := NewBuildContext("demo", nil)
 	testBindBuildGlobalFlags(ctx,
 		[]string{"-O0"},
@@ -307,7 +301,8 @@ func TestBuildContextCMakeGlobalFlagsArgs(t *testing.T) {
 		[]string{"-lm"},
 		nil,
 	)
-	args := ctx.CMakeGlobalFlagsArgs()
+	act := BindNewActionContext(ctx, "", "")
+	args := act.CMakeGlobalFlagsArgs()
 	want := []string{
 		"-DCMAKE_C_FLAGS=-O0",
 		"-DCMAKE_CXX_FLAGS=-std=c++17",
@@ -341,7 +336,7 @@ func TestSplitPackageRef(t *testing.T) {
 }
 
 func TestPackageAddRequiresAndEvalRequires(t *testing.T) {
-	p := NewPackage().SetName("strictpkg")
+	p := NewPackage().setName("strictpkg")
 	p.AddRequires("//chip", "//board")
 	p.AddRequiresIf(Enabled("extra"), "//rtos")
 
@@ -370,27 +365,8 @@ func TestPackageAddRequiresAndEvalRequires(t *testing.T) {
 	expectBuildScriptError(t, func() { p.AddRequires("bare") }, "AddRequires")
 }
 
-func TestBuildContextProvidedLinkerScriptPerInvocation(t *testing.T) {
-	p := NewPackage().SetName("chip")
-	p.OnBuild(func(ctx *BuildContext) {
-		ctx.SetProvidedLinkerScript("build.ld")
-	})
-	res1, err := BindEvalBuild(BindBuildInput{WorkDir: ".", Facts: testBuildFacts(p, "chip", ".", t.TempDir())})
-	if err != nil {
-		t.Fatalf("BindEvalBuild: %v", err)
-	}
-	if res1.ProvidedLinkerScript != "build.ld" {
-		t.Fatalf("build linker script = %q, want build.ld", res1.ProvidedLinkerScript)
-	}
-
-	ctx2 := NewBuildContext("chip", nil).setPackage(p)
-	if BindBuildContextProvidedLinkerScript(ctx2) != "" {
-		t.Fatalf("fresh context should have empty linker script, got %q", BindBuildContextProvidedLinkerScript(ctx2))
-	}
-}
-
 func TestContextScriptModuleDirAndPackage(t *testing.T) {
-	p := NewPackage().SetName("strictpkg")
+	p := NewPackage().setName("strictpkg")
 	_ = BindInitScriptPackage(p, "", "", "", map[string]BindScriptModule{
 		"localmod": {
 			ContainerID: LocalContainerID,

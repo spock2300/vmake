@@ -16,7 +16,7 @@ func TestApplyBatchRepairsBrokenOptionWithUnsetBeforeSet(t *testing.T) {
 	s := NewSession(SessionSpec{
 		BaseLeaf: leaf,
 		Catalog: &Catalog{
-			Options: map[string]map[string]*api.Option{"//app": appCtx.GetOptions()},
+			Options: map[string]map[string]*api.Option{"//app": api.BindConfigOptions(appCtx)},
 			InGraph: map[string]bool{"//app": true},
 		},
 	})
@@ -96,8 +96,8 @@ func TestFullASTActivateUnitAndUndo(t *testing.T) {
 		Catalog: &Catalog{
 			Packages: []CatalogPackage{{Name: "//firmware"}, {Name: "//boot"}},
 			Options: map[string]map[string]*api.Option{
-				"//firmware": fwCtx.GetOptions(),
-				"//boot":     bootCtx.GetOptions(),
+				"//firmware": api.BindConfigOptions(fwCtx),
+				"//boot":     api.BindConfigOptions(bootCtx),
 			},
 			UnitRequires: map[string][]api.BindUnitRequire{
 				"//firmware": {{Condition: cond, Units: []string{"boot"}}},
@@ -125,7 +125,7 @@ func TestFullASTActivateUnitAndUndo(t *testing.T) {
 
 	acts := s.InactiveUnitActivators("boot")
 	if len(acts) != 1 || !acts[0].AutoSet || len(acts[0].Edits) != 2 {
-		t.Fatalf("compound RequireUnitIf activators = %+v, want 1 AutoSet activator with 2 edits", acts)
+		t.Fatalf("compound When/RequireUnit activators = %+v, want 1 AutoSet activator with 2 edits", acts)
 	}
 
 	res := s.ActivateUnit("boot")
@@ -178,7 +178,7 @@ func TestTogglePackageDirectAndUndo(t *testing.T) {
 		Catalog: &Catalog{
 			Packages:     []CatalogPackage{{Name: "//app"}, {Name: "//wifi"}},
 			Deps:         deps,
-			Options:      map[string]map[string]*api.Option{"//app": appCtx.GetOptions()},
+			Options:      map[string]map[string]*api.Option{"//app": api.BindConfigOptions(appCtx)},
 			Dependencies: func() *DependencyIndex { return idx },
 		},
 		Ports: Ports{EvaluateDraft: evalSnap},
@@ -280,7 +280,7 @@ func TestActivateUnitUndoRestoresNonExplicitBaselineAndSequentialShowIf(t *testi
 		BaseLeaf:  base,
 		Catalog: &Catalog{
 			Packages: []CatalogPackage{{Name: "//firmware"}, {Name: "//boot"}, {Name: "//feat"}},
-			Options:  map[string]map[string]*api.Option{"//firmware": rootCtx.GetOptions()},
+			Options:  map[string]map[string]*api.Option{"//firmware": api.BindConfigOptions(rootCtx)},
 			UnitRequires: map[string][]api.BindUnitRequire{
 				"//firmware": {
 					{Condition: api.Enabled("enable_boot"), Units: []string{"boot"}},

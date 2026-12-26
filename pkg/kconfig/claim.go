@@ -58,13 +58,14 @@ func NewClaim(opts ClaimOptions) (*Claim, error) {
 		intent:    opts.Intent,
 		sourceDir: opts.SourceDir,
 	}
-	if entry != nil && entry.ConfigPath() != "" {
-		if _, err := api.BindConfigPath(entry.ConfigPath()); err != nil {
+	spec := api.BindKConfigSpec(entry)
+	if entry != nil && spec.ConfigPath != "" {
+		if _, err := api.BindConfigPath(spec.ConfigPath); err != nil {
 			return nil, err
 		}
 	}
-	if entry != nil && entry.BuildConfigPath() != "" {
-		rel, err := ValidateBuildConfigPath(entry.BuildConfigPath())
+	if entry != nil && spec.BuildConfigPath != "" {
+		rel, err := ValidateBuildConfigPath(spec.BuildConfigPath)
 		if err != nil {
 			return nil, err
 		}
@@ -113,7 +114,7 @@ func (c *Claim) SameContent(other *Claim) bool {
 	if c == nil || other == nil || c.entry == nil || other.entry == nil {
 		return c != nil && other != nil && c.entry == nil && other.entry == nil && c.intent == other.intent
 	}
-	return c.intent == other.intent && maps.Equal(c.entry.Patches(), other.entry.Patches())
+	return c.intent == other.intent && maps.Equal(api.BindKConfigSpec(c.entry).Patches, api.BindKConfigSpec(other.entry).Patches)
 }
 
 func (c *Claim) PlanKey() string {
@@ -130,7 +131,7 @@ func (c *Claim) RestorePath(path string) (bool, error) {
 	if err := c.ValidatePath(path); err != nil {
 		return false, err
 	}
-	text := api.BindPatchedKConfig(c.intent.Text, c.entry.Patches())
+	text := api.BindPatchedKConfig(c.intent.Text, api.BindKConfigSpec(c.entry).Patches)
 	existing, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
 		return false, err
@@ -255,7 +256,7 @@ func (p *Plan) Restore(onRestored func(pkg string, size int)) error {
 			return fmt.Errorf("restore kconfig %s: %w", claim.Package(), err)
 		}
 		if written && onRestored != nil {
-			text := api.BindPatchedKConfig(claim.Intent().Text, claim.Entry().Patches())
+			text := api.BindPatchedKConfig(claim.Intent().Text, api.BindKConfigSpec(claim.Entry()).Patches)
 			onRestored(claim.Package(), len(text))
 		}
 	}
@@ -275,9 +276,10 @@ type PresetRequest struct {
 
 func GeneratePreset(req PresetRequest) (bool, error) {
 	entry := req.Entry
+	spec := api.BindKConfigSpec(entry)
 	srcDir := req.SourceDir
 	if srcDir == "" && entry != nil {
-		srcDir = entry.SrcDir()
+		srcDir = spec.SrcDir
 	}
 	configName, err := configPathName(entry)
 	if err != nil {
@@ -329,7 +331,7 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 	old, readErr := os.ReadFile(configPath)
 	preset := req.SelectedPreset
 	if preset == "" && entry != nil {
-		preset = cmp.Or(entry.SelectedPreset(), entry.DefaultPreset())
+		preset = spec.DefaultPreset
 	}
 	if preset == "" {
 		if req.RequirePreset {
@@ -348,7 +350,7 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 		return false, err
 	}
 	if entry != nil {
-		if err := api.ApplyKConfigPatches(configPath, entry.Patches()); err != nil {
+		if err := ApplyPatches(configPath, spec.Patches); err != nil {
 			return false, fmt.Errorf("apply kconfig patches: %w", err)
 		}
 	}
@@ -373,7 +375,7 @@ func (c *Claim) Ensure(fallbackSrcDir, selectedPreset string, requirePreset bool
 	}
 	srcDir := fallbackSrcDir
 	if c.entry != nil && (api.BindKConfigDeclaredSource(c.entry) != "" || srcDir == "") {
-		srcDir = c.entry.SrcDir()
+		srcDir = api.BindKConfigSpec(c.entry).SrcDir
 	}
 	if srcDir == "" {
 		srcDir = c.sourceDir
@@ -399,10 +401,11 @@ func (c *Claim) Ensure(fallbackSrcDir, selectedPreset string, requirePreset bool
 }
 
 func configPathName(entry *api.KConfigEntry) (string, error) {
-	if entry == nil || entry.ConfigPath() == "" {
+	cfgPath := api.BindKConfigSpec(entry).ConfigPath
+	if entry == nil || cfgPath == "" {
 		return ".config", nil
 	}
-	return api.BindConfigPath(entry.ConfigPath())
+	return api.BindConfigPath(cfgPath)
 }
 
 func SourceConfigPath(entry *api.KConfigEntry, fallbackSrcDir string) string {
@@ -452,8 +455,8 @@ func canonicalConfigLocation(entry *api.KConfigEntry, fallback string) string {
 }
 
 func configSourceDir(entry *api.KConfigEntry, fallback string) string {
-	if entry != nil && entry.SrcDir() != "" {
-		return entry.SrcDir()
+	if src := api.BindKConfigSpec(entry).SrcDir; entry != nil && src != "" {
+		return src
 	}
 	return fallback
 }

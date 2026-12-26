@@ -7,69 +7,57 @@ Covers wrapping an upstream CMake/C library with `SetGit` + `TargetVoid` / `SetP
 ```go
 package main
 
-import (
-	"path/filepath"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
+import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("https://github.com/user/somelib.git").
-			AddVersion("1.1.0", "v1.1.0").
-			SetDescription("Example third-party CMake library").
-			SetLicense("MIT")
-	})
+	p.SetGit("https://github.com/user/somelib.git").
+		AddVersion("1.1.0", "v1.1.0").
+		SetDescription("Example third-party CMake library").
+		SetLicense("MIT")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.SetCMakeBuildType("MinSizeRel")
 
 		ctx.Target("somelib_build").
 			SetKind(api.TargetVoid).
-			SetBuildFunc(func(p *api.Package) error {
-				ctx.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTS=OFF")
-				ctx.CMakeBuild()
-				ctx.CMakeInstall()
+			SetBuildFunc(func(act *api.ActionContext) error {
+				act.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF", "-DBUILD_TESTS=OFF")
+				act.CMakeBuild()
+				act.CMakeInstall()
 				return nil
 			})
 
-		// Expose the installed static archive to consumers via SetPrebuilt
+		// Expose the staged static archive to consumers via SetPrebuilt
 		ctx.Target("somelib").
 			SetKind(api.TargetStatic).
 			AddDeps("somelib_build").
-			SetPrebuilt(filepath.Join(ctx.CMakeInstallDir(), "lib", "libsomelib.a")).
-			AddPublicIncludes(filepath.Join(ctx.CMakeInstallDir(), "include")).
+			SetPrebuilt(ctx.StagingPath("lib", "libsomelib.a")).
+			AddPublicIncludes(ctx.StagingPath("include")).
 			AddPublicLinks("m")
 	})
 }
 ```
 
-For a **registry** wrapper that installs directly into `InstallDir()`, `TargetVoid` can also declare `AddProvidedLibs("somelib")` so consumers link against the installed library automatically. Keep `CMakeBuildDir()` (`BuildDir()/cmake`), `CMakeInstallDir()` (remote `InstallDir()` or local `BuildDir()/staging`), and VMake's `SetPrebuilt` publish path (`BuildDir()/libsomelib.a`) distinct.
+For a **registry** wrapper (or any wrapper calling `ctx.SetStagingDir(...)`) that stages directly into `StagingDir()`, `TargetVoid` can also declare `AddProvidedLibs("somelib")` so consumers link against the staged library automatically. Keep `CMakeBuildDir()` (`BuildDir()/cmake`), `StagingDir()` (remote package install prefix or local `BuildDir()/staging`), and VMake's `SetPrebuilt` publish path (`BuildDir()/libsomelib.a`) distinct.
 
 ## 2. Wrapping a Plain C Source Tree (No CMake)
 
 ```go
 package main
 
-import (
-	"path/filepath"
-
-	"github.com/spock2300/vmake/pkg/api"
-)
+import "github.com/spock2300/vmake/pkg/api"
 
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("https://github.com/codeplea/tinyexpr.git").
-			AddVersion("1.0.0", "9907207e5def0fabdb60c443517b0d9e9d521393")
-	})
+	p.SetGit("https://github.com/codeplea/tinyexpr.git").
+		AddVersion("1.0.0", "9907207e5def0fabdb60c443517b0d9e9d521393")
 
 	p.OnBuild(func(ctx *api.BuildContext) {
-		// A local SetGit checkout is ctx.SourceDir(); target paths resolve from RecipeDir(),
-		// so point at the checkout explicitly.
+		// For any SetGit or registry package, upstream sources live at ctx.SourceDir()
+		// while relative target paths resolve from RecipeDir().
 		ctx.Target("tinyexpr").
 			SetKind(api.TargetStatic).
-			AddFiles(filepath.Join(ctx.SourceDir(), "tinyexpr.c")).
-			AddPublicIncludes(ctx.SourceDir(), "@tinyexpr.h")
+			AddFiles(ctx.SourcePath("tinyexpr.c")).
+			AddPublicIncludeFiles(ctx.SourceDir(), "tinyexpr.h")
 	})
 }
 ```
@@ -119,13 +107,13 @@ vmake pkg unlink official/zlib               # Restore vmake.lock resolution
 ## Key Points
 
 - **CMake helpers**: `CMakeConfigure`/`CMakeBuild`/`CMakeInstall` manage toolchain paths, build axes, global flags, and jobs automatically, and cache configure in `<CMakeBuildDir>/.vmake_configure.json`.
-- **In-source Makefiles**: Call `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), "all")`.
-- **Path prefixes**: `AddFiles`/`AddPublicIncludes` relative paths resolve from the package build source root (`RecipeDir()` for local/native packages, `SourceDir()` for registry packages). For a local/native `SetGit` checkout, use absolute `filepath.Join(ctx.SourceDir(), ...)` paths; there is no extra `src/` level.
+- **In-source Makefiles**: Call `act.Make("-C", filepath.ToSlash(act.SourceDir()), "all")`.
+- **Path prefixes**: `AddFiles`/`AddPublicIncludes`/`AddPublicIncludeFiles` relative paths always resolve from `RecipeDir()` (the directory containing `build.go` across local, native, and registry packages). For any `SetGit` or registry upstream checkout, use `ctx.SourcePath(...)` / `ctx.SourceDir()`; there is no extra `src/` level.
 - **Constraints live in `vmake.json`**: `AddRequires` accepts pure package IDs only; version constraints belong in `vmake.json` `modules`/`sources`, and pins in `.vmake/project.json` via `vmake deps pin`.
 
 ## See Also
 
 - `references/containers-and-deps.md` — Module containers, `vmake.lock` v2, `pkg link`, and trust
-- `references/dirs.md` — `RecipeDir()` vs `SourceDir()`, `CMakeBuildDir()`, `CMakeInstallDir()`
+- `references/dirs.md` — `RecipeDir()` vs `SourceDir()`, `StagingDir()`, `CMakeBuildDir()`
 - `references/advanced-build.md` — `TargetVoid`, `SetPrebuilt`, and CMake helpers
 - `references/gotchas.md` — Source patching and static archive linking

@@ -13,6 +13,16 @@ import (
 
 const defaultShellTimeout = 30 * time.Second
 
+type Diagnostic struct {
+	NodeID  string
+	Message string
+}
+
+type RenderResult struct {
+	Text        string
+	Diagnostics []Diagnostic
+}
+
 type KConfigEntry struct {
 	name            string
 	description     string
@@ -25,12 +35,7 @@ type KConfigEntry struct {
 	menuconfigArgs  []string
 	presets         []string
 	defaultPreset   string
-	selectedPreset  string
 	patchValues     map[string]string
-	tree            *KConfigTree
-	evalFn          func(map[string]string) EvalResult
-	renderFn        func(map[string]string) RenderResult
-	loadFn          func(string) LoadResult
 	rootDir         string
 	prefix          string
 	recipeDir       string
@@ -44,6 +49,88 @@ type KConfigEntry struct {
 	renderTextFn    func(map[string]string, string) RenderResult
 	allowShell      bool
 	shellTimeout    time.Duration
+}
+
+type BindKConfigSpecData struct {
+	Name            string
+	Description     string
+	ConfigPath      string
+	BuildConfigPath string
+	SrcDir          string
+	DeclaredSrcDir  string
+	MenuconfigCmd   string
+	MenuconfigArgs  []string
+	Presets         []string
+	DefaultPreset   string
+	Patches         map[string]string
+	RootDir         string
+	Prefix          string
+	Env             map[string]string
+	HiddenSymbols   []string
+	ForcedValues    map[string]string
+	AllowShell      bool
+	ShellTimeout    time.Duration
+}
+
+func BindKConfigSpec(k *KConfigEntry) BindKConfigSpecData {
+	if k == nil {
+		return BindKConfigSpecData{ShellTimeout: defaultShellTimeout}
+	}
+	timeout := k.shellTimeout
+	if timeout <= 0 {
+		timeout = defaultShellTimeout
+	}
+	return BindKConfigSpecData{
+		Name:            k.name,
+		Description:     k.description,
+		ConfigPath:      k.configPath,
+		BuildConfigPath: k.buildConfigPath,
+		SrcDir:          k.srcDir,
+		DeclaredSrcDir:  k.declaredSrcDir,
+		MenuconfigCmd:   k.menuconfigCmd,
+		MenuconfigArgs:  append([]string(nil), k.menuconfigArgs...),
+		Presets:         append([]string(nil), k.presets...),
+		DefaultPreset:   k.defaultPreset,
+		Patches:         cloneStringMap(k.patchValues),
+		RootDir:         k.rootDir,
+		Prefix:          k.prefix,
+		Env:             cloneStringMap(k.env),
+		HiddenSymbols:   append([]string(nil), k.hidden...),
+		ForcedValues:    cloneStringMap(k.forced),
+		AllowShell:      k.allowShell,
+		ShellTimeout:    timeout,
+	}
+}
+
+func BindKConfigSeedText(k *KConfigEntry) string {
+	if k == nil {
+		return ""
+	}
+	if !k.seedResolved && k.seedFn != nil {
+		runScriptInDir(k.name, k.recipeDir, k.scriptScope, func() { k.seedText = k.seedFn() })
+		k.seedResolved = true
+	}
+	return k.seedText
+}
+
+func BindKConfigRenderText(entry *KConfigEntry, values map[string]string, text string) (res RenderResult, err error) {
+	if entry == nil || entry.renderTextFn == nil {
+		return RenderResult{Text: text}, nil
+	}
+	owner := entry.owner
+	if owner == "" {
+		owner = entry.name
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = normalizeScriptPanic(owner, r)
+			res = RenderResult{Diagnostics: []Diagnostic{{Message: err.Error()}}}
+		}
+	}()
+	runScriptInDir(owner, entry.recipeDir, entry.scriptScope, func() {
+		res = entry.renderTextFn(values, text)
+	})
+	return res, nil
 }
 
 func BindCloneKConfigs(entries []*KConfigEntry) []*KConfigEntry {
@@ -64,21 +151,8 @@ func (k *KConfigEntry) clone() *KConfigEntry {
 	out.env = maps.Clone(k.env)
 	out.hidden = slices.Clone(k.hidden)
 	out.forced = maps.Clone(k.forced)
-	if k.tree != nil {
-		out.tree = &KConfigTree{root: k.tree.root.clone()}
-	}
 	return &out
 }
-
-func (k *KConfigEntry) Name() string             { return k.name }
-func (k *KConfigEntry) Description() string      { return k.description }
-func (k *KConfigEntry) ConfigPath() string       { return k.configPath }
-func (k *KConfigEntry) SrcDir() string           { return k.srcDir }
-func (k *KConfigEntry) Presets() []string        { return k.presets }
-func (k *KConfigEntry) DefaultPreset() string    { return k.defaultPreset }
-func (k *KConfigEntry) SelectedPreset() string   { return k.selectedPreset }
-func (k *KConfigEntry) MenuconfigCmd() string    { return k.menuconfigCmd }
-func (k *KConfigEntry) MenuconfigArgs() []string { return append([]string(nil), k.menuconfigArgs...) }
 
 func (k *KConfigEntry) SetDescription(desc string) *KConfigEntry {
 	k.description = desc
@@ -119,21 +193,12 @@ func (k *KConfigEntry) SetAllowShell(allow bool) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) AllowShell() bool { return k.allowShell }
-
 func (k *KConfigEntry) SetShellTimeout(timeout time.Duration) *KConfigEntry {
 	if timeout <= 0 {
 		timeout = defaultShellTimeout
 	}
 	k.shellTimeout = timeout
 	return k
-}
-
-func (k *KConfigEntry) ShellTimeout() time.Duration {
-	if k.shellTimeout <= 0 {
-		return defaultShellTimeout
-	}
-	return k.shellTimeout
 }
 
 func BindBuildConfigPath(raw string) (string, error) {
@@ -161,11 +226,18 @@ func (k *KConfigEntry) SetBuildConfigPath(path string) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) BuildConfigPath() string { return k.buildConfigPath }
+func BindKConfigSource(k *KConfigEntry, dir string) {
+	if k != nil {
+		k.srcDir = dir
+	}
+}
 
-func BindKConfigSource(k *KConfigEntry, dir string) { k.srcDir = dir }
-
-func BindKConfigDeclaredSource(k *KConfigEntry) string { return k.declaredSrcDir }
+func BindKConfigDeclaredSource(k *KConfigEntry) string {
+	if k == nil {
+		return ""
+	}
+	return k.declaredSrcDir
+}
 
 func (k *KConfigEntry) SetSrcDir(dir string) *KConfigEntry {
 	k.declaredSrcDir = dir
@@ -189,18 +261,9 @@ func (k *KConfigEntry) SetDefaultPreset(presetName string) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) SelectPreset(name string) *KConfigEntry {
-	k.selectedPreset = name
-	return k
-}
-
 func (k *KConfigEntry) SetKConfigPatches(patches map[string]string) *KConfigEntry {
 	k.patchValues = patches
 	return k
-}
-
-func (k *KConfigEntry) Patches() map[string]string {
-	return k.patchValues
 }
 
 func (k *KConfigEntry) SetRoot(dir string) *KConfigEntry {
@@ -208,14 +271,10 @@ func (k *KConfigEntry) SetRoot(dir string) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) RootDir() string { return k.rootDir }
-
 func (k *KConfigEntry) SetPrefix(prefix string) *KConfigEntry {
 	k.prefix = prefix
 	return k
 }
-
-func (k *KConfigEntry) Prefix() string { return k.prefix }
 
 func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry {
 	k.seedFn = fn
@@ -224,15 +283,10 @@ func (k *KConfigEntry) SetSeed(fn func() string) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) SeedText() string {
-	if !k.seedResolved && k.seedFn != nil {
-		runScriptInDir(k.name, k.recipeDir, k.scriptScope, func() { k.seedText = k.seedFn() })
-		k.seedResolved = true
-	}
-	return k.seedText
-}
-
 func cloneStringMap(src map[string]string) map[string]string {
+	if src == nil {
+		return nil
+	}
 	out := make(map[string]string, len(src))
 	maps.Copy(out, src)
 	return out
@@ -243,17 +297,9 @@ func (k *KConfigEntry) SetEnv(env map[string]string) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) Env() map[string]string {
-	return cloneStringMap(k.env)
-}
-
 func (k *KConfigEntry) SetHiddenSymbols(names ...string) *KConfigEntry {
 	k.hidden = append([]string(nil), names...)
 	return k
-}
-
-func (k *KConfigEntry) HiddenSymbols() []string {
-	return append([]string(nil), k.hidden...)
 }
 
 func (k *KConfigEntry) SetForcedValues(values map[string]string) *KConfigEntry {
@@ -261,31 +307,7 @@ func (k *KConfigEntry) SetForcedValues(values map[string]string) *KConfigEntry {
 	return k
 }
 
-func (k *KConfigEntry) ForcedValues() map[string]string {
-	return cloneStringMap(k.forced)
-}
-
 func (k *KConfigEntry) OnRenderText(fn func(values map[string]string, text string) RenderResult) *KConfigEntry {
 	k.renderTextFn = fn
-	return k
-}
-
-func (k *KConfigEntry) SetTree(tree *KConfigTree) *KConfigEntry {
-	k.tree = tree
-	return k
-}
-
-func (k *KConfigEntry) OnEval(fn func(map[string]string) EvalResult) *KConfigEntry {
-	k.evalFn = fn
-	return k
-}
-
-func (k *KConfigEntry) OnRender(fn func(map[string]string) RenderResult) *KConfigEntry {
-	k.renderFn = fn
-	return k
-}
-
-func (k *KConfigEntry) OnLoad(fn func(string) LoadResult) *KConfigEntry {
-	k.loadFn = fn
 	return k
 }

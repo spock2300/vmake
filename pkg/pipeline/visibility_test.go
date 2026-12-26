@@ -16,13 +16,13 @@ import (
 
 func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 	for _, test := range []struct {
-		name    string
-		onApply bool
-		value   bool
+		name        string
+		conditional bool
+		value       bool
 	}{
 		{name: "OnConfig", value: true},
-		{name: "OnApply enabled", onApply: true, value: true},
-		{name: "OnApply disabled", onApply: true},
+		{name: "When enabled", conditional: true, value: true},
+		{name: "When disabled", conditional: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -30,24 +30,22 @@ func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 			r.Graph().Order = []string{"//dependency", "//app"}
 			for _, name := range r.Graph().Order {
 				r.Graph().Packages[name] = resolver.NewPackageNode(name, "//", name[2:], resolver.SourceKindLocal,
-					buildscript.NewSource(name, filepath.Join(root, "build.go"), root, api.SourceLocal),
-					api.NewPackage().SetName(name))
+					buildscript.NewSource(name, filepath.Join(root, "build.go"), root, false),
+					api.BindNewTestPackage(name, ""))
 			}
 			app := r.Graph().Packages["//app"].Pkg
 			app.OnConfig(func(ctx *api.ConfigContext) {
-				if test.onApply {
-					ctx.Option("hidden").SetType(api.OptionBool).SetDefault(false).
-						SetOnApply(func(ctx *api.ConfigContext, value any) {
-							if value.(bool) {
-								ctx.SetDefaultVisibilityHidden()
-							}
-						})
+				if test.conditional {
+					ctx.Option("hidden").SetType(api.OptionBool).SetDefault(false)
+					ctx.When(api.Enabled("hidden"), func(ctx *api.ConfigContext) {
+						ctx.SetDefaultVisibilityHidden()
+					})
 				} else {
 					ctx.SetDefaultVisibilityHidden()
 				}
 			})
 			cfg := emptyConfig()
-			if test.onApply {
+			if test.conditional {
 				config.SetEntry(cfg, "//app", &config.EntryConfig{Options: map[string]any{"hidden": test.value}})
 			}
 			ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
@@ -66,9 +64,9 @@ func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 					t.Errorf("%s leaked visibility into static global flags: %+v", name, flags)
 				}
 			}
-			for name, flags := range ctx.applyGlobalFlags {
+			for name, flags := range ctx.ruleGlobalFlags {
 				if !reflect.DeepEqual(flags, api.BindGlobalFlags{}) {
-					t.Errorf("%s leaked visibility into apply global flags: %+v", name, flags)
+					t.Errorf("%s leaked visibility into rule global flags: %+v", name, flags)
 				}
 			}
 			if _, _, got := aggregateGlobalFlags(ctx, map[string]bool{"//app": true}); got != globalHash {
@@ -92,19 +90,18 @@ func TestPackageVisibilityCacheIsolation(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			app := localNode("//app", "//dependency")
-			origin := api.SourceRemote
+			remote := test.kind != resolver.SourceKindLocal
 			container := "repo/dependency"
 			depID := "repo/dependency"
 			if test.kind == resolver.SourceKindLocal {
-				origin = api.SourceLocal
 				container = "//"
 				depID = "//dependency"
 			} else if test.kind == resolver.SourceKindRegistry {
 				container = "repo"
 			}
 			dependency := resolver.NewPackageNode(depID, container, "", test.kind,
-				buildscript.NewSource(depID, filepath.Join(root, "build.go"), root, origin),
-				api.NewPackage().SetName(depID))
+				buildscript.NewSource(depID, filepath.Join(root, "build.go"), root, remote),
+				api.BindNewTestPackage(depID, ""))
 			if test.git {
 				dependency.Pkg.SetGit("https://example.invalid/dependency.git")
 			}
@@ -191,7 +188,7 @@ func TestPackageVisibilityBuildAndInspectKeys(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.Graph().Packages[name] = resolver.NewPackageNode(name, "//", rel, resolver.SourceKindLocal,
-			buildscript.NewSource(name, path, dir, api.SourceLocal), api.NewPackage().SetName(name))
+			buildscript.NewSource(name, path, dir, false), api.BindNewTestPackage(name, ""))
 	}
 	app := r.Graph().Packages["//app"]
 	app.Deps = []string{"//dependency"}

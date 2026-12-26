@@ -54,9 +54,8 @@ func TestHostFactsCaptureImmutableOptionSourceSnapshot(t *testing.T) {
 
 func TestPackagePhaseFactsIncludesHostFactsForAllPhases(t *testing.T) {
 	ctx := sessionFixture(t).ctx
-	ctx.ProfileName = "profile-x"
 	app := ctx.DepGraph.Packages["//app"]
-	for _, phase := range []api.BindPhase{api.BindPhaseConfigureDeps, api.BindPhaseBuild, api.BindPhaseInstall, api.BindPhaseClean} {
+	for _, phase := range []api.BindPhase{api.BindPhaseConfigureDeps, api.BindPhaseBuild, api.BindPhaseClean} {
 		facts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
 			Phase:    phase,
 			Name:     "//app",
@@ -67,7 +66,7 @@ func TestPackagePhaseFactsIncludesHostFactsForAllPhases(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", phase, err)
 		}
-		if facts.Host.ActiveProfile != "profile-x" || facts.Host.ProjectRoot == "" || facts.Host.OptionSource == nil {
+		if facts.Host.ProjectRoot == "" || facts.Host.OptionSource == nil {
 			t.Fatalf("%s host facts = %+v", phase, facts.Host)
 		}
 	}

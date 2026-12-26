@@ -53,7 +53,7 @@ func (r *Resolver) resolveExternalContainer(caller *ContainerNode, containerID s
 func (r *Resolver) loadContainerPackageSource(container *ContainerNode, pkgID, relPath string) (*buildscript.Source, error) {
 	switch container.Kind {
 	case SourceKindLocal:
-		src, err := buildscript.LoadPackageSource(container.Dir, api.LocalContainerID, relPath, api.SourceLocal)
+		src, err := buildscript.LoadPackageSource(container.Dir, api.LocalContainerID, relPath, false)
 		if err != nil {
 			return nil, fmt.Errorf("find %s: %w", pkgID, err)
 		}
@@ -71,7 +71,7 @@ func (r *Resolver) loadContainerPackageSource(container *ContainerNode, pkgID, r
 		if err != nil {
 			return nil, err
 		}
-		src := buildscript.NewSource(pkgID, buildGo, dir, api.SourceRemote)
+		src := buildscript.NewSource(pkgID, buildGo, dir, true)
 		src.Container = container.ID
 		src.RelPath = relPath
 		src.Repo = container.Repo
@@ -86,18 +86,15 @@ func (r *Resolver) loadContainerPackageSource(container *ContainerNode, pkgID, r
 		}
 		return src, nil
 	case SourceKindNative:
-		origin := api.SourceRemote
-		if container.IsLocalPath() && !container.DeclaredByRemote {
-			origin = api.SourceLocal
-		}
-		src, err := buildscript.LoadPackageSource(container.Dir, container.ID, relPath, origin)
+		remote := !(container.IsLocalPath() && !container.DeclaredByRemote)
+		src, err := buildscript.LoadPackageSource(container.Dir, container.ID, relPath, remote)
 		if err != nil {
 			if relPath == "" && errors.Is(err, buildscript.ErrMissingBuildScript) {
 				return nil, r.missingSource(fmt.Errorf("container %s has no root build.go (in %s); require a concrete package path like %s/<path>", container.ID, container.Dir, container.ID))
 			}
 			return nil, fmt.Errorf("find %s in container %s: %w", pkgID, container.ID, err)
 		}
-		if origin == api.SourceRemote {
+		if remote {
 			if _, escaped, err := resolveContainedDir(container.Dir, src.Dir); err != nil || escaped {
 				return nil, fmt.Errorf("package %s directory escapes container %s", pkgID, container.ID)
 			}
@@ -131,7 +128,7 @@ func (r *Resolver) finalizePackageLink(container *ContainerNode, pkgID string, s
 		if !pkgLinked {
 			return nil
 		}
-		if pkg == nil || len(pkg.GitURLs()) == 0 {
+		if pkg == nil || len(api.BindPackageGitURLs(pkg)) == 0 {
 			return fmt.Errorf("local package %s does not declare SetGit and cannot be linked", pkgID)
 		}
 		link, err := r.buildSourceLink(pkgLinkPath, false)
@@ -140,7 +137,7 @@ func (r *Resolver) finalizePackageLink(container *ContainerNode, pkgID string, s
 		}
 		src.Link = link
 	case SourceKindNative:
-		hasOwnGit := pkg != nil && len(pkg.GitURLs()) > 0
+		hasOwnGit := pkg != nil && len(api.BindPackageGitURLs(pkg)) > 0
 		pkgLinkPath, pkgLinked := r.sourceLink(pkgID)
 		if pkgID == container.ID {
 			pkgLinked = false

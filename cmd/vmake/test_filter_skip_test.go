@@ -135,12 +135,9 @@ func Main(p *api.Package) {
 		ctx.SetHostPackage(true)
 	})
 	p.OnBuild(func(ctx *api.BuildContext) {
-		if pkgDir := ctx.DepPackageDir("//baredep"); pkgDir == "" {
-			panic("expected non-empty DepPackageDir for present local //baredep")
-		}
-		up := ctx.DepSrcDir("//baredep")
+		up := ctx.DepSourceDir("//baredep")
 		if up == "" {
-			panic("expected non-empty DepSrcDir for present local //baredep")
+			panic("expected non-empty DepSourceDir for present local //baredep")
 		}
 		ctx.Target("bare_bundle").SetKind(api.TargetStatic).SetDefault(false).
 			AddFiles(filepath.Join(up, "src/bare_helper.c")).
@@ -265,7 +262,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddSourceRequires("//mid/pub")
 	p.OnBuild(func(ctx *api.BuildContext) {
-		_ = ctx.DepSrcDir("//mid/internal/secret")
+		_ = ctx.DepSourceDir("//mid/internal/secret")
 		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c")
 	})
 }
@@ -516,7 +513,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//host_tool")
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("fw").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
+		ctx.Target("fw").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }
 `,

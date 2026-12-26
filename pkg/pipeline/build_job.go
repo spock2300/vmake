@@ -69,12 +69,8 @@ func buildEnvironment(rc *runContext, src *sourceStage, decl *declareStage) *bui
 		}
 		if spec.BuildCtx != nil {
 			spec.Platform = api.Platform{OS: spec.BuildCtx.TargetOS(), Triple: spec.BuildCtx.TargetTriple()}
-			spec.LinkerScript = api.BindBuildContextProvidedLinkerScript(spec.BuildCtx)
 		} else if spec.Layout != nil && (spec.Layout.Platform.OS != "" || spec.Layout.Platform.Triple != "") {
 			spec.Platform = spec.Layout.Platform
-		}
-		if spec.LinkerScript == "" {
-			spec.LinkerScript = packageLinkerScript(rc.ctx, name)
 		}
 		specs[name] = spec
 	}

@@ -15,19 +15,19 @@ import (
 )
 
 type kconfigRow struct {
-	node   *api.KConfigNode
-	parent *api.KConfigNode
+	node   *kconfig.Node
+	parent *kconfig.Node
 	depth  int
-	state  api.NodeState
+	state  kconfig.NodeState
 }
 
 type kconfigState struct {
 	pkg         string
-	tree        *api.KConfigTree
-	eval        func(map[string]string) api.EvalResult
+	tree        *kconfig.Tree
+	eval        func(map[string]string) kconfig.EvalResult
 	render      func(map[string]string) api.RenderResult
 	values      map[string]string
-	states      map[string]api.NodeState
+	states      map[string]kconfig.NodeState
 	collapsed   map[string]bool
 	rows        []kconfigRow
 	cursor      int
@@ -42,18 +42,18 @@ type kconfigState struct {
 
 type kconfigBindCache struct {
 	hasText bool
-	binding api.BindKConfig
+	binding kconfig.EditorBinding
 	ok      bool
 }
 
-func (m *Model) kconfigBinding(pkg string) (api.BindKConfig, bool) {
+func (m *Model) kconfigBinding(pkg string) (kconfig.EditorBinding, bool) {
 	if pkg == "" {
-		return api.BindKConfig{}, false
+		return kconfig.EditorBinding{}, false
 	}
 	ed := m.ed()
 	entries := ed.KConfigs()[pkg]
 	if len(entries) == 0 {
-		return api.BindKConfig{}, false
+		return kconfig.EditorBinding{}, false
 	}
 	hasText := ed.KConfigTextFor(pkg) != ""
 	key := ed.Name() + "\x00" + pkg
@@ -86,14 +86,14 @@ func (m *Model) openKConfig(pkg string) bool {
 		eval:      b.Eval,
 		render:    b.Render,
 		values:    make(map[string]string),
-		states:    make(map[string]api.NodeState),
+		states:    make(map[string]kconfig.NodeState),
 		collapsed: make(map[string]bool),
 	}
-	walkKConfig(b.Tree.Root(), func(n *api.KConfigNode) {
+	walkKConfig(b.Tree.Root(), func(n *kconfig.Node) {
 		if len(n.Children()) > 0 {
 			st.collapsed[n.ID()] = true
 		}
-		if n.Kind() == api.KConfigKindSymbol {
+		if n.Kind() == kconfig.KindSymbol {
 			if def := n.Default(); def != "" {
 				st.values[n.ID()] = def
 			}
@@ -125,7 +125,7 @@ func (m *Model) openKConfig(pkg string) bool {
 	return true
 }
 
-func walkKConfig(node *api.KConfigNode, fn func(*api.KConfigNode)) {
+func walkKConfig(node *kconfig.Node, fn func(*kconfig.Node)) {
 	if node == nil {
 		return
 	}
@@ -136,7 +136,7 @@ func walkKConfig(node *api.KConfigNode, fn func(*api.KConfigNode)) {
 }
 
 func (st *kconfigState) reevaluate() {
-	st.states = make(map[string]api.NodeState)
+	st.states = make(map[string]kconfig.NodeState)
 	if st.eval != nil {
 		res := st.eval(maps.Clone(st.values))
 		st.diagnostics = append(st.diagnostics[:0], res.Diagnostics...)
@@ -152,7 +152,7 @@ func (st *kconfigState) reevaluate() {
 	st.cursor = clamp(st.cursor, 0, max(0, len(st.rows)-1))
 }
 
-func (st *kconfigState) flatten(node, parent *api.KConfigNode, depth int) {
+func (st *kconfigState) flatten(node, parent *kconfig.Node, depth int) {
 	if node == nil {
 		return
 	}
@@ -171,11 +171,11 @@ func (st *kconfigState) flatten(node, parent *api.KConfigNode, depth int) {
 	}
 }
 
-func (st *kconfigState) hasChildren(node *api.KConfigNode) bool {
+func (st *kconfigState) hasChildren(node *kconfig.Node) bool {
 	return node != nil && len(node.Children()) > 0
 }
 
-func (st *kconfigState) marker(node *api.KConfigNode) string {
+func (st *kconfigState) marker(node *kconfig.Node) string {
 	if !st.hasChildren(node) {
 		return ""
 	}
@@ -185,7 +185,7 @@ func (st *kconfigState) marker(node *api.KConfigNode) string {
 	return "▾ "
 }
 
-func (st *kconfigState) foldHint(node *api.KConfigNode) string {
+func (st *kconfigState) foldHint(node *kconfig.Node) string {
 	if !st.hasChildren(node) || !st.collapsed[node.ID()] {
 		return ""
 	}
@@ -209,7 +209,7 @@ func (st *kconfigState) activateRow() {
 	if !ok {
 		return
 	}
-	if row.node.Kind() != api.KConfigKindSymbol || st.hasChildren(row.node) {
+	if row.node.Kind() != kconfig.KindSymbol || st.hasChildren(row.node) {
 		st.toggleFold(row.node)
 		return
 	}
@@ -218,19 +218,19 @@ func (st *kconfigState) activateRow() {
 
 func (st *kconfigState) toggleValue() {
 	row, ok := st.currentRow()
-	if !ok || row.node.Kind() != api.KConfigKindSymbol {
+	if !ok || row.node.Kind() != kconfig.KindSymbol {
 		return
 	}
 	node := row.node
 	switch node.Type() {
-	case api.KConfigBool:
+	case kconfig.ValueBool:
 		if st.values[node.ID()] == "y" {
 			st.values[node.ID()] = "n"
 		} else {
 			st.values[node.ID()] = "y"
 			st.clearChoiceSiblings(row)
 		}
-	case api.KConfigTristate:
+	case kconfig.ValueTristate:
 		switch st.values[node.ID()] {
 		case "y":
 			st.values[node.ID()] = "m"
@@ -251,15 +251,15 @@ func (st *kconfigState) toggleValue() {
 
 func (st *kconfigState) setValue(value string) {
 	row, ok := st.currentRow()
-	if !ok || row.node.Kind() != api.KConfigKindSymbol {
+	if !ok || row.node.Kind() != kconfig.KindSymbol {
 		return
 	}
 	switch row.node.Type() {
-	case api.KConfigBool:
+	case kconfig.ValueBool:
 		if value == "m" {
 			return
 		}
-	case api.KConfigTristate:
+	case kconfig.ValueTristate:
 	default:
 		return
 	}
@@ -284,7 +284,7 @@ func (st *kconfigState) currentRow() (kconfigRow, bool) {
 	return row, true
 }
 
-func (st *kconfigState) toggleFold(node *api.KConfigNode) {
+func (st *kconfigState) toggleFold(node *kconfig.Node) {
 	if !st.hasChildren(node) {
 		return
 	}
@@ -320,7 +320,7 @@ func (st *kconfigState) focusRow(id string) {
 }
 
 func (st *kconfigState) clearChoiceSiblings(row kconfigRow) {
-	if row.parent == nil || row.parent.Kind() != api.KConfigKindChoice {
+	if row.parent == nil || row.parent.Kind() != kconfig.KindChoice {
 		return
 	}
 	for _, child := range row.parent.Children() {
@@ -480,22 +480,22 @@ func (m *Model) renderKConfigRow(st *kconfigState, row kconfigRow, selected bool
 	node := row.node
 	var label string
 	switch node.Kind() {
-	case api.KConfigKindMenu:
+	case kconfig.KindMenu:
 		label = st.marker(node) + node.Prompt() + st.foldHint(node)
-	case api.KConfigKindComment:
+	case kconfig.KindComment:
 		label = "# " + node.Prompt()
-	case api.KConfigKindChoice:
+	case kconfig.KindChoice:
 		label = "◉ " + node.Prompt() + st.foldHint(node)
-	case api.KConfigKindSymbol:
+	case kconfig.KindSymbol:
 		value := st.values[node.ID()]
 		switch node.Type() {
-		case api.KConfigBool:
+		case kconfig.ValueBool:
 			if value == "y" {
 				label = "[y] "
 			} else {
 				label = "[ ] "
 			}
-		case api.KConfigTristate:
+		case kconfig.ValueTristate:
 			switch value {
 			case "y":
 				label = "[y] "
@@ -504,12 +504,12 @@ func (m *Model) renderKConfigRow(st *kconfigState, row kconfigRow, selected bool
 			default:
 				label = "[ ] "
 			}
-		case api.KConfigString:
+		case kconfig.ValueString:
 			label = fmt.Sprintf("%s = %q ", node.ID(), value)
 		default:
 			label = fmt.Sprintf("%s = %s ", node.ID(), value)
 		}
-		if node.Type() != api.KConfigString {
+		if node.Type() != kconfig.ValueString {
 			label += node.ID()
 		}
 		if node.Prompt() != "" {

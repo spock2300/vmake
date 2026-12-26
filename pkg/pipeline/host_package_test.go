@@ -26,7 +26,7 @@ func newHostPackageContext(t *testing.T, pkgName string, setup func(*api.ConfigC
 	if setup != nil {
 		setup(cfgCtx)
 	}
-	ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{pkgName: cfgCtx.GetOptions()}, globalOptions: map[string]*api.Option{}, hostFlags: map[string]bool{pkgName: true}}}
+	ctx := &RuntimeContext{Config: emptyConfig(), Resolver: r, DepGraph: r.Graph(), Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{pkgName: api.BindConfigOptions(cfgCtx)}, globalOptions: map[string]*api.Option{}, hostFlags: map[string]bool{pkgName: true}}}
 	return ctx, node
 }
 
@@ -137,7 +137,7 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 	appCfg := api.NewConfigContextWithPackage("//app", appNode.Pkg)
 	appCfg.GlobalOption("board_rev").SetType(api.OptionString).SetDefault("revA")
 	appCfg.GlobalOption("secret_global").SetType(api.OptionString).SetDefault("s1").SetExportDefine(false)
-	ctx.facts().options["//app"] = appCfg.GetOptions()
+	ctx.facts().options["//app"] = api.BindConfigOptions(appCfg)
 
 	var err error
 	ctx.facts().globalOptions, err = api.MergeGlobalOptions(ctx.facts().options, []string{"host"})
@@ -242,7 +242,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			bctx.Target("gen").
 				SetKind(api.TargetVoid).
 				SetDefault(true).
-				SetBuildFunc(func(p *api.Package) error {
+				SetBuildFunc(func(*api.ActionContext) error {
 					ran = true
 					return nil
 				})
@@ -309,7 +309,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("TargetVoid host package calling p.CC() validates host CC", func(t *testing.T) {
+	t.Run("TargetVoid host package calling act.CC() validates host CC", func(t *testing.T) {
 		root := t.TempDir()
 		r := resolver.NewResolver(nil, root)
 		node := localNode("//tool")
@@ -326,8 +326,8 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			bctx.Target("gen").
 				SetKind(api.TargetVoid).
 				SetDefault(true).
-				SetBuildFunc(func(p *api.Package) error {
-					_ = bctx.CC()
+				SetBuildFunc(func(act *api.ActionContext) error {
+					_ = act.CC()
 					return nil
 				})
 		})
@@ -343,7 +343,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			t.Fatalf("Configure: %v", err)
 		}
 		if _, err := RunBuild(ctx, BuildOptions{Jobs: 1}); err == nil {
-			t.Fatal("expected TargetVoid host package calling p.CC() with missing CC to fail")
+			t.Fatal("expected TargetVoid host package calling act.CC() with missing CC to fail")
 		}
 	})
 

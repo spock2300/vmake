@@ -18,7 +18,7 @@ func mkOpt(name string, optType api.OptionType, def any) *api.Option {
 func mkSources(names ...string) []config.CatalogPackage {
 	var out []config.CatalogPackage
 	for _, n := range names {
-		out = append(out, config.CatalogPackage{Name: n, Origin: api.SourceLocal})
+		out = append(out, config.CatalogPackage{Name: n, Remote: false})
 	}
 	return out
 }
@@ -283,7 +283,7 @@ func TestComputeOptCounts_ExcludesGlobalOptions(t *testing.T) {
 		"lib": {},
 	}
 	globalOpts := map[string]*api.Option{
-		"mode": mkOpt("mode", api.OptionChoice, "release").SetGroup("Global"),
+		"mode": api.BindMarkGlobalOption(mkOpt("mode", api.OptionChoice, "release")),
 	}
 	counts := computeOptCounts(opts, globalOpts)
 	if counts["app"] != 2 {

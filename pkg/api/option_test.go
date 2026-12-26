@@ -21,7 +21,7 @@ func TestOptionFluent(t *testing.T) {
 		SetDefault(true).
 		SetDescription("desc").
 		SetValues("a", "b").
-		SetGroup("Global")
+		SetGroup("Board")
 
 	if o.Type() != OptionBool {
 		t.Errorf("Type = %v, want OptionBool", o.Type())
@@ -35,24 +35,38 @@ func TestOptionFluent(t *testing.T) {
 	if !reflect.DeepEqual(o.Values(), []string{"a", "b"}) {
 		t.Errorf("Values = %v", o.Values())
 	}
-	if !o.IsGlobal() {
-		t.Error("option should be global after SetGroup(Global)")
+	if o.Group() != "Board" {
+		t.Errorf("Group = %q, want Board", o.Group())
+	}
+	if o.IsGlobal() {
+		t.Error("SetGroup(Board) on local option must not mark option global")
 	}
 }
 
-func TestOptionOnApplyStored(t *testing.T) {
-	called := false
-	fn := func(ctx *ConfigContext, val any) {
-		called = true
+func TestOptionGlobalDecoupledFromGroup(t *testing.T) {
+	for _, reserved := range []string{"Global", "global", " GLOBAL "} {
+		expectBuildScriptError(t, func() {
+			RunScriptSafe("strictpkg", func() {
+				(&Option{name: "x"}).SetGroup(reserved)
+			})
+		}, "SetGroup")
 	}
-	o := (&Option{name: "x"}).SetOnApply(fn)
-	if o.OnApply() == nil {
-		t.Fatal("OnApply should not be nil")
+
+	ctx := NewConfigContext("strictpkg")
+	g := ctx.GlobalOption("x")
+	if !g.IsGlobal() || g.Group() != "" {
+		t.Fatalf("GlobalOption(x): IsGlobal=%v Group=%q, want true/empty", g.IsGlobal(), g.Group())
 	}
-	o.OnApply()(nil, true)
-	if !called {
-		t.Error("OnApply callback not invoked")
+	g.SetGroup("Board")
+	if !g.IsGlobal() || g.Group() != "Board" {
+		t.Fatalf("GlobalOption(x).SetGroup(Board): IsGlobal=%v Group=%q, want true/Board", g.IsGlobal(), g.Group())
 	}
+
+	expectBuildScriptError(t, func() {
+		RunScriptSafe("strictpkg", func() {
+			g.SetGroup("Global")
+		})
+	}, "SetGroup")
 }
 
 func TestOptionShowIfAndRange(t *testing.T) {

@@ -13,7 +13,7 @@ func newGlobalModel(t *testing.T, toolchainName string, configure func(ctx *api.
 	t.Helper()
 	cfg := api.NewConfigContext("root")
 	configure(cfg)
-	model := testModel(mkSources("app"), nil, nil, map[string]map[string]any{}, "/w", toolchainName, cfg.GetOptions(), nil, nil)
+	model := testModel(mkSources("app"), nil, nil, map[string]map[string]any{}, "/w", toolchainName, api.BindConfigOptions(cfg), nil, nil)
 	model.selectedPkg = GlobalPkgName
 	model.buildOptionItems()
 	return &model
@@ -71,7 +71,7 @@ func TestDisplayDefaultsFillUnsetGlobalOptions(t *testing.T) {
 func TestDisplayDefaultsIgnoreStoredEmptyValues(t *testing.T) {
 	cfg := api.NewConfigContext("root")
 	cfg.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
-	model := testModel(mkSources("app"), nil, nil, map[string]map[string]any{}, "/w", "arm-toolchain", cfg.GetOptions(), map[string]any{api.TargetTripleOptionName: ""}, nil)
+	model := testModel(mkSources("app"), nil, nil, map[string]map[string]any{}, "/w", "arm-toolchain", api.BindConfigOptions(cfg), map[string]any{api.TargetTripleOptionName: ""}, nil)
 	model.selectedPkg = GlobalPkgName
 	model.buildOptionItems()
 	model.sess().SetPorts(config.Ports{

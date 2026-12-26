@@ -17,7 +17,7 @@ p.OnConfig(func(ctx *api.ConfigContext) {
 
 - **Advanced options (`SetAdvanced(true)`)**: Display tier only. The TUI hides unmodified default-valued advanced options by default (toggle via header/in-list controls or press `a`; explicitly configured values stay visible), while CLI `--set`, `configs/*.json`, and `OnConfigureDeps` always allow overriding them.
 - **Container-internal options (`SetInternal(true)`)**: May only be configured or read within the same container (e.g. via `OnConfigureDeps`). External consumers cannot set them in `configs/*.json`, CLI `--set`, `OnConfigureDeps`, or cross-package reads, and the TUI workbench hides them. `GlobalOption` cannot be marked internal.
-- **Strict accessors**: In script contexts, reading an unknown option or using an accessor that mismatches the option's type is a build error. Options must be declared in `OnConfig`; declaring options in `OnBuild`/`OnInstall`/`OnClean` is a build error.
+- **Strict accessors**: In script contexts, reading an unknown option or using an accessor that mismatches the option's type is a build error. Options must be declared at top-level `OnConfig`; `BuildContext`, `DepConfigContext`, `CleanContext`, and `ActionContext` expose read-only value accessors only.
 
 ## Multiple Project Configurations
 
@@ -39,7 +39,7 @@ vmake config check --all           # Validate all tracked configurations
 
 ## Finding and changing an option
 
-Use `vmake inspect --no-targets` to discover all units, or select a unit with `--unit app`. In `data` (or each `data.units[]`), match `packages[]` by `name` and check `needed`. Read `options[key]` for the effective value and `optionDefs[key].values` for choices when present. A definition with `group: "Global"` belongs to the unit's `global` and `globalOptionDefs` tables. Address that key without a package prefix, e.g. `@app:level`. See [references/inspect.md](inspect.md).
+Use `vmake inspect --no-targets` to discover all units, or select a unit with `--unit app`. In `data` (or each `data.units[]`), match `packages[]` by `name` and check `needed`. Read `options[key]` for the effective value and `optionDefs[key].values` for choices when present. Global options live in the unit's `global` and `globalOptionDefs` tables (`group` is optional and defaults to `""`, never `"Global"`). Address a global key without a package prefix, e.g. `@app:level`. See [references/inspect.md](inspect.md).
 
 Choose the command for the intended scope. These examples are alternatives.
 
@@ -74,17 +74,17 @@ In the editor use `i` for conditions, `v` to switch views, `Enter` to expand or 
 - **Option names**: Use ASCII letters, digits, `_`, and `-` (legacy `+` also normalizes to `_`). The derived `CONFIG_<NAME>` must be a valid C identifier; spaces, quotes, `#`, newlines, `/`, and `:` are rejected by `Option`/`ValidateOption`.
 - **`SetMacroName(name)`**: Overrides the emitted macro name on both `Option` and `GlobalOption`. A fixed name must be a valid C identifier. A template must start with an identifier and contain at most one `%s`/`%v` with identifier characters only (for example `SetMacroName("CONFIG_%s")` or `SetMacroName("PY32F539xx%s")`); whitespace, `#`, quotes, newlines, extra `%`, and unsafe symbols are rejected. The default, all declared choice values, and runtime values must render to valid C identifiers (for example `PREFIX%s` with `M-1` or `a b` fails), and invalid templates/values fail declaration, config validation, or generation without writing `autoconf.h` or emitting bad `-D` flags.
 - **String macro escaping**: String values are emitted as one C string literal in both `-D` and `#define`: `\`→`\\`, `"`→`\"`, newline→`\n`, CR→`\r`, tab→`\t`, and other control bytes use three-digit octal escapes (NUL→`\000`); trigraph sequences are broken. Values cannot inject a raw newline or an extra `#define`. Choice values like `arm-cortex` still emit `CONFIG_ARCH="arm-cortex"` and `CONFIG_ARCH_ARM_CORTEX=1`; slash-separated legacy IDs like `puya/py32f539/hl/hlt53-k137` normalize `-`/`+`/`/` to `_` in the derived selector macro only. Choice values whose suffix contains any other non-identifier character (space, quote, `#`, newline, NUL/control, `.`) are rejected at declaration/config/generation. `SetMacroName` templates are not sanitized and reject a slash in the rendered macro name.
-- **Cross-package config propagation**: `ctx.ImportConfig("//chip")` + `ctx.GenerateConfigDefines()` merges `"//chip"`'s options into the current package's generated `-D` defines; add `GenerateConfigHeader()` for `autoconf.h`. `ctx.SyncConfigDefines("//chip")` is the defines-only shorthand and does not enable `autoconf.h`. No export declaration is needed in `"//chip"`. Never include `autoconf.h` from public headers.
+- **Cross-package config propagation**: `ctx.GenerateConfigDefines("//chip")` merges `"//chip"`'s options into the current package's generated `-D` defines; `ctx.GenerateConfigHeader("//chip")` merges them into `generated/autoconf.h` (multiple canonical package IDs may be passed). No export declaration is needed in `"//chip"`. Never include `autoconf.h` from public headers.
 
 ## Global Flags & Build Axes
 
-Use `SetOnApply` in `OnConfig` when an option must set workspace-wide flags (`AddGlobalCFlags`, `AddGlobalCxxFlags`, `AddGlobalLdFlags`, `AddGlobalLinks`, `AddGlobalDefines`). Keep the callback idempotent. It runs after option collection and can run again for needed packages after dependency filtering.
+Use `ctx.When(cond, func(ctx *api.ConfigContext) { ... })` in `OnConfig` when an option condition must set workspace-wide flags (`AddGlobalCFlags`, `AddGlobalCxxFlags`, `AddGlobalLdFlags`, `AddGlobalLinks`, `AddGlobalDefines`). VMake records the declarative flag rules once and evaluates them against resolved option values for needed packages after dependency filtering.
 
 ```go
-ctx.GlobalOption("board_rev").SetDefault("revB").SetValues("revA", "revB").
-    SetOnApply(func(ctx *api.ConfigContext, val any) {
-        ctx.AddGlobalDefines("BOARD_REV_" + strings.ToUpper(val.(string)))
-    })
+ctx.GlobalOption("board_rev").SetDefault("revB").SetValues("revA", "revB")
+ctx.When(api.Eq("board_rev", "revB"), func(ctx *api.ConfigContext) {
+    ctx.AddGlobalDefines("BOARD_REV_B")
+})
 ```
 
 Build mode is three independent built-in global options (no `mode` preset, no `--mode` flag):
@@ -96,7 +96,7 @@ Build mode is three independent built-in global options (no `mode` preset, no `-
 | `assertions` | `on`, `off` | `on` | `off` emits `NDEBUG` (assert disabled) |
 
 - Defaults produce an unoptimized debug build (`-O0 -g`, no `NDEBUG`). A release-style build is `--set optimization=2 --set assertions=off`; `-O2 -g` is `--set optimization=2`; `-Os` is `--set optimization=s`. `NDEBUG` is the only assertion macro VMake owns (`-DDEBUG` is user-defined via `AddDefines`).
-- **Flag merge order**: private target → build axes → global (`AddGlobal*`) → public target / propagated `AddPublic*`. A global `-O` overrides the axis level, while `AddPublicCFlags` can still override the global flag. `AddGlobal*` calls from `SetOnApply` are buffered per package and applied only to packages that survive `FilterDeps`.
+- **Flag merge order**: private target → build axes → global (`AddGlobal*`) → public target / propagated `AddPublic*`. A global `-O` overrides the axis level, while `AddPublicCFlags` can still override the global flag. `AddGlobal*` calls from `OnConfig` (including `ctx.When`) are buffered per package and applied only to packages that survive `FilterDeps`.
 - **Axis scope**: Move `entries.<pkg>.options.optimization` to `global.options.optimization`, or use `vmake build -s optimization=2` for one invocation.
 - **BuildKey & CMake**: The axes are BuildKey material (`opt=0;dbg=on;assert=on`) for ordinary packages, so changing one rebuilds them; host packages use the fixed host axes (`opt=2;dbg=off;assert=on`) and do not rotate. The axes also map to CMake build types (`Debug`, `Release`, `MinSizeRel`, `RelWithDebInfo`); use `SetCMakeBuildType` when a combination cannot be expressed by those four presets. Put repeatable profiles in `configs/*.json` (`vmake build -c release`).
 
@@ -109,16 +109,16 @@ Build mode is three independent built-in global options (no `mode` preset, no `-
 
 ## Cross-Package Option Reads
 
-In `OnBuild` (including `Target.SetBuildFunc` closures capturing `BuildContext`) and `OnConfigureDeps`, `ctx.Bool/String/Int`, `ctx.If`, `ctx.Select`, and `ctx.When*` accept `<pkg>:<option>` (canonical package ID before `:`, option name after `:`). Cross-package reads are unavailable in `OnConfig`, `OnApply`, `OnInstall`, and `OnClean`.
+In `OnBuild`, `SetBuildFunc` (`ActionContext`), and `OnConfigureDeps`, `ctx.Bool`, `ctx.String`, `ctx.Int`, and `ctx.Matches` (and `act.*`) accept `<pkg>:<option>` (canonical package ID before `:`, option name after `:`). Cross-package reads are unavailable in `OnClean`, and declarative `Condition` consumers (`ConfigContext.When`/`RejectIf`, `Option.SetShowIf`, `Package.AddRequiresIf`/`AddSourceRequiresIf`) accept package-local or declared-global options only (`ConfigContext` in `OnConfig` has no value readers).
 
-- **Value precedence**: owner's entry override → `OnConfigureDeps`-derived default → declared default → global fallback (not a value derived inside the owner's `SetOnApply`/`OnBuild`).
+- **Value precedence**: owner's entry override → `OnConfigureDeps`-derived default → declared default → global fallback (not a value derived inside the owner's `OnBuild`). Calling `ctx.SetDefault(depPkg, option, val)` in `OnConfigureDeps` is immediately visible to subsequent `ctx.Bool("<depPkg>:<option>")` / `String` / `Int` / `Matches` reads in `OnConfigureDeps` when that option was not explicitly overridden.
 - A package-qualified read of a global option (e.g. `"//firmware:chip"`) does not make it a package option. `target_os`/`target_triple` resolve even when no package declares them.
 - Unknown packages/options, type mismatches, and malformed references are build errors.
 - A composite condition is not a single option: read every participating option or publish a derived value from the owner. Do not infer options from `ctx.GlobalCFlags()` or generated `-D` flags.
 
 ## Default Build Flags & Removing Flags
 
-The built-in `host` toolchain seeds `SetDefaultFlags` with `api.DefaultBuildFlags("host", target_os)`:
+The built-in `host` toolchain seeds `SetDefaultFlags` with host compile/link defaults (inspectable inside `SetBuildFunc` via `act.DefaultCFlags()`, `act.DefaultCxxFlags()`, and `act.DefaultLdFlags()`):
 
 - **C**: `-Wall -Wextra -Werror`, `-Wstrict-prototypes -Wmissing-prototypes -Wmissing-declarations -Wold-style-definition -Wundef -Werror-implicit-function-declaration`, `-Wformat=2 -Wshadow`, `-ffunction-sections -fdata-sections`, `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2` (not Windows/macOS), `-fno-strict-aliasing -fno-common -fPIC`.
 - **C++**: same base plus `-Wnon-virtual-dtor -Woverloaded-virtual -Wundef` instead of the C-only prototype warnings.
@@ -127,7 +127,7 @@ The built-in `host` toolchain seeds `SetDefaultFlags` with `api.DefaultBuildFlag
 VMake also adds `-MMD -MP` for header dependency tracking; do not duplicate it. Each new `ctx.Target(name)` copies the current `SetDefaultFlags` into its own private `CFlags`/`CxxFlags`/`LdFlags` slices.
 
 - **Package-wide replacement**: call `ctx.SetDefaultFlags(cflags, cxxflags, ldflags)` before creating targets to replace the defaults copied into targets created afterwards.
-- **Per-target removal (`Remove*Flags`)**: strip specific default or previously added flags from one target without wiping all defaults using `t.RemoveCFlags(...)`, `t.RemoveCxxFlags(...)`, `t.RemoveLdFlags(...)` (private slices) or `t.RemovePublicCFlags(...)`, `t.RemovePublicCxxFlags(...)`, `t.RemovePublicLdFlags(...)` (that target's own public slices). Each takes variadic `...any` (strings or `[]string`, e.g. `ctx.If(...)`), performs immediate **exact-match** deletion, and returns `*Target` (or append a later flag with `AddCFlags`/`AddCxxFlags`/`AddLdFlags`, e.g. `-Wno-shadow`):
+- **Per-target removal (`Remove*Flags`)**: strip specific default or previously added flags from one target without wiping all defaults using `t.RemoveCFlags(...)`, `t.RemoveCxxFlags(...)`, `t.RemoveLdFlags(...)` (private slices) or `t.RemovePublicCFlags(...)`, `t.RemovePublicCxxFlags(...)`, `t.RemovePublicLdFlags(...)` (that target's own public slices). Each takes variadic `...string` (spread slices with `flags...`), performs immediate **exact-match** deletion, and returns `*Target` (or append a later flag with `AddCFlags`/`AddCxxFlags`/`AddLdFlags`, e.g. `-Wno-shadow`):
 
 ```go
 t := ctx.Target("legacy").SetKind(api.TargetBinary).
@@ -136,4 +136,4 @@ t.RemoveCFlags("-Werror", "-Wmissing-prototypes").
     RemoveLdFlags("-pie")
 ```
 
-- **Scope limits**: `Remove*Flags` only mutates that target's own private or public flag slice. It cannot remove build-axis flags (`optimization`/`debug_info`/`assertions`), `SetDefaultVisibilityHidden` flags, global flags (`AddGlobal*` or toolchain globals), or `AddPublic*Flags` propagated from dependencies — those are appended by the scheduler during build resolution. `ConfigContext` has no `RemoveGlobal*` API; gate global flags inside `SetOnApply` or move target-specific flags to `AddPublic*` / target flags instead.
+- **Scope limits**: `Remove*Flags` only mutates that target's own private or public flag slice. It cannot remove build-axis flags (`optimization`/`debug_info`/`assertions`), `SetDefaultVisibilityHidden` flags, global flags (`AddGlobal*` or toolchain globals), or `AddPublic*Flags` propagated from dependencies — those are appended by the scheduler during build resolution. `ConfigContext` has no `RemoveGlobal*` API; gate global flags inside `ctx.When(...)` in `OnConfig` or move target-specific flags to `AddPublic*` / target flags instead.

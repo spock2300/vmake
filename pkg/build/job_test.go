@@ -93,11 +93,28 @@ func TestBuildJobSingleSchedulerSharesCachesAcrossProfiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	genRuns := 0
-	hostCtx := api.NewBuildContext("//host", nil)
-	hostCtx.Generate(func() error {
-		genRuns++
-		return nil
+	hostPkg := api.BindNewTestPackage("//host", "")
+	hostPkg.OnBuild(func(ctx *api.BuildContext) {
+		ctx.GenerateFile("gen.txt", func() ([]byte, error) {
+			genRuns++
+			return []byte("ok\n"), nil
+		})
 	})
+	hostRes, err := api.BindEvalBuild(api.BindBuildInput{
+		WorkDir: dir,
+		Facts: api.BindPhaseFacts{
+			Phase:     api.BindPhaseBuild,
+			Name:      "//host",
+			Package:   hostPkg,
+			Dirs:      api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build-host")},
+			Platform:  api.Platform{OS: runtime.GOOS},
+			Toolchain: baseTC,
+		},
+	})
+	if err != nil {
+		t.Fatalf("BindEvalBuild: %v", err)
+	}
+	hostCtx := hostRes.Ctx
 	dirs := map[string]*api.PkgDirs{
 		"//host": {SourceDir: dir, BuildDir: filepath.Join(dir, "build-host")},
 		"//app":  {SourceDir: dir, BuildDir: filepath.Join(dir, "build-app")},

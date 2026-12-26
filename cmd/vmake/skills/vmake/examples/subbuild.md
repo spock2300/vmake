@@ -26,16 +26,17 @@ func Main(p *api.Package) {
     p.OnBuild(func(ctx *api.BuildContext) {
         genHeader := ctx.BuildPath("output", "generated.h")
         gen := ctx.Target("gen").
-            SetKind(api.TargetVoid).
-            AddOutputs(genHeader).
-            SetBuildFunc(func(p *api.Package) error {
-                if err := os.MkdirAll(filepath.Dir(genHeader), 0755); err != nil {
+            SetKind(api.TargetVoid)
+        codegenBin := gen.UseTargetOutput("//tools:codegen")
+        gen.AddOutputs(genHeader).
+            SetBuildFunc(func(act *api.ActionContext) error {
+                outPath := act.BuildPath("output", "generated.h")
+                if err := os.MkdirAll(filepath.Dir(outPath), 0755); err != nil {
                     return err
                 }
-                ctx.Run(ctx.TargetOutput("//tools:codegen"), genHeader)
+                act.Run(codegenBin, outPath)
                 return nil
             })
-        gen.UseTargetOutput("//tools:codegen")
 
         ctx.Target("app").
             SetKind(api.TargetBinary).
@@ -74,10 +75,10 @@ func Main(p *api.Package) {
 
 ## Read-only queries
 
-`vmake inspect`, `query`, `deps graph|why|check` and `check-symbols` run
+`vmake inspect`, `deps graph|check`, and `check-symbols` run
 `OnConfig`/`OnBuild` with the restricted read-only interpreter, so the
 `SetBuildFunc` code above is declared but never executed during queries. Keep
-writes and commands inside `SetBuildFunc` (or deferred generators/`OnInstall`)
+writes and commands inside `SetBuildFunc` (or deferred generators/`OnClean`)
 rather than directly in `OnBuild`; query violations fail with
 `read-only inspection`. This is a capability limit, not an OS sandbox.
 

@@ -402,7 +402,7 @@ func formatDefine(e configEntry) (string, bool) {
 	}
 }
 
-func (o *Option) MacroDefines(val any) ([]string, error) {
+func (o *Option) macroDefines(val any) ([]string, error) {
 	if o == nil {
 		return nil, fmt.Errorf("option is nil")
 	}

@@ -41,7 +41,7 @@ func (s *sourceStage) preparePackageWorkspace(name string) error {
 
 func (s *sourceStage) resolveActiveSrcDir(name string, node *resolver.PackageNode, dirs api.PkgDirs, spec repo.SourceSpec) (string, error) {
 	current := s.srcCodeDirs[name]
-	if !node.HasOwnGit() {
+	if !node.HasOwnGit() && !node.IsRegistry() {
 		if node.IsLocal() {
 			return current, nil
 		}
@@ -96,10 +96,14 @@ func (s *sourceStage) selectPackageSourceRoot(name string) error {
 }
 
 func (s *sourceStage) resolvePackageSourceVersion(name string, node *resolver.PackageNode) (string, string, string, error) {
+	return resolvePackageSourceVersion(s.rc.ctx, name, node)
+}
+
+func resolvePackageSourceVersion(ctx *RuntimeContext, name string, node *resolver.PackageNode) (string, string, string, error) {
 	if node == nil || !node.HasOwnGit() {
 		return "", "", "", nil
 	}
-	decision := s.rc.ctx.lockQuery().Sources().Decide(name, "", "")
+	decision := ctx.lockQuery().Sources().Decide(name, "", "")
 	if decision.Provenance == resolver.ProvenanceTargetCommit {
 		return "", decision.Commit, decision.Commit, nil
 	}
@@ -109,7 +113,8 @@ func (s *sourceStage) resolvePackageSourceVersion(name string, node *resolver.Pa
 		return "", "", "", err
 	}
 
-	if len(node.Pkg.Versions()) == 0 {
+	versions := api.BindPackageVersions(node.Pkg)
+	if len(versions) == 0 {
 		if decision.Provenance == resolver.ProvenanceTargetVersion || decision.Provenance == resolver.ProvenanceConfigPin {
 			return "", "", "", fmt.Errorf("package %s declares no versions; specify a 40-character commit SHA instead of %q", name, decision.Version)
 		}
@@ -125,7 +130,7 @@ func (s *sourceStage) resolvePackageSourceVersion(name string, node *resolver.Pa
 	pin := ""
 	switch decision.Provenance {
 	case resolver.ProvenanceTargetVersion, resolver.ProvenanceConfigPin:
-		if _, exists := node.Pkg.Versions()[decision.Version]; !exists {
+		if _, exists := versions[decision.Version]; !exists {
 			if decision.FromTarget {
 				return "", "", "", fmt.Errorf("requested version %s for %s not found in declared versions", decision.Version, name)
 			}
@@ -148,11 +153,11 @@ func (s *sourceStage) resolvePackageSourceVersion(name string, node *resolver.Pa
 	if pin != "" {
 		constraints = append(constraints, "="+pin)
 	}
-	version, err := node.Pkg.SelectVersionMulti(constraints)
+	version, err := api.BindPackageSelectVersionMulti(node.Pkg, constraints)
 	if err != nil {
 		return "", "", "", fmt.Errorf("select source version for %s: %w", name, err)
 	}
-	ref := node.Pkg.GetRef(version)
+	ref := api.BindPackageGetRef(node.Pkg, version)
 	if ref == "" {
 		return "", "", "", fmt.Errorf("source version %s for %s has no git ref", version, name)
 	}

@@ -304,6 +304,29 @@ func RunWithEnvContext(ctx context.Context, dir string, env map[string]string, n
 	return nil
 }
 
+func RunStdoutWithEnvContext(ctx context.Context, dir string, env map[string]string, name string, args ...string) (string, error) {
+	cmd := buildCmd(ctx, name, args, dir, env)
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &outBuf
+	if quiet {
+		cmd.Stderr = &errBuf
+	} else {
+		cmd.Stderr = io.MultiWriter(errWriter(), &errBuf)
+	}
+	err := cmd.Run()
+	if err != nil && ctx != nil && ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		errText := strings.TrimSpace(errBuf.String())
+		if errText != "" {
+			return "", fmt.Errorf("%s: %w\n%s", FormatCommandLine(name, args), err, errText)
+		}
+		return "", fmt.Errorf("%s: %w", FormatCommandLine(name, args), err)
+	}
+	return outBuf.String(), nil
+}
+
 func ResolveProgram(dir string, env map[string]string, name string) (string, error) {
 	cmd := buildCmd(nil, name, nil, dir, env)
 	if cmd.Err != nil {

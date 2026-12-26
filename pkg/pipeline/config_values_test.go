@@ -16,7 +16,7 @@ func TestDisplayPackageValuesProjection(t *testing.T) {
 	options.GlobalOption("board").SetType(api.OptionChoice).SetDefault("evb").SetValues("evb", "custom")
 	options.Option("count").SetType(api.OptionInt).SetDefault(3)
 	options.Option("label").SetType(api.OptionString).SetDefault("default")
-	allOptions := map[string]map[string]*api.Option{"app": options.GetOptions()}
+	allOptions := map[string]map[string]*api.Option{"app": api.BindConfigOptions(options)}
 
 	cfg := emptyConfig()
 	cfg.Global.Options = map[string]any{"board": "custom"}
@@ -60,28 +60,35 @@ func TestApplyGlobalValuesUsesChipTargetDefaults(t *testing.T) {
 	}
 }
 
-func TestOnApplySeesResolvedValues(t *testing.T) {
+func TestWhenSeesResolvedValues(t *testing.T) {
 	root := t.TempDir()
 	r := resolver.NewResolver(nil, root)
 	r.Graph().Order = []string{"//app"}
 	node := resolver.NewPackageNode("//app", "//", "app", resolver.SourceKindLocal,
-		buildscript.NewSource("//app", filepath.Join(root, "build.go"), root, api.SourceLocal),
-		api.NewPackage().SetName("//app"))
+		buildscript.NewSource("//app", filepath.Join(root, "build.go"), root, false),
+		api.BindNewTestPackage("//app", ""))
 	r.Graph().Packages["//app"] = node
 
-	var seenOptimization, seenToolchain, seenOS, seenTriple string
+	cfg := emptyConfig()
+	wantTC := ResolveToolchainName(cfg, "", "")
 	node.Pkg.OnConfig(func(ctx *api.ConfigContext) {
 		ctx.SetChipProfile(api.ChipProfile{Name: "chip", TargetOS: "none", TargetTriple: "arm-none-eabi"})
-		ctx.Option("probe").SetType(api.OptionString).SetDefault("").
-			SetOnApply(func(applyCtx *api.ConfigContext, _ any) {
-				seenOptimization = applyCtx.String(api.OptimizationOptionName)
-				seenToolchain = applyCtx.String(api.ToolchainOptionName)
-				seenOS = applyCtx.String(api.TargetOSOptionName)
-				seenTriple = applyCtx.String(api.TargetTripleOptionName)
-			})
+		ctx.GlobalOption(api.TargetOSOptionName).SetType(api.OptionString)
+		ctx.GlobalOption(api.TargetTripleOptionName).SetType(api.OptionString)
+		ctx.When(api.Eq(api.OptimizationOptionName, "0"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DSEEN_OPT=0")
+		})
+		ctx.When(api.Eq(api.ToolchainOptionName, wantTC), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DSEEN_TC=1")
+		})
+		ctx.When(api.Eq(api.TargetOSOptionName, "none"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DSEEN_OS=none")
+		})
+		ctx.When(api.Eq(api.TargetTripleOptionName, "arm-none-eabi"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-DSEEN_TRIPLE=arm-none-eabi")
+		})
 	})
 
-	cfg := emptyConfig()
 	ctx := &RuntimeContext{
 		Resolver: r,
 		DepGraph: r.Graph(),
@@ -90,16 +97,10 @@ func TestOnApplySeesResolvedValues(t *testing.T) {
 	if err := Configure(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if seenOptimization != "0" {
-		t.Errorf("OnApply optimization = %q, want 0", seenOptimization)
-	}
-	if want := ResolveToolchainName(cfg, "", ""); seenToolchain != want {
-		t.Errorf("OnApply toolchain = %q, want %q", seenToolchain, want)
-	}
-	if seenOS != "none" {
-		t.Errorf("OnApply target_os = %q, want none", seenOS)
-	}
-	if seenTriple != "arm-none-eabi" {
-		t.Errorf("OnApply target_triple = %q, want arm-none-eabi", seenTriple)
+	gotFlags := ctx.ruleGlobalFlags["//app"].CFlags
+	for _, want := range []string{"-DSEEN_OPT=0", "-DSEEN_TC=1", "-DSEEN_OS=none", "-DSEEN_TRIPLE=arm-none-eabi"} {
+		if !contains(gotFlags, want) {
+			t.Errorf("When rule global CFlags = %v, missing %q", gotFlags, want)
+		}
 	}
 }

@@ -31,7 +31,7 @@ import (
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("app").SetKind(api.TargetBinary).
-			AddCFlags(helper.Flags())
+			AddCFlags(helper.Flags()...)
 	})
 }
 `), 0644); err != nil {
@@ -76,7 +76,7 @@ func loadTargetFlags(t *testing.T, src Source) []string {
 func TestLocalImportInBuildScript(t *testing.T) {
 	root := t.TempDir()
 	writeLocalImportProject(t, root, "local")
-	src, err := LoadPackageSource(root, api.LocalContainerID, "", api.SourceLocal)
+	src, err := LoadPackageSource(root, api.LocalContainerID, "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestRemoteSourceUsesItsOwnModuleRoot(t *testing.T) {
 		Name:   "test/remote",
 		Path:   filepath.Join(remote, "build.go"),
 		Dir:    remote,
-		Origin: api.SourceRemote,
+		Remote: true,
 		Repo:   "test",
 		Commit: "deadbeef",
 	}

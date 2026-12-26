@@ -1,6 +1,6 @@
 # Example: Embedded RTOS & KConfig Firmware
 
-Demonstrates two embedded patterns: (1) bare-metal/RTOS firmware with `ChipProfile`, dependency linker scripts, global section flags, post-link HEX/BIN/Size, and `AddBinHeader`; and (2) KBuild/KConfig firmware components (U-Boot/Linux/BusyBox) using `ctx.EnsureConfig` and `ctx.Make`.
+Demonstrates two embedded patterns: (1) bare-metal/RTOS firmware with `ChipProfile`, named linker-script target outputs, global section flags, post-link HEX/BIN/Size, and `AddBinHeader`; and (2) KBuild/KConfig firmware components (U-Boot/Linux/BusyBox) using `act.EnsureConfig` and `act.Make`.
 
 ## 1. Chip BSP Package (`chip/build.go`)
 
@@ -19,19 +19,19 @@ func Main(p *api.Package) {
 		})
 		ctx.Option("chip_model").
 			SetDefault("sim_v1").
-			SetValues("sim_v1", "sim_v2").
-			SetOnApply(func(ctx *api.ConfigContext, val any) {
-				ctx.AddGlobalCFlags("-ffunction-sections", "-fdata-sections")
-				ctx.AddGlobalLdFlags("-Wl,--gc-sections")
-				ctx.SetProvidedLinkerScript("linker/sim.ld")
-			})
+			SetValues("sim_v1", "sim_v2")
+		ctx.When(api.In("chip_model", "sim_v1", "sim_v2"), func(ctx *api.ConfigContext) {
+			ctx.AddGlobalCFlags("-ffunction-sections", "-fdata-sections")
+			ctx.AddGlobalLdFlags("-Wl,--gc-sections")
+		})
 	})
 
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("chip").
 			SetKind(api.TargetStatic).
 			AddFiles("src/*.c").
-			AddPublicIncludes("include")
+			AddPublicIncludes("include").
+			AddNamedOutput("linker_script", "linker/sim.ld")
 	})
 }
 ```
@@ -51,16 +51,16 @@ func Main(p *api.Package) {
 		verHdr := ctx.WriteBuildFile("generated/version.h", "#define FW_VER \"1.0.0\"\n")
 		_ = verHdr
 
-		ctx.Target("firmware").
+		t := ctx.Target("firmware").
 			SetKind(api.TargetBinary).
 			AddFiles("src/*.c", "src/*.S").
 			AddIncludes("include", ctx.BuildPath("generated")).
 			AddDeps("//chip:*").
-			UseDependencyLinkerScript().
 			AddBinHeader("assets/logo.bin").
 			AddPostLinkHex().
 			AddPostLinkBin().
 			AddPostLinkSize()
+		t.SetLinkerScript(t.UseTargetOutput("//chip:chip", "linker_script"))
 	})
 }
 ```
@@ -88,13 +88,12 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("uboot").
 			SetKind(api.TargetVoid).
-			SetBuildFunc(func(pkg *api.Package) error {
-				srcDir := ctx.SourceDir()
-				ctx.EnsureConfig(srcDir)
-				if err := ctx.Make("-C", filepath.ToSlash(srcDir)); err != nil {
-					return err
-				}
-				return ctx.Make("-C", filepath.ToSlash(srcDir), "DESTDIR="+filepath.ToSlash(ctx.BuildDir()), "install")
+			SetBuildFunc(func(act *api.ActionContext) error {
+				srcDir := act.SourceDir()
+				act.EnsureConfig(srcDir)
+				act.Make("-C", filepath.ToSlash(srcDir))
+				act.Make("-C", filepath.ToSlash(srcDir), "DESTDIR="+filepath.ToSlash(act.BuildDir()), "install")
+				return nil
 			})
 	})
 }
@@ -110,10 +109,10 @@ vmake build --tests --toolchain arm-none-eabi   # Cross test binaries compile wi
 
 ## Key Points
 
-- **`ChipProfile`**: Only chip packages surviving `FilterDeps` participate in toolchain/target selection; declare CPU flags (`-mcpu`, `-mthumb`, `--specs`) in `OnConfig`/`SetOnApply` because toolchain manifests never carry CPU flags.
+- **`ChipProfile`**: Only chip packages surviving `FilterDeps` participate in toolchain/target selection; declare CPU flags (`-mcpu`, `-mthumb`, `--specs`) in `OnConfig` (or gated via `ctx.When(...)`) because toolchain manifests never carry CPU flags.
 - **Section GC**: Put `-ffunction-sections`/`-fdata-sections` in global flags so dependency static archives are also compiled with section splitting before `--gc-sections` links them.
-- **Linker scripts & post-link**: `UseDependencyLinkerScript()` resolves from own package first, then dependencies (same-depth ambiguity is an error). `AddPostLinkBin`/`AddPostLinkHex` auto-register named outputs `"bin"`/`"hex"` for downstream `UseTargetOutput(...)`.
-- **KConfig**: Presets are make target names; call `ctx.EnsureConfig(ctx.SourceDir())` inside `SetBuildFunc` before `ctx.Make(...)` (pass forward-slash absolute paths via `filepath.ToSlash`). `SetConfigPath` must stay inside `SrcDir()` after symlink resolution (escapes/loops are rejected); for built-in `SetRoot` trees, the root `Kconfig` and `source` files must also stay inside the Repo root, and `$(shell,...)` is disabled until `SetAllowShell(true)` and defaults to a 30s `SetShellTimeout(d)` with minimal child env.
+- **Linker scripts & post-link**: Publish a BSP linker script with `AddNamedOutput("linker_script", path)` and wire it into a binary via `t.SetLinkerScript(t.UseTargetOutput("//chip:chip", "linker_script"))` (or pass a package-local path directly to `SetLinkerScript`). `AddPostLinkBin`/`AddPostLinkHex` auto-register named outputs `"bin"`/`"hex"` for downstream `UseTargetOutput(...)`.
+- **KConfig**: Presets are make target names; call `act.EnsureConfig(act.SourceDir())` inside `SetBuildFunc` before `act.Make(...)` (pass forward-slash absolute paths via `filepath.ToSlash`). `SetConfigPath` must stay inside the KConfig source directory (`SourceDir()` or `SetSrcDir`) after symlink resolution (escapes/loops are rejected); for built-in `SetRoot` trees, the root `Kconfig` and `source` files must also stay inside the Repo root, and `$(shell,...)` is disabled until `SetAllowShell(true)` and defaults to a 30s `SetShellTimeout(d)` with minimal child env.
 - **Unreferenced archive symbols (ISRs/init hooks)**: See `references/gotchas.md` for static archive pull-in behavior.
 
 ## See Also

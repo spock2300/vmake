@@ -42,7 +42,7 @@ func nativeTestSchedulerWithSession(t *testing.T, dir string, session *Session, 
 		t.Fatal(err)
 	}
 	dirs := api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}
-	pkg := api.NewPackage().SetName("p")
+	pkg := api.BindNewTestPackage("p", "")
 	return makeTestScheduler(testSchedulerSpec{
 		Graph:     graph,
 		Toolchain: tc,
@@ -163,7 +163,7 @@ func TestNativeCompileSignatureTracksOrderEnvironmentAndContent(t *testing.T) {
 	}
 	t.Setenv("CPATH", filepath.Join(dir, "a"))
 	makeTarget := func(flags ...string) *api.Target {
-		return makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c").AddCFlags(flags)
+		return makeTargetWithDeps("app").SetKind(api.TargetBinary).AddFiles("main.c").AddCFlags(flags...)
 	}
 	target := makeTarget("-DVALUE=1", "-UVALUE", "-DVALUE=2", "-DVALUE=1")
 	s := nativeTestScheduler(t, dir, target)

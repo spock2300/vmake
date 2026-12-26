@@ -24,14 +24,16 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 		return false, err
 	}
 	target := resolved.Node.Target
-	if len(target.PostLinkDeps()) > 0 && len(target.PostLinkSteps()) == 0 {
+	if len(api.BindTargetPostLinkDeps(target)) > 0 && len(api.BindTargetPostLinkSteps(target)) == 0 {
 		return false, fmt.Errorf("target %s: AddPostLinkDeps requires at least one post-link step (use AddInputs/AddOutputs for TargetVoid incremental tracking)", resolved.Node.FullName)
 	}
 	if actions := api.BindTargetExternalActions(target); len(actions) > 0 {
 		return s.finalizeExternalActions(resolved, pkgInfo, actions)
 	}
 	if target.Kind() == api.TargetVoid {
-		if len(target.Inputs()) > 0 || len(target.Outputs()) > 0 {
+		hasInputs := len(target.Inputs()) > 0
+		hasOutputs := len(target.Outputs()) > 0 || len(api.BindTargetPostLinkOutputs(target)) > 0
+		if (hasInputs && hasOutputs) || (api.BindTargetHasExplicitInputs(target) && !hasOutputs) {
 			return s.finalizeIncrementalVoid(resolved, pkgInfo, nil)
 		}
 		if err := s.buildVoidTarget(resolved); err != nil {
@@ -41,6 +43,9 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 			return false, err
 		}
 		if err := s.ctx.Err(); err != nil {
+			return false, err
+		}
+		if err := verifyVoidOutputs(target, pkgInfo); err != nil {
 			return false, err
 		}
 		if err := verifyPostLinkOutputs(target, pkgInfo, resolved.OutputPath); err != nil {
@@ -95,9 +100,30 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 	return !upToDate, nil
 }
 
+func verifyVoidOutputs(target *api.Target, pkgInfo *PkgInfo) error {
+	if pkgInfo == nil {
+		return nil
+	}
+	for _, raw := range target.Outputs() {
+		path := pkgInfo.ResolveOutputPath(raw)
+		info, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("declared void output %s: %w", path, err)
+		}
+		if !info.Mode().IsRegular() && !info.IsDir() {
+			return fmt.Errorf("declared void output is not a regular file or directory: %s", path)
+		}
+	}
+	return nil
+}
+
 func verifyPostLinkOutputs(target *api.Target, pkgInfo *PkgInfo, outputPath string) error {
-	for _, output := range expandPostLinkArgs(target.PostLinkOutputs(), pkgInfo.SourceDir, outputPath) {
-		path := pkgInfo.ResolvePath(output)
+	buildDir := ""
+	if outputPath != "" {
+		buildDir = filepath.Dir(resolveWorkPath(pkgInfo.SourceDir, outputPath))
+	}
+	for _, tmpl := range api.BindTargetPostLinkOutputs(target) {
+		path := resolvePostLinkOutputPath(tmpl, pkgInfo.SourceDir, buildDir, outputPath)
 		info, err := os.Stat(path)
 		if err != nil {
 			return fmt.Errorf("post-link output %s: %w", path, err)
@@ -175,7 +201,7 @@ func (s *Scheduler) populateScriptActionMeta(action *plannedAction, spec Package
 		action.ScriptDigest = api.BindPackageInfo(spec.Pkg).ScriptDigest
 	}
 	var err error
-	action.ActionInputsDigest, err = canonicalActionInputsDigest(target.ActionInputs())
+	action.ActionInputsDigest, err = canonicalActionInputsDigest(api.BindTargetActionInputs(target))
 	return err
 }
 
@@ -191,7 +217,75 @@ func ensureOutputParentDirs(label string, paths []string, resolve func(string) s
 	return nil
 }
 
-func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pkgInfo *PkgInfo) ([]string, error) {
+func allowedPackageInputGlobRoots(graph *BuildGraph, packages map[string]PackageSpec, pkgName string, declaredDeps map[string]bool) []string {
+	var roots []string
+	addRoot := func(dir string) {
+		if dir == "" {
+			return
+		}
+		if abs, err := filepath.Abs(dir); err == nil {
+			cleaned := filepath.Clean(abs)
+			for _, existing := range roots {
+				if existing == cleaned {
+					return
+				}
+			}
+			roots = append(roots, cleaned)
+		}
+	}
+	spec := packages[pkgName]
+	if spec.Info != nil {
+		addRoot(spec.Info.SourceDir)
+	}
+	addRoot(spec.SrcCodeDir)
+	for depPkg := range declaredDeps {
+		depSpec := packages[depPkg]
+		if depSpec.Info != nil {
+			addRoot(depSpec.Info.SourceDir)
+		}
+		addRoot(depSpec.SrcCodeDir)
+	}
+	if graph != nil && graph.PkgMeta != nil {
+		for _, srcDep := range graph.PkgMeta[pkgName].SourceDeps {
+			depSpec := packages[srcDep]
+			if depSpec.Info != nil {
+				addRoot(depSpec.Info.SourceDir)
+			}
+			addRoot(depSpec.SrcCodeDir)
+		}
+	}
+	return roots
+}
+
+func (s *Scheduler) allowedInputGlobRoots(pkgName string, declaredDeps map[string]bool) []string {
+	return allowedPackageInputGlobRoots(s.graph, s.packages, pkgName, declaredDeps)
+}
+
+func globStaticPrefix(pattern string) string {
+	slashed := filepath.ToSlash(pattern)
+	parts := strings.Split(slashed, "/")
+	prefixLen := 0
+	for prefixLen < len(parts) && !strings.ContainsAny(parts[prefixLen], "*?[") {
+		prefixLen++
+	}
+	prefix := strings.Join(parts[:prefixLen], "/")
+	if prefix == "" || strings.HasSuffix(prefix, ":") {
+		prefix += "/"
+	}
+	return filepath.Clean(filepath.FromSlash(prefix))
+}
+
+func matchAllowedGlobRoot(pattern string, allowedRoots []string) string {
+	prefix := globStaticPrefix(pattern)
+	for _, root := range allowedRoots {
+		if hasPathPrefix(prefix, root) {
+			return root
+		}
+	}
+	return ""
+}
+
+func (s *Scheduler) expandTargetInputs(targetName, pkgName string, declaredDeps map[string]bool, rawInputs []string, pkgInfo *PkgInfo) ([]string, error) {
 	buildDir := pkgInfo.EffectiveBuildDir()
 	sourceDir := pkgInfo.SourceDir
 	absSourceDir, err := filepath.Abs(sourceDir)
@@ -199,6 +293,7 @@ func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pk
 		return nil, err
 	}
 	absSourceDir = filepath.Clean(absSourceDir)
+	allowedRoots := s.allowedInputGlobRoots(pkgName, declaredDeps)
 
 	var inputs []string
 	for _, raw := range rawInputs {
@@ -215,12 +310,38 @@ func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pk
 			inputs = append(inputs, expanded)
 			continue
 		}
-		if filepath.IsAbs(expanded) || strings.HasPrefix(filepath.ToSlash(expanded), "/") || strings.HasPrefix(raw, api.BindBuildDirToken()) {
-			return nil, fmt.Errorf("target %s: AddInputs(%q): wildcards are only allowed for relative paths inside SourceDir()", targetName, raw)
+		if strings.HasPrefix(raw, api.BindBuildDirToken()) {
+			return nil, fmt.Errorf("target %s: AddInputs(%q): wildcards are only allowed for paths inside RecipeDir(), SourceDir(), or DepSourceDir()", targetName, raw)
+		}
+		if filepath.IsAbs(expanded) || strings.HasPrefix(filepath.ToSlash(expanded), "/") {
+			allowedRoot := matchAllowedGlobRoot(expanded, allowedRoots)
+			if allowedRoot == "" {
+				return nil, fmt.Errorf("target %s: AddInputs(%q): wildcards are only allowed for paths inside RecipeDir(), SourceDir(), or DepSourceDir()", targetName, raw)
+			}
+			matches, err := glob.Match(expanded, allowedRoot)
+			if err != nil {
+				return nil, fmt.Errorf("target %s: AddInputs(%q): %w", targetName, raw, err)
+			}
+			if len(matches) == 0 {
+				return nil, fmt.Errorf("target %s: AddInputs(%q) matched no files in %s", targetName, raw, allowedRoot)
+			}
+			sort.Strings(matches)
+			for _, m := range matches {
+				absMatch, err := filepath.Abs(resolveWorkPath(allowedRoot, m))
+				if err != nil {
+					return nil, fmt.Errorf("target %s: AddInputs(%q): %w", targetName, raw, err)
+				}
+				absMatch = filepath.Clean(absMatch)
+				if !hasPathPrefix(absMatch, allowedRoot) {
+					return nil, fmt.Errorf("target %s: AddInputs(%q): matched path %q escapes %s", targetName, raw, m, allowedRoot)
+				}
+				inputs = append(inputs, absMatch)
+			}
+			continue
 		}
 		cleaned := path.Clean(filepath.ToSlash(expanded))
 		if cleaned == ".." || strings.HasPrefix(cleaned, "../") || strings.Contains("/"+cleaned+"/", "/../") {
-			return nil, fmt.Errorf("target %s: AddInputs(%q): wildcard pattern cannot escape SourceDir()", targetName, raw)
+			return nil, fmt.Errorf("target %s: AddInputs(%q): wildcard pattern cannot escape RecipeDir()", targetName, raw)
 		}
 		matches, err := glob.Match(cleaned, sourceDir)
 		if err != nil {
@@ -237,7 +358,7 @@ func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pk
 			}
 			absMatch = filepath.Clean(absMatch)
 			if !hasPathPrefix(absMatch, absSourceDir) {
-				return nil, fmt.Errorf("target %s: AddInputs(%q): matched path %q escapes SourceDir()", targetName, raw, m)
+				return nil, fmt.Errorf("target %s: AddInputs(%q): matched path %q escapes RecipeDir()", targetName, raw, m)
 			}
 			inputs = append(inputs, m)
 		}
@@ -247,16 +368,17 @@ func (s *Scheduler) expandTargetInputs(targetName string, rawInputs []string, pk
 
 func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *PkgInfo, externalOutputs []string) (bool, error) {
 	target := resolved.Node.Target
-	if externalOutputs == nil && (len(target.Inputs()) == 0 || len(target.Outputs()) == 0) {
+	hasVoidOutputs := len(target.Outputs()) > 0 || len(api.BindTargetPostLinkOutputs(target)) > 0
+	if externalOutputs == nil && (len(target.Inputs()) == 0 || !hasVoidOutputs) {
 		return false, fmt.Errorf("target %s: TargetVoid incremental tracking requires both AddInputs and AddOutputs", resolved.Node.FullName)
 	}
 	buildDir := pkgInfo.EffectiveBuildDir()
-	inputs, err := s.expandTargetInputs(resolved.Node.FullName, target.Inputs(), pkgInfo)
+	inputs, err := s.expandTargetInputs(resolved.Node.FullName, resolved.Node.PkgName, resolved.DeclaredDepPkgs, target.Inputs(), pkgInfo)
 	if err != nil {
 		return false, err
 	}
 	inputs = append(inputs, externalOutputs...)
-	for _, dep := range target.PostLinkDeps() {
+	for _, dep := range api.BindTargetPostLinkDeps(target) {
 		resolvedDep, err := s.expandTargetInput(buildDir, dep)
 		if err != nil {
 			return false, err
@@ -271,7 +393,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	}
 	var outputs []string
 	for _, out := range target.Outputs() {
-		outputs = append(outputs, expandBuildDirToken(buildDir, out))
+		outputs = append(outputs, pkgInfo.ResolveOutputPath(out))
 	}
 	outputs = append(outputs, postLinkOutputPaths(target, pkgInfo.SourceDir, resolved.OutputPath)...)
 
@@ -285,7 +407,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		return false, err
 	}
 	tools := prof.toolIdentity()
-	if !spec.Host && !spec.CompilerIndependent && target.BuildFunc() != nil {
+	if !spec.Host && !spec.CompilerIndependent && api.BindTargetBuildFunc(target) != nil {
 		tools, err = prof.incrementalVoidIdentity()
 		if err != nil {
 			return false, err
@@ -386,7 +508,7 @@ func copyPrebuilt(src, dst string, mode os.FileMode) error {
 
 func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 	defer scriptcall.Recover(&err)
-	fn := resolved.Node.Target.BuildFunc()
+	fn := api.BindTargetBuildFunc(resolved.Node.Target)
 	if fn == nil {
 		return nil
 	}
@@ -402,15 +524,18 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 		api.BindBuildContextSyncFlags(bctx, prof.globalFlags)
 	}
 
+	var buildDir string
+	var recipeDir string
 	pkgInfo := spec.Info
 	if pkgInfo != nil {
-		buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
+		recipeDir = pkgInfo.SourceDir
+		buildDir = resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
 		if buildDir != "" {
 			if err := os.MkdirAll(buildDir, 0755); err != nil {
 				return fmt.Errorf("create build dir: %s: %w", buildDir, err)
 			}
 		}
-		if err := ensureOutputParentDirs("output parent dir", resolved.Node.Target.Outputs(), pkgInfo.ResolvePath); err != nil {
+		if err := ensureOutputParentDirs("output parent dir", resolved.Node.Target.Outputs(), pkgInfo.ResolveOutputPath); err != nil {
 			return err
 		}
 	}
@@ -418,7 +543,22 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 	if s.stats != nil {
 		s.stats.RecordCallback()
 	}
-	return api.BindRunTargetCallback(pkg, spec.publishSourceDir(), fn)
+	act := api.BindNewActionContextForTarget(api.BindActionInput{
+		BuildCtx:            spec.BuildCtx,
+		Package:             pkg,
+		Name:                pkgName,
+		RecipeDir:           recipeDir,
+		SourceDir:           spec.publishSourceDir(),
+		BuildDir:            buildDir,
+		Toolchain:           prof.toolchain,
+		Platform:            spec.Platform,
+		GlobalFlags:         prof.globalFlags,
+		HostPackage:         spec.Host,
+		CompilerIndependent: spec.CompilerIndependent,
+		VisibilityHidden:    spec.DefaultVisibilityHidden,
+		Context:             s.ctx,
+	})
+	return api.BindRunTargetCallback(pkg, spec.sourceDir(), act, fn)
 }
 
 func sameFileContent(a, b string) bool {

@@ -11,7 +11,7 @@ func newClearSession(t *testing.T, inherited *ConfigFile) (*ConfigSession, *api.
 	appCtx := api.NewConfigContext("//app")
 	appCtx.Option("algo").SetType(api.OptionString).SetDefault("rsa")
 	appCtx.Option("level").SetType(api.OptionString).SetDefault("low")
-	opts := map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}
+	opts := map[string]map[string]*api.Option{"//app": api.BindConfigOptions(appCtx)}
 	leaf := newConfigFile()
 	scope := ScopeSpec{Name: DefaultUnitName, Install: true, LeafConfig: leaf}
 	if inherited != nil {
@@ -74,7 +74,7 @@ func TestClearPolicyDeletesInsteadOfMasking(t *testing.T) {
 	leaf := newConfigFile()
 	session := NewSession(SessionSpec{
 		BaseLeaf: leaf,
-		Catalog:  &Catalog{Options: map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}},
+		Catalog:  &Catalog{Options: map[string]map[string]*api.Option{"//app": api.BindConfigOptions(appCtx)}},
 		Clear:    ClearDeletes,
 		Scopes: []ScopeSpec{{
 			Name:       DefaultUnitName,
@@ -144,7 +144,7 @@ func TestSessionEvalIsTheLeafToValuesPath(t *testing.T) {
 	leaf := newConfigFile()
 	session := NewSession(SessionSpec{
 		BaseLeaf: leaf,
-		Catalog:  &Catalog{Options: map[string]map[string]*api.Option{"//app": appCtx.GetOptions()}},
+		Catalog:  &Catalog{Options: map[string]map[string]*api.Option{"//app": api.BindConfigOptions(appCtx)}},
 		Scopes:   []ScopeSpec{{Name: "custom", Install: true, LeafConfig: leaf}},
 	})
 	unit := session.Active()

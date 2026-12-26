@@ -23,9 +23,9 @@ func TestRequiresReset(t *testing.T) {
 }
 
 func TestPackageRequires(t *testing.T) {
-	ctx := NewPackage().SetName("strictpkg")
+	ctx := NewPackage().setName("strictpkg")
 	ctx.AddRequires("//foo", "hl/sdk/bar")
-	got := ctx.GetRequires().Get()
+	got := BindPackageRequiresObject(ctx).Get()
 	want := []RequireInfo{
 		{Name: "//foo"},
 		{Name: "hl/sdk/bar"},

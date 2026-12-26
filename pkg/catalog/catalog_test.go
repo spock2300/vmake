@@ -39,7 +39,7 @@ func TestEnvLoadScriptPrefersInjectedLoader(t *testing.T) {
 	called := false
 	env := Env{LoadScript: func(buildscript.Source) (*api.Package, error) {
 		called = true
-		return api.NewPackage().SetName("fake"), nil
+		return api.BindNewTestPackage("fake", ""), nil
 	}}
 	pkg, err := env.loadScript(buildscript.Source{})
 	if err != nil {
@@ -61,7 +61,7 @@ func TestCatalogScriptUsesTheInjectedLoader(t *testing.T) {
 
 func TestTrustHintsIncludeExplicitURLMigration(t *testing.T) {
 	const want = "vmake repo trust demo --url <origin-url>"
-	_, err := LoadPackageScript(buildscript.Source{Repo: "demo", Origin: api.SourceRemote}, func(string) (bool, error) { return false, nil })
+	_, err := LoadPackageScript(buildscript.Source{Repo: "demo", Remote: true}, func(string) (bool, error) { return false, nil })
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("LoadPackageScript trust error = %v, want %q", err, want)
 	}
@@ -135,7 +135,7 @@ func fakeEnv(repo RepoAccess, projectDir string) Env {
 		Commit:      func(string) (string, error) { return "deadbeef", nil },
 		RepoTrusted: func(string) (bool, error) { return true, nil },
 		LoadScript: func(src buildscript.Source) (*api.Package, error) {
-			pkg := api.NewPackage().SetName("zlib")
+			pkg := api.BindNewTestPackage("zlib", "")
 			pkg.SetDescription("Compression library")
 			return pkg, nil
 		},

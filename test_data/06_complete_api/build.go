@@ -80,59 +80,59 @@ func Main(p *api.Package) {
 			asNeededFlag = ""
 		}
 
-		ctx.Target("core_obj").
+		coreObj := ctx.Target("core_obj").
 			SetKind(api.TargetObject).
 			AddFiles("src/core.cpp").
 			AddIncludes("include").
-			AddCxxFlags("-Wall", "-Wextra").
-			AddCxxFlags(ctx.Select("optimization", map[string]string{
-				"O0": "-O0", "O1": "-O1", "O2": "-O2", "O3": "-O3", "Os": "-Os",
-			})).
-			AddCxxFlags(ctx.If("debug", "-g", "-DDEBUG"))
+			AddCxxFlags("-Wall", "-Wextra", "-"+ctx.String("optimization"))
+		if ctx.Bool("debug") {
+			coreObj.AddCxxFlags("-g", "-DDEBUG")
+		}
 
 		ctx.Target("utils_obj").
 			SetKind(api.TargetObject).
 			AddFiles("src/utils.cpp").
 			AddIncludes("include")
 
+		var mylib *api.Target
 		if ctx.Bool("shared_lib") {
-			ctx.Target("mylib").
+			mylib = ctx.Target("mylib").
 				SetKind(api.TargetShared).
 				AddFiles("src/library.cpp").
 				AddIncludes("src/internal").
 				AddPublicIncludes("include").
 				AddDeps("core_obj", "utils_obj").
-				AddDefines(ctx.If("ssl", "USE_SSL")).
-				AddDefines(ctx.If("ssl", "SSL_VERSION=\""+sslVersion+"\"")).
-				AddDefines("THREAD_COUNT=" + strconv.Itoa(threads)).
-				AddDefines("PREFIX=\"" + prefix + "\"").
+				AddDefines("THREAD_COUNT="+strconv.Itoa(threads), "PREFIX=\""+prefix+"\"").
 				AddCxxFlags("-fPIC").
 				AddLdFlags(sonameFlag)
 		} else {
-			ctx.Target("mylib").
+			mylib = ctx.Target("mylib").
 				SetKind(api.TargetStatic).
 				AddFiles("src/library.cpp").
 				AddIncludes("src/internal").
 				AddPublicIncludes("include").
 				AddDeps("core_obj", "utils_obj").
-				AddDefines(ctx.If("ssl", "USE_SSL")).
-				AddDefines(ctx.If("ssl", "SSL_VERSION=\""+sslVersion+"\"")).
-				AddDefines("THREAD_COUNT=" + strconv.Itoa(threads)).
-				AddDefines("PREFIX=\"" + prefix + "\"")
+				AddDefines("THREAD_COUNT="+strconv.Itoa(threads), "PREFIX=\""+prefix+"\"")
+		}
+		if ctx.Bool("ssl") {
+			mylib.AddDefines("USE_SSL", "SSL_VERSION=\""+sslVersion+"\"")
 		}
 
-		ctx.Target("myapp").
+		myapp := ctx.Target("myapp").
 			SetKind(api.TargetBinary).
 			AddFiles("src/main.cpp").
 			AddDeps("mylib").
 			AddDefines("PREFIX=\"" + prefix + "\"").
-			AddDefines(ctx.If("ssl", "USE_SSL")).
-			AddDefines(ctx.If("ssl", "SSL_VERSION=\""+sslVersion+"\"")).
-			AddCxxFlags(ctx.If("debug", "-g", "-fsanitize=address")).
-			AddCxxFlags(ctx.If("verbose", "-v")).
-			AddLinks(ctx.If("ssl", "ssl", "crypto")).
-			AddLdFlags(ctx.If("debug", "-fsanitize=address")).
 			AddLdFlags(asNeededFlag)
+		if ctx.Bool("ssl") {
+			myapp.AddDefines("USE_SSL", "SSL_VERSION=\""+sslVersion+"\"").AddLinks("ssl", "crypto")
+		}
+		if ctx.Bool("debug") {
+			myapp.AddCxxFlags("-g", "-fsanitize=address").AddLdFlags("-fsanitize=address")
+		}
+		if ctx.Bool("verbose") {
+			myapp.AddCxxFlags("-v")
+		}
 
 		ctx.Target("benchmark").
 			SetKind(api.TargetBinary).

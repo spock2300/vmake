@@ -5,7 +5,7 @@
 ```go
 t := ctx.Target("mylib").
     SetKind(api.TargetStatic).                  // TargetBinary, TargetStatic, TargetShared, TargetObject, TargetVoid
-    AddFiles("src/*.c", "src/**/*.cpp").        // Globs relative to the package build source root
+    AddFiles("src/*.c", "src/**/*.cpp").        // Globs relative to RecipeDir()
     RemoveFiles("src/excluded.c").              // Exclude specific files/globs
     AddIncludes("src/internal").                // Private include dirs (-I)
     AddPublicIncludes("include").               // Propagated to dependents along AddDeps
@@ -52,43 +52,46 @@ ctx.Target("abi_probe").SetKind(api.TargetObject).
 gen := ctx.Target("gen_offsets").SetKind(api.TargetVoid)
 probeObj := gen.UseTargetOutput("abi_probe")
 gen.AddOutputs(ctx.BuildPath("offsets.h")).
-    SetBuildFunc(func(p *api.Package) error {
+    SetBuildFunc(func(act *api.ActionContext) error {
         _ = probeObj
         return nil
     })
 ```
-- **Non-linkable objects/archives (`SetLinkable(false)`)**: Compiles a `TargetObject` or `TargetStatic` and exposes its output via `ctx.DepOutput(...)` or `AddObjectInputs(...)` without automatically linking its `.o`/`.a` into downstream `TargetBinary`/`TargetShared` targets.
+- **Non-linkable objects/archives (`SetLinkable(false)`)**: Compiles a `TargetObject` or `TargetStatic` and exposes its output via `t.UseTargetOutput(...)` or `AddObjectInputs(...)` without automatically linking its `.o`/`.a` into downstream `TargetBinary`/`TargetShared` targets.
 - **Grouping `TargetVoid` targets (link forwarding)**: A `TargetVoid` with no `SetBuildFunc`, no `AddOutputs`, and no `AddProvidedLibs` acts as a grouping target: it forwards its dependencies' link artifacts (and C++ linker detection) to downstream consumers, recursively through nested grouping `TargetVoid` targets and stopping at concrete targets. It may still declare `AddPublicIncludes`/`AddPublicDefines`/`AddPublic*` to act as an abstract interface facade (header direct-include transparency still requires no own `PublicIncludes`), or use `AddPrivateDeps` as a link-only facade that hides members' headers/compile flags while forwarding link artifacts and link flags. Call `SetLinkable(false)` on a grouping `TargetVoid` to suppress link forwarding while keeping ordering and `AddPublic*` propagation.
-- **Opt-in incremental `TargetVoid` (`AddInputs` / `AddOutputs`)**: By default, a reachable `TargetVoid` runs its `SetBuildFunc` once per invocation. Declaring **both** `t.AddInputs(...)` and `t.AddOutputs(...)` enables VMake-managed incremental stamp checking — the callback is skipped only when the action record matches, declared input contents and output size/mtime are unchanged, and no declared post-link command changed. The scheduler auto-creates parent directories for declared `Outputs`.
+- **Opt-in incremental `TargetVoid` (`AddInputs` / `AddOutputs`)**: By default, a reachable `TargetVoid` runs its `SetBuildFunc` once per invocation. Declaring **both** `t.AddInputs(...)` and `t.AddOutputs(...)` (either non-`{output}` primary outputs or `{output}` post-link outputs) enables VMake-managed incremental stamp checking — the callback is skipped only when the action record matches, declared input contents and output size/mtime are unchanged, and no declared post-link command changed. The scheduler auto-creates parent directories for declared `Outputs`.
 - **Structured action inputs & tri-state install**: Use `t.AddActionInput(key, value)` for typed parameters (`string`, `bool`, ints, floats, `[]string`) instead of writing scratch files. `TargetVoid` and all host-package targets default to not installing; call `t.SetInstall(true)` on a `TargetVoid` (with optional `SetInstallDir`) to install its declared `Outputs` and record them in `build/vmake-build.json`.
-- **Named outputs, optional outputs & target metadata**: Register logical output names with `t.AddNamedOutput(name, path)` / `t.AddNamedPostLinkOutput(name, path)` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`). Consume same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) outputs with `ctx.TargetOutput(ref, name...)` or one-step `t.UseTargetOutput(ref, name...)` (wires `AddPrivateDeps` — or cross-unit `unitDep` — plus `AddInputs` + path resolution so artifact edges do not leak upstream `Public*` compile attributes; the path resolves at layout time, and an unresolvable output yields a symbolic `$target_output(...)` reference internally; same-package `AddFiles(t.UseTargetOutput(...))` passes cold-tree boundary checks while cross-package `AddFiles` is rejected). When an output may be conditionally absent (for example an app that only produces a resource image for GUI builds), use `t.UseOptionalTargetOutput(ref, name...)`: it returns `""` and adds no dependency/input when the named output is missing, while real errors (unknown unit/package/target, visibility, host direction, cycles) still fail. Publish declarative build facts with `t.SetMeta(key, value)` (`string`/`bool`/`int`) and read upstream facts with `ctx.TargetMeta(ref, key)`, `TargetMetaBool/String/Int` — metadata is exposed in `vmake inspect` as `targets[].meta` and is the sanctioned way for a downstream unit to learn an upstream fact (diagnostics mode, runtime profile, produced artifacts) without mirroring it as a user option.
+- **Named outputs, optional outputs & target metadata**: `t.Outputs()` returns `TargetVoid` non-`{output}` primary action outputs, while `{output}` template outputs on `TargetVoid` and all `AddOutputs` / `t.AddNamedOutput(name, path)` on compiled/linked targets route to post-link outputs (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`, and relative output paths anchor to `BuildDir()`). Consume same-package, directly required cross-package, or cross-unit (`@<unit>:<pkg>:<target>`) outputs with `t.UseTargetOutput(ref, name...)` (wires `AddPrivateDeps` — or cross-unit `unitDep` — plus `AddInputs` + path resolution so artifact edges do not leak upstream `Public*` compile attributes; the path resolves at layout time, and an unresolvable output yields a symbolic `$target_output(...)` reference internally; same-package `AddFiles(t.UseTargetOutput(...))` passes cold-tree boundary checks while cross-package `AddFiles` is rejected). When an output may be conditionally absent (for example an app that only produces a resource image for GUI builds), use `t.UseOptionalTargetOutput(ref, name...)`: it returns `""` and adds no dependency/input when the named output is missing, while real errors (unknown unit/package/target, visibility, host direction, cycles) still fail. Publish declarative build facts with `t.SetMeta(key, value)` (`string`/`bool`/`int`) and read upstream facts with `ctx.TargetMeta(ref, key)` — metadata is exposed in `vmake inspect` as `targets[].meta` and is the sanctioned way for a downstream unit to learn an upstream fact (diagnostics mode, runtime profile, produced artifacts) without mirroring it as a user option.
 
 ## Prebuilt & Third-Party Wrappers
 
-Wrap pre-compiled `.a`/`.so`/`.dll` artifacts (or CMake/Make install outputs) with `SetPrebuilt(path)`:
+Wrap pre-compiled `.a`/`.so`/`.dll` artifacts (or CMake/Make outputs staged under `StagingDir()`) with `SetPrebuilt(path)`:
 
 ```go
 ctx.Target("z").SetKind(api.TargetStatic).
-    SetPrebuilt(filepath.Join(ctx.CMakeInstallDir(), "lib/libz.a")).
-    AddPublicIncludes(filepath.Join(ctx.CMakeInstallDir(), "include")).
+    SetPrebuilt(ctx.StagingPath("lib", "libz.a")).
+    AddPublicIncludes(ctx.StagingPath("include")).
     AddPublicLinks("m")
 ```
 
-For third-party CMake/Make libraries, use the high-level helpers inside a `TargetVoid` `SetBuildFunc` (closing over `ctx`):
+For third-party CMake/Make libraries, use the high-level helpers on `act *api.ActionContext` inside a `TargetVoid` `SetBuildFunc`:
 
 ```go
-ctx.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF") // Fingerprinted in <CMakeBuildDir>/.vmake_configure.json
-ctx.CMakeBuild()
-ctx.CMakeInstall()
+ctx.Target("z_build").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+    act.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF") // Fingerprinted in <CMakeBuildDir>/.vmake_configure.json
+    act.CMakeBuild()
+    act.CMakeInstall()
+    return nil
+})
 ```
 
 - `CMakeConfigure` fingerprints its inputs in `<CMakeBuildDir>/.vmake_configure.json` and skips an unchanged configure; new files matched only by `file(GLOB)` do not invalidate it unless `CONFIGURE_DEPENDS` is used or the build tree is cleaned.
-- For in-source Makefiles, pass an absolute forward-slash path: `ctx.Make("-C", filepath.ToSlash(ctx.SourceDir()), "all")`.
+- For in-source Makefiles, pass an absolute forward-slash path: `act.Make("-C", filepath.ToSlash(act.SourceDir()), "all")` (void fail-fast).
 
 ## Symbol Management
 
 ```go
-ctx.SetDefaultVisibilityHidden()                // Package-local -fvisibility=hidden (in OnConfig / SetOnApply)
+ctx.SetDefaultVisibilityHidden()                // Package-local -fvisibility=hidden (in OnConfig / ctx.When)
 t.SetKeepGlobalSymbols("include/public.sym")    // Post-link objcopy --keep-global-symbols=<file> + auto AddPostLinkDeps
 t.SetSymbolPrefix("vendor_")                    // Prefix all symbols via objcopy --prefix-symbols
 t.SetVersionScript("exports.map")               // -Wl,--version-script= on ELF Shared/Binary
@@ -108,8 +111,8 @@ ctx.Target("math_test").SetKind(api.TargetBinary).SetTest(true).
 ```
 
 - Excluded from normal `vmake build` and `install/`.
-- `vmake test` builds and runs native test targets (`-j N`, `--test-timeout`, `-k`, `-s`, `--package`, `--target`, `--unit`, `--toolchain`, `--manifest`, `--explain`, `--locked`, `--offline`), writing `build/vmake-test.json`. Independent test binaries run concurrently up to `-j` unless marked with `SetTestSerial(true)`, with per-target timeouts from `SetTestTimeout(seconds)` or `--test-timeout`. Declaratively skipped test targets (`SetSkip(reason)`) skip compilation/linking (`status: "skipped"`) and runtime exit code `77` is recorded as `notRun: true`, `skipReason: "skipped (exit 77)"` without failing the run.
-- When a host test or codegen package needs another package's materialized `SetGit` source tree via `ctx.DepSrcDir(pkg)` without activating that package's build targets or transitive bare-metal dependencies, declare `p.AddSourceRequires(pkg)` (or `AddSourceRequiresIf`) in `Main`.
+- `vmake test` builds and runs native test targets (`-j N`, `--test-timeout`, `-k`, `-s`, `--package`, `--target`, `--unit`, `--toolchain`, `--manifest`, `--explain`, `--locked`, `--offline`), writing `build/vmake-test.json`. Independent test binaries run concurrently up to `-j` unless marked with `SetTestSerial(true)`, with per-target timeouts from `SetTestTimeout(seconds)` or `--test-timeout`. Declaratively skipped `SetTest(true)` targets (`SetSkip(reason)` on `TargetBinary` or `TargetVoid`) skip compilation/linking/execution (`status: "skipped"`) and are reported as `SKIP` (`notRun: true`, `skipReason: reason`) by `vmake test` and `build/vmake-test.json`; runtime exit code `77` is also recorded as `notRun: true`, `skipReason: "skipped (exit 77)"` without failing the run.
+- When a host test or codegen package needs another package's materialized `SetGit` source tree via `ctx.DepSourceDir(pkg)` (or `ctx.LookupDepSourceDir(pkg)`) without activating that package's build targets or transitive bare-metal dependencies, declare `p.AddSourceRequires(pkg)` (or `AddSourceRequiresIf`) in `Main`.
 - For cross/bare-metal targets (`target_os=none`), compile test binaries without running them via `vmake build --tests`.
 
 ## Cross-Compiling, Embedded & KConfig
@@ -126,19 +129,19 @@ vmake build
 Embedded post-link and codegen helpers:
 
 ```go
-t.SetLinkerScript("stm32f4.ld").                // Or UseDependencyLinkerScript() + ctx.SetProvidedLinkerScript(...)
+t.SetLinkerScript("stm32f4.ld").                // Or t.SetLinkerScript(t.UseTargetOutput("//chip:chip", "linker_script"))
     AddPostLinkHex().                           // objcopy -O ihex {output} {output}.hex
     AddPostLinkBin().                           // objcopy -O binary {output} {output}.bin
     AddPostLinkSize().                          // size {output}
     AddPostLinkDeps("scripts/sign.ld").
-    AddPostLinkOutputs("{output}.signed").
+    AddOutputs("{output}.signed").
     AddPostLink("objcopy", "-O", "binary", "{output}", "{output}.signed")
 ```
 
 - **External build plans**: `ctx.ImportExternalBuildPlan("plan.json")` in `OnBuild` imports a schemaVersion 1 plan as ordinary targets plus host-side opaque actions. Path fields use `{source}`/`{build}`/`{plan}`; action command/env/path fields also use `{input:N}`/`{output}`/`{output:N}`; unknown or misplaced tokens fail at import. Declaration stays read-only; each action is a signed `plannedAction` (command, env, work dir, inputs/outputs, `ActionInputs`), `cacheable:false` always runs, and producer version/digest/provenance/metadata never rotate signatures.
-- **Declarative codegen**: Use `ctx.WriteBuildFile(rel, content)`, `ctx.GenerateFile(rel, fn)`, or `ctx.Generate(fn)` in `OnBuild` (or `t.AddBinHeader("fw.bin")`) to generate headers/sources into `ctx.BuildDir()`; the scheduler performs the write during a real build. All inspection commands (`inspect`, `deps graph|check`, `check-symbols`) run `OnConfig`/`OnBuild` with the restricted read-only interpreter: file writes, `os/exec`, network clients, `Chdir`, `os.Exit`/`syscall`, side-effecting `api` helpers and `reflect` fail with `read-only inspection`. Keep side effects in `SetBuildFunc`, generators, `OnInstall` or `OnClean`; this is a capability limit, not an OS sandbox, so query only trusted projects.
-- **Multi-unit builds**: Declare a top-level `"units"` map in `configs/<name>.json` (version `"1"`, forbidding top-level `root`/`roots`/`global`/`entries`) to build 1..N isolated images (e.g. `-Os` bootloader + `-O2` app + compiler-independent `firmware` delivery root) sharing one lockfile, source workspace, and build session. Cross-unit configuration flows top-down along the Unit DAG (`RequireUnit`/`RequireUnitIf` + `OnConfigureDeps` `ctx.SetDefault("@<unit>:<pkg>", "opt", val)`), complemented by explicit file-level `extends` (same-kind) and unit-level `units.<name>.extends` (targeting a single-unit config), with explicit JSON `null` clearing and `units.<name>: null` removal. Wire upstream artifacts into downstream units via `t.UseTargetOutput("@<unit>:<pkg>:<target>", name...)`, `t.UseOptionalTargetOutput(...)`, or `ctx.TargetOutput("@<unit>:<pkg>:<target>", name...)` (artifact-only; `AddDeps` rejects `@<unit>:`), and query read-only upstream target facts via `ctx.TargetMeta{,Bool,String,Int}`. Control per-unit installation with `units.<name>.install` (default `true`; `install: false` units execute on demand only when transitively referenced via `RequireUnit`/`RequireUnitIf` or `UseTargetOutput`, appearing in the TUI workbench with live `●` active / `○` on-demand badges and in `inspect` `data.inactiveUnits` when skipped), mutate leaf unit options with `vmake config --set @<unit>:[pkg:]opt=val` (`--unset` clears/masks), override ephemeral run options with `-s [@<unit>:][pkg:]opt=val` (unprefixed broadcasts across matching units), and filter closures with repeatable `--unit <name>` (non-expanding on `clean --unit`). `build`/`rebuild`/`test` also accept repeatable `--package <pkg>` / `--target <pkg>:<target>` filters: every entry must match an active target, matching units are selected globally, unmatched units are skipped, required cross-unit target dependencies are retained, and `--install` uses the same filtered install closure.
-- **KConfig presets (Linux kernel / U-Boot / BusyBox)**: Declare `ctx.KConfig("u-boot").AddPreset("rk3568_defconfig").SetDefaultPreset("rk3568_defconfig")` in `OnConfig`, then call `ctx.EnsureConfig(ctx.SourceDir())` inside the `TargetVoid` `SetBuildFunc` before `ctx.Make(...)`. Use `SetBuildConfigPath("kconfig/config.txt")` to place per-unit generated KConfig content under `BuildDir()` (relative path only; absolute paths and `..` escapes are rejected); `SetConfigPath` likewise accepts only a relative local path inside `SrcDir()`, and the canonical target (following file/parent symlinks and chains) must remain inside canonical `SrcDir()`; missing targets inside are normalized, while escapes/loops are rejected by claim/restore/preset/TUI. With the built-in resolver (`SetRoot`), `$(shell,...)` is disabled unless the entry calls `SetAllowShell(true)`; set `SetShellTimeout(d)` to bound it (default 30s) and remember its child env gets only `SetEnv` plus minimal runtime keys, while `$(VAR)` may read host env read-only. The root `Kconfig` and `source` files stay inside the Repo root (symlink escapes rejected), detect cycles and limit depth/file count. Shared packages may then differ per unit while shared source `.config` content must agree across units. Setting `SetTree`/`OnEval`/`OnLoad` activates trusted script callback mode (`OnRender` completes tree mode) and bypasses only the built-in parser's shell/source checks; `SetConfigPath` validation still applies to every entry.
+- **Declarative codegen**: Use `ctx.WriteBuildFile(rel, content)` or `ctx.GenerateFile(rel, fn)` in `OnBuild` (or `t.AddBinHeader("fw.bin")`) to generate headers/sources into the package build directory; the scheduler performs the write during a real build. All inspection commands (`inspect`, `deps graph|check`, `check-symbols`) run `OnConfig`/`OnBuild` with the restricted read-only interpreter: file writes, `os/exec`, network clients, `Chdir`, `os.Exit`/`syscall`, side-effecting `api` helpers and `reflect` fail with `read-only inspection`. Keep side effects in `SetBuildFunc`, generators, or `OnClean`; this is a capability limit, not an OS sandbox, so query only trusted projects.
+- **Multi-unit builds**: Declare a top-level `"units"` map in `configs/<name>.json` (version `"1"`, forbidding top-level `root`/`roots`/`global`/`entries`) to build 1..N isolated images (e.g. `-Os` bootloader + `-O2` app + compiler-independent `firmware` delivery root) sharing one lockfile, source workspace, and build session. Cross-unit configuration flows top-down along the Unit DAG (`RequireUnit` / `ctx.When(..., func(ctx *api.ConfigContext) { ctx.RequireUnit(...) })` + `OnConfigureDeps` `ctx.SetDefault("@<unit>:<pkg>", "opt", val)`), complemented by explicit file-level `extends` (same-kind) and unit-level `units.<name>.extends` (targeting a single-unit config), with explicit JSON `null` clearing and `units.<name>: null` removal. Wire upstream artifacts into downstream units via `t.UseTargetOutput("@<unit>:<pkg>:<target>", name...)` or `t.UseOptionalTargetOutput(...)` (artifact-only; `AddDeps` rejects `@<unit>:`), and query read-only upstream target facts via `ctx.TargetMeta(ref, key)`. Control per-unit installation with `units.<name>.install` (default `true`; `install: false` units execute on demand only when transitively referenced via `RequireUnit` or `UseTargetOutput`, appearing in the TUI workbench with live `●` active / `○` on-demand badges and in `inspect` `data.inactiveUnits` when skipped), mutate leaf unit options with `vmake config --set @<unit>:[pkg:]opt=val` (`--unset` clears/masks), override ephemeral run options with `-s [@<unit>:][pkg:]opt=val` (unprefixed broadcasts across matching units), and filter closures with repeatable `--unit <name>` (non-expanding on `clean --unit`). `build`/`rebuild`/`test` also accept repeatable `--package <pkg>` / `--target <pkg>:<target>` filters: every entry must match an active target, matching units are selected globally, unmatched units are skipped, required cross-unit target dependencies are retained, and `--install` uses the same filtered install closure.
+- **KConfig presets (Linux kernel / U-Boot / BusyBox)**: Declare `ctx.KConfig("u-boot").AddPreset("rk3568_defconfig").SetDefaultPreset("rk3568_defconfig")` in `OnConfig`, then call `act.EnsureConfig(act.SourceDir())` inside the `TargetVoid` `SetBuildFunc` before `act.Make(...)`. Use `SetBuildConfigPath("kconfig/config.txt")` to place per-unit generated KConfig content under `BuildDir()` (relative path only; absolute paths and `..` escapes are rejected); `SetConfigPath` likewise accepts only a relative local path inside the KConfig source directory (`SourceDir()` or `SetSrcDir`), and the canonical target (following file/parent symlinks and chains) must remain inside that canonical source directory; missing targets inside are normalized, while escapes/loops are rejected by claim/restore/preset/TUI. With the built-in resolver (`SetRoot`), `$(shell,...)` is disabled unless the entry calls `SetAllowShell(true)`; set `SetShellTimeout(d)` to bound it (default 30s) and remember its child env gets only `SetEnv` plus minimal runtime keys, while `$(VAR)` may read host env read-only. The root `Kconfig` and `source` files stay inside the Repo root (symlink escapes rejected), detect cycles and limit depth/file count. Shared packages may then differ per unit while shared source `.config` content must agree across units.
 
 ## Packing upstream images without a compiler
 
@@ -146,7 +149,7 @@ In the packer's `OnConfig`, call `ctx.SetCompilerIndependent(true)` if **every**
 
 ## Host Packages
 
-Declare a host tool package in `OnConfig` with `ctx.SetHostPackage(true)` (mutually exclusive with `ctx.SetChipProfile`; not allowed inside `SetOnApply`).
+Declare a host tool package at top-level `OnConfig` with `ctx.SetHostPackage(true)` (mutually exclusive with `ctx.SetChipProfile`; not allowed inside `ctx.When`).
 
 - Binds to `host` (or another host-compatible toolchain), fixes `target_os = runtime.GOOS` / `target_triple = ""`, and is isolated from project `AddGlobal*` flags, `CONFIG_*` global macros, `GlobalOption`, and target build axes (`BuildDir` stays stable and `up-to-date` across target SKU/toolchain switches).
 - Pure `TargetVoid` host packages do not require a host C compiler.
@@ -155,7 +158,7 @@ Declare a host tool package in `OnConfig` with `ctx.SetHostPackage(true)` (mutua
 ## Install & Clean
 
 - **Install defaults**: `TargetBinary` → `install/bin/`, `TargetShared` → `install/lib/`, `TargetStatic` → installed only with `--install-type sdk` (default `runtime` skips it). Override with `t.SetInstall(false)` or `t.SetInstallDir("lib/plugins")`.
-- **`OnInstall`**: Use `p.OnInstall(func(ctx *api.InstallContext) { ctx.AddInstalls("include", "include") })` (or `ctx.AddInstalls` in `OnBuild`) to stage headers, configs, and extra assets. Runs after builds and reuses the invocation's `BuildContext`s without replaying `OnBuild`.
+- **`AddInstalls` & `SetInstallFilter`**: Use `ctx.AddInstalls("include", "include")` (and optional `ctx.SetInstallFilter(...)`) in `OnBuild` to stage headers, configs, and extra assets. Installation runs after builds and reuses the invocation's `BuildContext`s without replaying `OnBuild`.
 - **`install/manifest.json`**: Records vmake version, toolchain, mode axes, generation time, and package versions/refs. Multi-unit installs replace the top-level toolchain/axes with a top-level `units[]` carrying `{name, install, toolchain, optimization, debugInfo, assertions, roots?, dependsOn?}` and add a per-package `units[]` attribution (every unit that installed a file from that package); package entries stay one per package. Installed artifact paths, sizes, and SHA-256 hashes live in `build/vmake-build.json`, not the manifest.
 - **Clean**: `vmake clean` runs `OnClean` across all declared units in the active configuration (including currently inactive `install: false` units; `--unit <name>` restricts to named units), removes the active configuration's build outputs and `build/compile_commands.json`, and keeps `.vmake_deps/`, `install/`, and other configurations' `BuildDir`s. `vmake clean --all` removes all configurations' build outputs (including `pkg link` `.vmake_deps` outputs) and `compile_commands.json`, keeping `install/`. `vmake distclean` also removes `install/` (`--purge-sources` deletes `.vmake_deps/`) while keeping `configs/` and `.vmake/`. `clean`, `distclean`, and `pkg clean` remove both `build/vmake-build.json` and `build/vmake-test.json`. With a missing toolchain, `clean --all`/`distclean` still remove outputs and skip toolchain-dependent `OnClean` with a warning; plain `clean` fails its toolchain check.
 

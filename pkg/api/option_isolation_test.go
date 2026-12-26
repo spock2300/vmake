@@ -32,58 +32,79 @@ func TestBuiltInOptionsIsolatedAcrossMergesAndScripts(t *testing.T) {
 	if got := next[ToolchainOptionName].Default(); got != "host" {
 		t.Errorf("next merge inherited toolchain %q", got)
 	}
-	script := YaegiSymbols()["BuiltInGlobalOptions"].Interface().(map[string]*Option)
-	script[OptimizationOptionName].SetDefault("2")
-	other := YaegiSymbols()["BuiltInGlobalOptions"].Interface().(map[string]*Option)
-	if got := other[OptimizationOptionName].Default(); got != "0" {
-		t.Errorf("next interpreter inherited %q", got)
+	if _, exposed := YaegiSymbols()["BuiltInGlobalOptions"]; exposed {
+		t.Fatal("BuiltInGlobalOptions must not be exposed in YaegiSymbols()")
+	}
+	clone1 := BindCloneOptions(builtInGlobalOptions)
+	clone1[OptimizationOptionName].SetDefault("2")
+	clone2 := BindCloneOptions(builtInGlobalOptions)
+	if got := clone2[OptimizationOptionName].Default(); got != "0" {
+		t.Errorf("next clone inherited %q", got)
 	}
 }
 
-func TestApplyOptionsIsolatedAcrossUnits(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
-	var seen []string
+func TestConfigRulesIsolatedAcrossUnits(t *testing.T) {
+	pkg := NewPackage().setName("//app")
 	pkg.OnConfig(func(c *ConfigContext) {
-		c.Option("level").SetDefault("low").SetValues("low", "high").SetOnApply(func(ctx *ConfigContext, val any) {
-			seen = append(seen, val.(string))
-			ctx.GetOptions()["level"].SetDefault("high").Values()[0] = "other"
-			ctx.GetOptions()["board"].SetType(OptionBool)
+		c.Option("level").SetDefault("low").SetValues("low", "high")
+		c.When(Eq("level", "low"), func(ctx *ConfigContext) {
+			ctx.AddGlobalCFlags("-DLOW")
+		})
+		c.When(Eq("level", "high"), func(ctx *ConfigContext) {
+			ctx.AddGlobalCFlags("-DHIGH")
+			ctx.SetDefaultVisibilityHidden()
 		})
 	})
 	cfg, err := BindEvalConfig(pkg, "", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	board := NewConfigContext("//").GlobalOption("board").SetDefault("sim")
-	for range 2 {
-		_, err := BindEvalApply(BindApplyInput{Package: pkg, Options: cfg.Options, VisibleGlobals: map[string]*Option{"board": board}})
-		if err != nil {
-			t.Fatal(err)
-		}
+
+	unitLowFlags, err := BindEvalGlobalFlagRules(cfg.FlagRules, nil, cfg.Options)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !slices.Equal(seen, []string{"low", "low"}) || cfg.Options["level"].Values()[0] != "low" || board.Type() != OptionString {
-		t.Fatalf("unit defaults = %v, choices = %v, global type = %v", seen, cfg.Options["level"].Values(), board.Type())
+	unitLowVis, err := BindEvalVisibilityRules(cfg.VisibilityRules, nil, cfg.Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitLowFlags.CFlags[0] = "-DMUTATED"
+
+	unitHighFlags, err := BindEvalGlobalFlagRules(cfg.FlagRules, map[string]any{"level": "high"}, cfg.Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unitHighVis, err := BindEvalVisibilityRules(cfg.VisibilityRules, map[string]any{"level": "high"}, cfg.Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	againLowFlags, err := BindEvalGlobalFlagRules(cfg.FlagRules, nil, cfg.Options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(againLowFlags.CFlags, []string{"-DLOW"}) || unitLowVis {
+		t.Fatalf("low unit = flags %v vis %v, want [-DLOW] false", againLowFlags.CFlags, unitLowVis)
+	}
+	if !slices.Equal(unitHighFlags.CFlags, []string{"-DHIGH"}) || !unitHighVis {
+		t.Fatalf("high unit = flags %v vis %v, want [-DHIGH] true", unitHighFlags.CFlags, unitHighVis)
 	}
 }
 
 func TestBuildCannotChangeCapturedDeclarations(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
+	pkg := NewPackage().setName("//app")
 	dir := t.TempDir()
-	var declarations map[string]*Option
+	var levelOpt *Option
 	var entry *KConfigEntry
-	tree := NewKConfigTree()
-	item := tree.AddConfig("LOG").SetDefault("y")
+	patches := map[string]string{"LOG": "y"}
 	pkg.OnConfig(func(c *ConfigContext) {
-		c.Option("level").SetDefault("low").SetValues("low", "high")
-		declarations = c.GetOptions()
-		entry = c.KConfig("app").AddPreset("tiny").SetTree(tree).SetKConfigPatches(map[string]string{"LOG": "y"})
+		levelOpt = c.Option("level").SetDefault("low").SetValues("low", "high")
+		entry = c.KConfig("app").AddPreset("tiny").SetKConfigPatches(patches)
 	})
 	pkg.OnBuild(func(ctx *BuildContext) {
-		declarations["level"].SetDefault("high").Values()[0] = "other"
-		delete(declarations, "level")
-		entry.SelectPreset("full").Presets()[0] = "full"
-		entry.Patches()["LOG"] = "n"
-		item.SetDefault("n")
+		levelOpt.SetDefault("high").Values()[0] = "other"
+		entry.SetDefaultPreset("full")
+		patches["LOG"] = "n"
 	})
 	cfg, err := BindEvalConfig(pkg, "", dir)
 	if err != nil {
@@ -96,15 +117,15 @@ func TestBuildCannotChangeCapturedDeclarations(t *testing.T) {
 	if opt := cfg.Options["level"]; opt == nil || opt.Default() != "low" || opt.Values()[0] != "low" {
 		t.Errorf("captured declaration changed shared option: %v", opt)
 	}
-	k := cfg.KConfigs[0]
-	if k.SelectedPreset() != "" || k.Presets()[0] != "tiny" || k.Patches()["LOG"] != "y" || BindKConfigHooks(k).Tree.Root().Children()[0].Default() != "y" {
-		t.Errorf("captured KConfig modified shared defaults: %v %v %v", k.SelectedPreset(), k.Presets(), k.Patches())
+	spec := BindKConfigSpec(cfg.KConfigs[0])
+	if spec.DefaultPreset != "" || len(spec.Presets) != 1 || spec.Presets[0] != "tiny" || spec.Patches["LOG"] != "y" {
+		t.Errorf("captured KConfig modified shared defaults: %+v", spec)
 	}
 }
 
 func TestRuntimeAccessorsCannotMutateSharedOptions(t *testing.T) {
 	dir := t.TempDir()
-	pkg := NewPackage().SetName("//app")
+	pkg := NewPackage().setName("//app")
 	pkg.OnConfig(func(ctx *ConfigContext) {
 		ctx.Option("level").SetDefault("low")
 	})
@@ -113,10 +134,9 @@ func TestRuntimeAccessorsCannotMutateSharedOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	pkg.OnBuild(func(ctx *BuildContext) {
-		view := NewConfigContext("//app")
-		view.ConfigAccessor = ctx.ConfigAccessor
-		view.GetOptions()["level"].SetDefault("high")
-		view.GetOptions()["board"].SetType(OptionBool)
+		opts, _ := BindBuildContextConfig(ctx)
+		opts["level"].SetDefault("high")
+		opts["board"].SetType(OptionBool)
 	})
 	board := NewConfigContext("//").GlobalOption("board").SetDefault("sim")
 	_, err = BindEvalBuild(BindBuildInput{
@@ -131,7 +151,7 @@ func TestRuntimeAccessorsCannotMutateSharedOptions(t *testing.T) {
 		t.Errorf("OnBuild changed shared level=%v board=%v", cfg.Options["level"].Default(), board.Type())
 	}
 	pkg.OnConfigureDeps(func(ctx *DepConfigContext) {
-		ctx.MergeGlobals(map[string]*Option{"board": board}, nil)
+		ctx.mergeGlobals(map[string]*Option{"board": board}, nil)
 	})
 	_, err = BindEvalConfigureDeps(BindConfigureDepsInput{
 		Facts:   BindPhaseFacts{Phase: BindPhaseConfigureDeps, Package: pkg, Dirs: PkgDirs{SourceDir: dir}, Platform: Platform{OS: "none"}},
@@ -155,21 +175,22 @@ func TestShowIfConditionIsolation(t *testing.T) {
 	if !ok {
 		t.Fatal("ShowIf should report ok=true")
 	}
-	res, err := BindCondition(cond, values, c.GetOptions())
+	res, err := BindCondition(cond, values, BindConfigOptions(c))
 	if err != nil || res.Matched || opt.Default() != "fast" {
 		t.Fatalf("matched=%t err=%v default=%v", res.Matched, err, opt.Default())
 	}
 }
 
-func TestOptionDeclarationLockedInApply(t *testing.T) {
-	pkg := NewPackage().SetName("//app")
-	opt := NewConfigContext("//app").Option("enabled").SetDefault(true)
-	opt.SetOnApply(func(ctx *ConfigContext, _ any) {
-		ctx.Option("late").SetDefault(true)
+func TestOptionDeclarationLockedInWhen(t *testing.T) {
+	pkg := NewPackage().setName("//app")
+	pkg.OnConfig(func(ctx *ConfigContext) {
+		ctx.Option("enabled").SetDefault(true)
+		ctx.When(Enabled("enabled"), func(ctx *ConfigContext) {
+			ctx.Option("late").SetDefault(true)
+		})
 	})
-	opts := map[string]*Option{"enabled": opt}
-	_, applyErr := BindEvalApply(BindApplyInput{Package: pkg, Options: opts})
-	if applyErr == nil || !strings.Contains(applyErr.Error(), "declare options in OnConfig") {
-		t.Errorf("OnApply accepted late declaration: %v", applyErr)
+	_, cfgErr := BindEvalConfig(pkg, "//app", t.TempDir())
+	if cfgErr == nil || !strings.Contains(cfgErr.Error(), "cannot call Option inside When") {
+		t.Errorf("When accepted late declaration: %v", cfgErr)
 	}
 }

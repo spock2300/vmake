@@ -64,25 +64,25 @@ func (p *MultiUnitPlan) unitError(unit string, err error) error {
 }
 
 type UnitBuildResult struct {
-	Name             string
-	Install          bool
-	Roots            []string
-	DependsOn        []string
-	TcName           string
-	TargetOS         string
-	Axes             api.BuildAxes
-	GlobalValues     map[string]any
-	Targets          []build.TargetResult
-	AllTargets       map[string]map[string]*api.Target
-	Graph            *build.BuildGraph
-	BuildClosure     build.TargetClosure
-	InstallClosure   build.TargetClosure
-	PkgDirs          map[string]*api.PkgDirs
-	Layouts          map[string]*build.PackageLayout
-	InstalledPkgs    map[string]*api.InstalledPackage
-	BuildCtxs        map[string]*api.BuildContext
-	TargetPlacements map[string]build.ArtifactPlacement
-	Ctx              *RuntimeContext
+	Name              string
+	Install           bool
+	Roots             []string
+	DependsOn         []string
+	TcName            string
+	TargetOS          string
+	Axes              api.BuildAxes
+	GlobalValues      map[string]any
+	Targets           []build.TargetResult
+	AllTargets        map[string]map[string]*api.Target
+	Graph             *build.BuildGraph
+	BuildClosure      build.TargetClosure
+	InstallClosure    build.TargetClosure
+	PkgDirs           map[string]*api.PkgDirs
+	Layouts           map[string]*build.PackageLayout
+	InstalledVersions map[string]string
+	BuildCtxs         map[string]*api.BuildContext
+	TargetPlacements  map[string]build.ArtifactPlacement
+	Ctx               *RuntimeContext
 }
 
 type EphemeralOverride = config.SetEdit
@@ -885,15 +885,15 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 	}
 
 	combined := &BuildResult{
-		MultiUnit:        true,
-		Targets:          make([]build.TargetResult, 0),
-		AllTargets:       make(map[string]map[string]*api.Target),
-		PkgDirs:          make(map[string]*api.PkgDirs),
-		Layouts:          make(map[string]*build.PackageLayout),
-		InstalledPkgs:    make(map[string]*api.InstalledPackage),
-		BuildCtxs:        make(map[string]*api.BuildContext),
-		TargetPlacements: make(map[string]build.ArtifactPlacement),
-		Units:            make([]UnitBuildResult, 0, len(p.Active)),
+		MultiUnit:         true,
+		Targets:           make([]build.TargetResult, 0),
+		AllTargets:        make(map[string]map[string]*api.Target),
+		PkgDirs:           make(map[string]*api.PkgDirs),
+		Layouts:           make(map[string]*build.PackageLayout),
+		InstalledVersions: make(map[string]string),
+		BuildCtxs:         make(map[string]*api.BuildContext),
+		TargetPlacements:  make(map[string]build.ArtifactPlacement),
+		Units:             make([]UnitBuildResult, 0, len(p.Active)),
 	}
 
 	unitGraphs := make(map[string]*build.BuildGraph, len(p.Active))
@@ -942,30 +942,30 @@ func (p *MultiUnitPlan) executeActiveUnits() (*BuildResult, error) {
 				combined.Targets = append(combined.Targets, tr)
 			}
 			uRes := UnitBuildResult{
-				Name:             u.Name,
-				Install:          u.Install,
-				Roots:            append([]string(nil), u.Roots...),
-				DependsOn:        append([]string(nil), u.DependsOn...),
-				TcName:           res.TcName,
-				TargetOS:         res.TargetOS,
-				Axes:             res.Axes,
-				GlobalValues:     res.GlobalValues,
-				Targets:          unitTargets,
-				AllTargets:       res.AllTargets,
-				Graph:            res.Graph,
-				PkgDirs:          res.PkgDirs,
-				Layouts:          res.Layouts,
-				InstalledPkgs:    res.InstalledPkgs,
-				BuildCtxs:        res.BuildCtxs,
-				TargetPlacements: res.TargetPlacements,
-				BuildClosure:     closures.Build,
-				InstallClosure:   closures.Install,
-				Ctx:              u.Ctx,
+				Name:              u.Name,
+				Install:           u.Install,
+				Roots:             append([]string(nil), u.Roots...),
+				DependsOn:         append([]string(nil), u.DependsOn...),
+				TcName:            res.TcName,
+				TargetOS:          res.TargetOS,
+				Axes:              res.Axes,
+				GlobalValues:      res.GlobalValues,
+				Targets:           unitTargets,
+				AllTargets:        res.AllTargets,
+				Graph:             res.Graph,
+				PkgDirs:           res.PkgDirs,
+				Layouts:           res.Layouts,
+				InstalledVersions: res.InstalledVersions,
+				BuildCtxs:         res.BuildCtxs,
+				TargetPlacements:  res.TargetPlacements,
+				BuildClosure:      closures.Build,
+				InstallClosure:    closures.Install,
+				Ctx:               u.Ctx,
 			}
 			combined.Units = append(combined.Units, uRes)
-			for k, v := range res.InstalledPkgs {
-				if _, exists := combined.InstalledPkgs[k]; !exists {
-					combined.InstalledPkgs[k] = v
+			for k, v := range res.InstalledVersions {
+				if _, exists := combined.InstalledVersions[k]; !exists {
+					combined.InstalledVersions[k] = v
 				}
 			}
 			maps.Copy(combined.PkgDirs, res.PkgDirs)

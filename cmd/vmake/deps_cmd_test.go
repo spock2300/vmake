@@ -110,9 +110,7 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(project, "blob", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("`+filepath.ToSlash(untaggedUpstream)+`")
-	})
+	p.SetGit("`+filepath.ToSlash(untaggedUpstream)+`")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("blob").SetKind(api.TargetVoid)
 	})
@@ -397,10 +395,8 @@ func TestDepsUpdateDryRunDoesNotApplyPatchesToWorkingTree(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "foo", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
-	p.OnPackage(func(p *api.Package) {
-		p.SetGit("`+filepath.ToSlash(upstream)+`")
-		p.AddPatches("fix.patch")
-	})
+	p.SetGit("`+filepath.ToSlash(upstream)+`")
+	p.AddPatches("fix.patch")
 	p.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("foo").SetKind(api.TargetVoid)
 	})

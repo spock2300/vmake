@@ -162,7 +162,7 @@ func TestSessionCachesSuccessfulPreviewOfUnchangedDraft(t *testing.T) {
 	d.Option("flag").SetDefault(false)
 	calls := 0
 	u := NewSession(SessionSpec{
-		Catalog: &Catalog{Options: map[string]map[string]*api.Option{"//app": d.GetOptions()}},
+		Catalog: &Catalog{Options: map[string]map[string]*api.Option{"//app": api.BindConfigOptions(d)}},
 		Ports: Ports{
 			EvaluateDraft: func(*ResolvedProjectConfig, bool) (DraftSnapshot, error) {
 				calls++

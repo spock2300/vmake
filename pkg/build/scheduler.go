@@ -66,6 +66,13 @@ func (pi *PkgInfo) ResolvePath(path string) string {
 	return resolvePkgPath(pi.SourceDir, pi.EffectiveBuildDir(), path)
 }
 
+func (pi *PkgInfo) ResolveOutputPath(path string) string {
+	if pi == nil {
+		return path
+	}
+	return resolveOutputPath(pi.SourceDir, pi.EffectiveBuildDir(), path)
+}
+
 func (pi *PkgInfo) OutputPath(subpath string) string {
 	return filepath.Join(pi.EffectiveBuildDir(), subpath)
 }
@@ -344,7 +351,7 @@ func (s *Scheduler) buildTargetOutcome(fullName string) (*targetOutcome, error) 
 		return nil, nil
 	}
 
-	if reason := node.Target.SkipReason(); reason != "" {
+	if reason := api.BindTargetSkipReason(node.Target); reason != "" {
 		vlog.Verbose("[skip] %s (%s)", fullName, reason)
 		return &targetOutcome{
 			FullName: node.FullName,
@@ -432,7 +439,7 @@ func (s *Scheduler) preparePackageGenerated(pkgName string) error {
 		return nil
 	}
 	buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
-	if bctx.GenConfigHeader() {
+	if api.BindBuildContextGenConfigHeader(bctx) {
 		generatedDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.GeneratedDir())
 		if err := s.generateConfigHeader(pkgName, bctx, generatedDir); err != nil {
 			return err
@@ -444,7 +451,7 @@ func (s *Scheduler) preparePackageGenerated(pkgName string) error {
 	if err := os.MkdirAll(buildDir, 0755); err != nil {
 		return fmt.Errorf("create generator build directory: %w", err)
 	}
-	return api.BindBuildContextRunGenerators(bctx, spec.publishSourceDir(), buildDir, func(outPath string) {
+	return api.BindBuildContextRunGenerators(bctx, spec.sourceDir(), buildDir, func(outPath string) {
 		if s.hashes != nil {
 			s.hashes.evict(pkgInfo.SourceDir, []string{outPath})
 		}
@@ -454,7 +461,7 @@ func (s *Scheduler) preparePackageGenerated(pkgName string) error {
 func (s *Scheduler) prepareTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, workDir string) error {
 	node := resolved.Node
 
-	genRules := node.Target.GenRules()
+	genRules := api.BindTargetGenRules(node.Target)
 	if len(genRules) > 0 {
 		generatedDir := resolveWorkPath(workDir, pkgInfo.GeneratedDir())
 		if err := s.runTargetGenRules(genRules, generatedDir, workDir); err != nil {

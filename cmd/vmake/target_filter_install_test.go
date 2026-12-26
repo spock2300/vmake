@@ -21,7 +21,7 @@ import (
 	"path/filepath"
 	"github.com/spock2300/vmake/pkg/api"
 )
-func writeTarget(p *api.Package, file string, data string) error {
+func writeTarget(file string, data string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil { return err }
 	return os.WriteFile(file, []byte(data), 0644)
 }
@@ -29,13 +29,13 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		one := ctx.BuildPath("outputs", "one.bin")
 		ctx.Target("one").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(one).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error { return writeTarget(p, one, "ONE") })
+			SetBuildFunc(func(act *api.ActionContext) error { return writeTarget(one, "ONE") })
 		two := ctx.BuildPath("outputs", "two.bin")
 		ctx.Target("two").SetKind(api.TargetVoid).AddInputs("two.txt").AddOutputs(two).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				data, err := os.ReadFile("two.txt")
 				if err != nil { return err }
-				return writeTarget(p, two, string(data))
+				return writeTarget(two, string(data))
 			})
 		ctx.AddInstalls(two, "two-copy.bin")
 		ctx.AddInstalls(filepath.Join(filepath.Dir(two), "TWO.bin"), "case-alias.bin")
@@ -43,7 +43,7 @@ func Main(p *api.Package) {
 		ctx.AddInstalls("data.txt", "data.txt")
 		check := ctx.BuildPath("test-only.bin")
 		ctx.Target("check").SetKind(api.TargetVoid).SetTest(true).AddInputs("build.go").AddOutputs(check).
-			SetBuildFunc(func(p *api.Package) error { return writeTarget(p, check, "TEST") })
+			SetBuildFunc(func(act *api.ActionContext) error { return writeTarget(check, "TEST") })
 		ctx.AddInstalls(check, "test-copy.bin")
 	})
 }
@@ -124,9 +124,9 @@ func TestFilteredBuildDoesNotRequireUnselectedOutputDirectory(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("one").SetKind(api.TargetVoid).SetBuildFunc(func(*api.Package) error { return nil })
-		ctx.Target("two").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs("blocked/other.bin").
-			SetBuildFunc(func(*api.Package) error { return nil })
+		ctx.Target("one").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
+		ctx.Target("two").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(ctx.RecipePath("blocked", "other.bin")).
+			SetBuildFunc(func(*api.ActionContext) error { return nil })
 	})
 }`,
 	})
@@ -146,19 +146,19 @@ func TestKeepGoingAcrossUnits(t *testing.T) {
 		"a/build.go": `package main
 import ("errors"; "github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
- c.Target("fail").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(c.BuildPath("out")).SetBuildFunc(func(pkg *api.Package) error {return errors.New("failed upstream")})
+ c.Target("fail").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(c.BuildPath("out")).SetBuildFunc(func(act *api.ActionContext) error {return errors.New("failed upstream")})
 }) }`,
 		"b/build.go": `package main
 import ("os"; "github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
- t:=c.Target("consumer").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {return os.WriteFile("bad",[]byte("ran"),0644)})
+ t:=c.Target("consumer").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {return os.WriteFile("bad",[]byte("ran"),0644)})
  t.UseTargetOutput("@a://a:fail")
- c.Target("independent").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {return os.WriteFile("ok",[]byte("ran"),0644)})
+ c.Target("independent").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {return os.WriteFile("ok",[]byte("ran"),0644)})
 }) }`,
 		"c/build.go": `package main
 import ("os"; "github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
- c.Target("independent").SetKind(api.TargetVoid).SetBuildFunc(func(pkg *api.Package) error {return os.WriteFile("ok",[]byte("ran"),0644)})
+ c.Target("independent").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {return os.WriteFile("ok",[]byte("ran"),0644)})
 }) }`,
 	})
 	for _, args := range [][]string{{"build"}, {"build", "-k"}} {
@@ -195,10 +195,10 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		boot := ctx.BuildPath("boot.bin")
 		ctx.Target("boot").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(boot).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error { return writeFile(boot, "BOOT") })
+			SetBuildFunc(func(act *api.ActionContext) error { return writeFile(boot, "BOOT") })
 		extra := ctx.BuildPath("extra.bin")
 		ctx.Target("extra").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(extra).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error { return writeFile(extra, "EXTRA") })
+			SetBuildFunc(func(act *api.ActionContext) error { return writeFile(extra, "EXTRA") })
 	})
 }
 `,
@@ -210,18 +210,17 @@ import (
 )
 func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
-		bootBin := ctx.TargetOutput("@boot://boot:boot")
-		ctx.AddInstalls(bootBin, "boot-copy.bin")
-		ctx.AddInstalls(filepath.Join(filepath.Dir(bootBin), "extra.bin"), "extra-copy.bin")
 		out := ctx.BuildPath("app.bin")
 		t := ctx.Target("app").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true)
-		t.SetBuildFunc(func(p *api.Package) error {
+		bootBin := t.UseTargetOutput("@boot://boot:boot")
+		ctx.AddInstalls(bootBin, "boot-copy.bin")
+		ctx.AddInstalls(filepath.Join(filepath.Dir(bootBin), "extra.bin"), "extra-copy.bin")
+		t.SetBuildFunc(func(act *api.ActionContext) error {
 			data, err := os.ReadFile(bootBin)
 			if err != nil { return err }
 			if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil { return err }
 			return os.WriteFile(out, append(data, []byte("+APP")...), 0644)
 		})
-		t.UseTargetOutput("@boot://boot:boot")
 	})
 }
 `,
@@ -235,7 +234,7 @@ func Main(p *api.Package) {
 	p.OnBuild(func(ctx *api.BuildContext) {
 		out := ctx.BuildPath("other.bin")
 		ctx.Target("other").SetKind(api.TargetVoid).AddInputs("build.go").AddOutputs(out).SetInstall(true).
-			SetBuildFunc(func(p *api.Package) error {
+			SetBuildFunc(func(act *api.ActionContext) error {
 				if err := os.MkdirAll(filepath.Dir(out), 0755); err != nil { return err }
 				return os.WriteFile(out, []byte("OTHER"), 0644)
 			})

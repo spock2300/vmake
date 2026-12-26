@@ -79,7 +79,7 @@ func TestConfigToDefinesChoiceEmitsExtraMacro(t *testing.T) {
 
 func TestConfigToDefinesSkipsGlobal(t *testing.T) {
 	opts := map[string]*Option{
-		"global-opt": {name: "global-opt", optType: OptionBool, defaultVal: true, group: "Global"},
+		"global-opt": {name: "global-opt", optType: OptionBool, defaultVal: true, isGlobal: true},
 		"local-opt":  {name: "local-opt", optType: OptionBool, defaultVal: true},
 	}
 	defs := ConfigToDefines(opts, nil)
@@ -179,7 +179,7 @@ func TestOptionMacroDefinesDefaults(t *testing.T) {
 		{"dashes", &Option{name: "tick-hz", optType: OptionInt}, 1000, []string{"CONFIG_TICK_HZ=1000"}},
 	}
 	for _, tt := range tests {
-		got, err := tt.opt.MacroDefines(tt.val)
+		got, err := BindOptionMacroDefines(tt.opt, tt.val)
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}
@@ -191,11 +191,11 @@ func TestOptionMacroDefinesDefaults(t *testing.T) {
 
 func TestOptionMacroDefinesCustomName(t *testing.T) {
 	opt := &Option{name: "wifi", optType: OptionBool, macroName: "CONFIG_FIRMWARE_RADIO"}
-	got, err := opt.MacroDefines(true)
+	got, err := BindOptionMacroDefines(opt, true)
 	if err != nil || !reflect.DeepEqual(got, []string{"CONFIG_FIRMWARE_RADIO=1"}) {
 		t.Errorf("enabled: got %v, %v", got, err)
 	}
-	got, err = opt.MacroDefines(false)
+	got, err = BindOptionMacroDefines(opt, false)
 	if err != nil || len(got) != 0 {
 		t.Errorf("disabled: got %v, %v", got, err)
 	}
@@ -203,11 +203,11 @@ func TestOptionMacroDefinesCustomName(t *testing.T) {
 
 func TestOptionMacroDefinesTemplate(t *testing.T) {
 	opt := &Option{name: "variant", optType: OptionChoice, macroName: "PY32F539xx%s"}
-	got, err := opt.MacroDefines("M")
+	got, err := BindOptionMacroDefines(opt, "M")
 	if err != nil || !reflect.DeepEqual(got, []string{"PY32F539xxM=1"}) {
 		t.Errorf("got %v, %v", got, err)
 	}
-	if _, err := opt.MacroDefines("M-1"); err == nil {
+	if _, err := BindOptionMacroDefines(opt, "M-1"); err == nil {
 		t.Error("expected invalid rendered macro name error")
 	}
 }
@@ -217,23 +217,23 @@ func TestValidateOptionMacroName(t *testing.T) {
 	if err := ValidateOption(local); err != nil {
 		t.Errorf("package option with SetMacroName should pass: %v", err)
 	}
-	global := &Option{name: "flag", optType: OptionBool, group: GroupGlobal, macroName: "CONFIG_FLAG"}
+	global := &Option{name: "flag", optType: OptionBool, isGlobal: true, macroName: "CONFIG_FLAG"}
 	if err := ValidateOption(global); err != nil {
 		t.Errorf("global option: %v", err)
 	}
-	bad := &Option{name: "flag", optType: OptionBool, group: GroupGlobal, macroName: "CONFIG-FLAG"}
+	bad := &Option{name: "flag", optType: OptionBool, isGlobal: true, macroName: "CONFIG-FLAG"}
 	if err := ValidateOption(bad); err == nil {
 		t.Error("invalid C identifier should fail")
 	}
 	tmpl := &Option{
-		name: "variant", optType: OptionChoice, group: GroupGlobal,
+		name: "variant", optType: OptionChoice, isGlobal: true,
 		macroName: "PY32F539xx%s", values: []string{"G", "L", "M"},
 	}
 	if err := ValidateOption(tmpl); err != nil {
 		t.Errorf("choice template: %v", err)
 	}
 	broken := &Option{
-		name: "variant", optType: OptionChoice, group: GroupGlobal,
+		name: "variant", optType: OptionChoice, isGlobal: true,
 		macroName: "PY32F539xx%s", values: []string{"M-1"},
 	}
 	if err := ValidateOption(broken); err == nil {
@@ -258,7 +258,7 @@ func TestConfigToDefinesAndHeaderCustomMacroName(t *testing.T) {
 
 func TestOptionMacroDefinesRejectsInvalidChoiceMacro(t *testing.T) {
 	opt := &Option{name: "platform", optType: OptionChoice}
-	if _, err := opt.MacroDefines("v1.2"); err == nil {
+	if _, err := BindOptionMacroDefines(opt, "v1.2"); err == nil {
 		t.Error("choice value producing an invalid derived macro name should fail")
 	}
 }
@@ -329,7 +329,7 @@ func TestConfigToDefinesHeaderStringEscaping(t *testing.T) {
 				t.Errorf("header generated unsafe line %q for %q", line, tt.val)
 			}
 		}
-		got, err := opt.MacroDefines(tt.val)
+		got, err := BindOptionMacroDefines(opt, tt.val)
 		if err != nil || len(got) != 1 || got[0] != "CONFIG_S="+tt.lit {
 			t.Errorf("MacroDefines(%q) = %v, %v", tt.val, got, err)
 		}
@@ -369,7 +369,7 @@ func TestConfigGenerationRejectsInvalidMacroNames(t *testing.T) {
 			}
 		})
 	}
-	if _, err := (&Option{name: "bad name", optType: OptionInt}).MacroDefines(1); err == nil {
+	if _, err := BindOptionMacroDefines(&Option{name: "bad name", optType: OptionInt}, 1); err == nil {
 		t.Error("MacroDefines accepted invalid option name")
 	}
 }
@@ -377,7 +377,9 @@ func TestConfigGenerationRejectsInvalidMacroNames(t *testing.T) {
 func TestValidateOptionRejectsUnsafeOptionNames(t *testing.T) {
 	for _, name := range []string{"", "bad name", `bad"name`, "bad#name", "bad\nname", "bad;name", "bad(name)"} {
 		a := newStrictAccessor()
-		expectBuildScriptError(t, func() { a.Option(name) }, "Option")
+		expectBuildScriptError(t, func() { a.declareOption(name) }, "Option")
+		ctx := NewConfigContext("strictpkg")
+		expectBuildScriptError(t, func() { ctx.Option(name) }, "Option")
 		if err := ValidateOption(&Option{name: name, optType: OptionBool}); err == nil {
 			t.Errorf("ValidateOption accepted option name %q", name)
 		}
@@ -400,7 +402,7 @@ func TestChoiceValuesRejectUnsafeMacroNames(t *testing.T) {
 	if err := ValidateOption(good); err != nil {
 		t.Fatalf("valid choice rejected: %v", err)
 	}
-	got, err := good.MacroDefines("arm-cortex")
+	got, err := BindOptionMacroDefines(good, "arm-cortex")
 	if err != nil || !reflect.DeepEqual(got, []string{`CONFIG_ARCH="arm-cortex"`, "CONFIG_ARCH_ARM_CORTEX=1"}) {
 		t.Fatalf("valid choice defines = %v, %v", got, err)
 	}
@@ -412,7 +414,7 @@ func TestChoiceValuesRejectUnsafeMacroNames(t *testing.T) {
 		if err := ValidateOptionValue(&Option{name: "arch", optType: OptionChoice}, value); err == nil {
 			t.Errorf("ValidateOptionValue accepted choice value %q", value)
 		}
-		if _, err := opt.MacroDefines(value); err == nil {
+		if _, err := BindOptionMacroDefines(opt, value); err == nil {
 			t.Errorf("MacroDefines accepted choice value %q", value)
 		}
 	}
@@ -433,7 +435,7 @@ func TestMacroNameTemplateValidation(t *testing.T) {
 		if err := ValidateOption(opt); err != nil {
 			t.Errorf("ValidateOption rejected template %q: %v", tmpl, err)
 		}
-		if _, err := opt.MacroDefines("A"); err != nil && !strings.Contains(tmpl, "%") {
+		if _, err := BindOptionMacroDefines(opt, "A"); err != nil && !strings.Contains(tmpl, "%") {
 			t.Errorf("MacroDefines failed for fixed name %q: %v", tmpl, err)
 		}
 	}
@@ -445,7 +447,7 @@ func TestMacroNameTemplateValidation(t *testing.T) {
 		if err := ValidateOption(opt); err == nil {
 			t.Errorf("ValidateOption accepted unsafe template %q", tmpl)
 		}
-		if _, err := opt.MacroDefines("A"); err == nil {
+		if _, err := BindOptionMacroDefines(opt, "A"); err == nil {
 			t.Errorf("MacroDefines accepted unsafe template %q", tmpl)
 		}
 	}
@@ -462,7 +464,7 @@ func TestMacroNameTemplateValidation(t *testing.T) {
 	if err := ValidateOptionValue(tmpl, "a\nb"); err == nil {
 		t.Error("ValidateOptionValue accepted newline rendering invalid macro")
 	}
-	if _, err := tmpl.MacroDefines("a b"); err == nil {
+	if _, err := BindOptionMacroDefines(tmpl, "a b"); err == nil {
 		t.Error("MacroDefines accepted value rendering invalid macro")
 	}
 	badDefault := &Option{name: "variant", optType: OptionString, defaultVal: "a b", macroName: "PREFIX%s"}
@@ -496,7 +498,7 @@ func TestChoiceValuesNormalizeLegacyPathSeparators(t *testing.T) {
 		t.Fatalf("slash-separated board choice rejected: %v", err)
 	}
 	want := []string{`CONFIG_BOARD="` + board + `"`, "CONFIG_BOARD_PUYA_PY32F539_HL_HLT53_K137=1"}
-	if got, err := opt.MacroDefines(board); err != nil || !reflect.DeepEqual(got, want) {
+	if got, err := BindOptionMacroDefines(opt, board); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("MacroDefines(%q) = %v, %v; want %v", board, got, err, want)
 	}
 	opts := map[string]*Option{"board": opt}
@@ -513,7 +515,7 @@ func TestChoiceValuesNormalizeLegacyPathSeparators(t *testing.T) {
 		}
 	}
 	custom := &Option{name: "board", optType: OptionChoice, values: []string{board}, defaultVal: board, macroName: "BOARD_SEL"}
-	if got, err := custom.MacroDefines(board); err != nil || !reflect.DeepEqual(got, []string{`BOARD_SEL="` + board + `"`, "BOARD_SEL_PUYA_PY32F539_HL_HLT53_K137=1"}) {
+	if got, err := BindOptionMacroDefines(custom, board); err != nil || !reflect.DeepEqual(got, []string{`BOARD_SEL="` + board + `"`, "BOARD_SEL_PUYA_PY32F539_HL_HLT53_K137=1"}) {
 		t.Fatalf("custom choice defines = %v, %v", got, err)
 	}
 }
@@ -523,7 +525,7 @@ func TestTemplateAndControlChoiceValuesStillRejected(t *testing.T) {
 	if err := ValidateOption(opt); err == nil {
 		t.Error("ValidateOption accepted template rendering slash into an invalid C identifier")
 	}
-	if _, err := opt.MacroDefines("puya/py32f539"); err == nil {
+	if _, err := BindOptionMacroDefines(opt, "puya/py32f539"); err == nil {
 		t.Error("MacroDefines accepted template rendering slash into an invalid C identifier")
 	}
 	if err := ValidateOption(&Option{name: "board/path", optType: OptionBool}); err == nil {
@@ -534,7 +536,7 @@ func TestTemplateAndControlChoiceValuesStillRejected(t *testing.T) {
 		if err := ValidateOption(choice); err == nil {
 			t.Errorf("ValidateOption accepted unsafe choice value %q", value)
 		}
-		if _, err := choice.MacroDefines(value); err == nil {
+		if _, err := BindOptionMacroDefines(choice, value); err == nil {
 			t.Errorf("MacroDefines accepted unsafe choice value %q", value)
 		}
 	}

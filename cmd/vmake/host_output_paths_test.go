@@ -48,9 +48,9 @@ func Main(p *api.Package) {
  p.OnConfig(func(c *api.ConfigContext) { c.SetHostPackage(true) })
  var firstDir string
  p.OnBuild(func(c *api.BuildContext) {
-  if firstDir == "" { firstDir = c.BuildDir() }
+  if firstDir == "" { firstDir = c.BuildPath() }
   unit := "final"
-  if c.BuildDir() == firstDir { unit = "old" }
+  if c.BuildPath() == firstDir { unit = "old" }
   c.Target("pack").SetKind(api.TargetVoid).UseTargetOutput("@"+unit+"://"+unit+":pack")
   c.Target("compiled").SetKind(api.TargetStatic)
  })
@@ -101,10 +101,10 @@ func Main(p *api.Package) {
  p.OnBuild(func(c *api.BuildContext) {
   calls++
   out := c.BuildPath("payload.txt")
-  if %t { out = filepath.Join(c.RecipeDir(), filepath.Base(c.BuildDir())+".txt") }
+  if %t { out = filepath.Join(c.RecipeDir(), filepath.Base(c.BuildPath())+".txt") }
   if %t { c.Target("native").SetKind(api.TargetStatic).AddFiles("part.c") }
   c.Target("pack").SetKind(api.TargetVoid).AddInputs("build.go").AddNamedOutput("payload",out).
-   AddActionInput("declarations",calls).SetBuildFunc(func(_ *api.Package) error {
+   AddActionInput("declarations",calls).SetBuildFunc(func(_ *api.ActionContext) error {
     return os.WriteFile(out, []byte("payload:"+out), 0644)
    })
  })
@@ -119,16 +119,16 @@ func Main(p *api.Package) {
  %s
  p.OnConfig(func(c *api.ConfigContext) { c.SetHostPackage(true) })
  p.OnBuild(func(c *api.BuildContext) {
-  in := c.TargetOutput(%q, "payload")
   out := c.BuildPath("consumed.txt")
-  c.Target("consumer").SetKind(api.TargetVoid)%s.AddInputs(in).AddOutputs(out).SetInstall(true).
-   SetBuildFunc(func(_ *api.Package) error {
+  consumer := c.Target("consumer").SetKind(api.TargetVoid)%s.AddOutputs(out).SetInstall(true)
+  in := consumer.UseTargetOutput(%q, "payload")
+  consumer.SetBuildFunc(func(_ *api.ActionContext) error {
     data, err := os.ReadFile(in)
     if err != nil { return err }
     return os.WriteFile(out, append([]byte(in+"\n"),data...),0644)
    })
  })
-}`, requireProducer, producerRef, localDep)}
+}`, requireProducer, localDep, producerRef)}
 			unitArgs := []string{}
 			if tc.crossUnit {
 				files["configs/default.json"] = `{"units":{"tools":{"root":"//producer"},"product":{"root":"//"}}}`

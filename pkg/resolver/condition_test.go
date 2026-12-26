@@ -9,7 +9,7 @@ import (
 
 func TestFilterInvalidOptionValue(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
-	p := api.NewPackage().SetName("//app").AddRequiresIf(api.Enabled("a"), "//x")
+	p := api.BindNewTestPackage("//app", "").AddRequiresIf(api.Enabled("a"), "//x")
 	r.graph.Packages["//app"] = &PackageNode{ID: "//app", Container: "//", Kind: SourceKindLocal, Pkg: p}
 	opts := map[string]*api.Option{"a": new(api.Option).SetDefault(true)}
 	if _, err := r.FilterPackageDeps("//app", map[string]any{"a": "yes"}, opts); err == nil {
@@ -18,7 +18,7 @@ func TestFilterInvalidOptionValue(t *testing.T) {
 }
 func TestConditionalDependencyOrder(t *testing.T) {
 	r := NewResolver(nil, t.TempDir())
-	p := api.NewPackage().SetName("//app")
+	p := api.BindNewTestPackage("//app", "")
 	p.AddRequiresIf(api.Enabled("a"), "//x").AddRequires("//y").AddRequiresIf(api.Any(api.Enabled("b"), api.Enabled("a")), "//x")
 	p.AddRequiresBy("mode", api.Case("none"), api.Case("both", "//x", "//z"), api.Default("//z"))
 	for _, id := range []string{"//app", "//x", "//y", "//z"} {
