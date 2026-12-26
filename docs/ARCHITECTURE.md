@@ -753,9 +753,7 @@ type KConfigEntry struct {
 
 ### 包依赖不自动生成目标边
 
-历史上 vmake 提供 `autoWireRequireDeps()` 自动补全依赖边：当 target 没有显式 `AddDeps()` 但包通过 `AddRequires` 声明了依赖时，会自动将依赖包的所有 target 作为当前 target 的依赖。
-
-当前版本要求显式声明目标依赖。`vmake doctor` 的 `autoWire` 检查只看脚本文本：包内出现 `AddRequires`，但没有 `AddDeps` 或 `UseRequires` 时给出警告，并不校验目标依赖是否完整。
+`AddRequires`（及 `AddRequiresIf`、`AddRequiresBy`）仅声明包级配置与源码闭包（`OnConfig` 选项、`SetChipProfile`、`AddGlobal*`、`OnConfigureDeps`、`DepSourceDir`），不会自动创建目标构建边。目标级编译面传播、链接输入与产物消费必须通过 `AddDeps`、`AddPrivateDeps`、`AddObjectInputs`、`UseRequires` 或 `UseTargetOutput` 显式声明；未声明目标依赖的跨包头文件与路径访问由构建期及 `vmake deps check` 的 `headerAuditor` 精确拦截。
 
 ## GenRule 系统
 

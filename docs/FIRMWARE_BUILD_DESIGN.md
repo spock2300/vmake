@@ -718,11 +718,9 @@ vmake build
 
 > **v2 中已移除 `autoWireRequireDeps`**（违反了"无降级"原则）。
 
-`AddRequires` 仅声明依赖关系，**不会**自动创建构建图的边。目标必须通过 `AddDeps` 显式声明构建依赖（支持 `"pkg:target"` 指定 target、`"pkg:*"` 通配所有 target），否则拓扑排序不会产生正确的构建顺序。
+`AddRequires` 仅声明包级配置与源码闭包，**不会**自动创建目标构建图的边。目标必须通过 `AddDeps`、`AddPrivateDeps`、`AddObjectInputs`、`UseRequires` 或 `UseTargetOutput` 显式声明构建依赖（支持 `"pkg:target"` 指定 target、`"pkg:*"` 通配所有默认 target），否则拓扑排序与编译面传播不会包含该依赖。
 
-v1 中曾提供 `autoWireRequireDeps()` 自动将 `AddRequires` 声明的依赖补全到未显式 `AddDeps` 的目标上。该机制在 v2 中被移除，每个目标必须显式声明构建图边。
-
-迁移方法：运行 `vmake doctor` 检测仍依赖自动补全的 build.go（`AddRequires` 而目标无 `AddDeps`），确保每个需要依赖其他包的目标都显式调用 `AddDeps`。
+v1 中曾提供 `autoWireRequireDeps()` 自动将 `AddRequires` 声明的依赖补全到未显式 `AddDeps` 的目标上。该机制在 v2 中已移除；跨包产物消费统一收敛到自动建立目标边的 `Target.UseTargetOutput`，未声明目标依赖的跨包头文件与路径访问由构建期及 `vmake deps check` 精确拦截。
 
 ---
 

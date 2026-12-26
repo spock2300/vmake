@@ -29,13 +29,11 @@ func (app *cliApp) newDoctorCmd() *cobra.Command {
 		Use:   "doctor",
 		Short: "Diagnose host capabilities and build.go patterns",
 		Long: `Reports optional symbolic-link support, the Git for Windows userland, make,
-and the selected C toolchain. Scans build.go files in the current project for patterns that currently work
-but may become errors in future vmake versions:
+the selected C toolchain(s), the installed vmake skill version, vmake.json and
+configs/*.json validity, and VMake 2.0 script diagnostics:
 
-  - [autoWire] Package declares dependencies but its targets don't call
-    AddDeps or UseRequires. AddRequires only resolves and fetches the package;
-    it does not create target build edges. Add explicit AddDeps("pkg:target")
-    or UseRequires() to each target that links the dependency.
+  - [deprecated] / [v2Migration] Build scripts or script.exports helpers still
+    reference removed VMake 1.x APIs (such as SetRoot or removed context methods).
 
   - [noRoot] Multi-package workspace has neither "roots" in vmake.json nor a
     root build.go. Declare "roots": ["//<entry>"] in vmake.json to make the
@@ -145,7 +143,6 @@ func (app *cliApp) runDoctor() {
 		if src.Name == api.LocalContainerID || filepath.Clean(src.Dir) == filepath.Clean(workDir) {
 			hasRootBuildGo = true
 		}
-		findings = append(findings, checkAutoWire(src)...)
 		if hasSetRoot(src) {
 			findings = append(findings, newDoctorFinding("error", "deprecated", src.Path, `SetRoot() was removed in VMake 2.0; declare "roots" in vmake.json instead`))
 		}
@@ -248,86 +245,6 @@ func checkInstalledSkill(dir string) []doctorFinding {
 			m.Version, m.Commit, version.Version, version.GitCommit))
 	}
 	return []doctorFinding{newDoctorFinding("ok", "skill", dir, "installed vmake skill matches "+version.Version)}
-}
-
-func checkAutoWire(src buildscript.Source) []doctorFinding {
-	files := sourceNonTestGoFiles(src)
-	if len(files) == 0 {
-		return nil
-	}
-	var (
-		hasRequires     bool
-		hasTargetEdge   bool
-		hasNonVoidKind  bool
-		hasBuildAction  bool
-		targetCalls     int
-		voidSetKindCall int
-	)
-	for _, file := range files {
-		fset := token.NewFileSet()
-		parsed, err := parser.ParseFile(fset, file, nil, 0)
-		if err != nil || parsed == nil {
-			continue
-		}
-		importedPkgs := make(map[string]bool)
-		for _, imp := range parsed.Imports {
-			if pathVal, uerr := strconv.Unquote(imp.Path.Value); uerr == nil {
-				localName := filepath.Base(pathVal)
-				if imp.Name != nil && imp.Name.Name != "" {
-					localName = imp.Name.Name
-				}
-				if localName != "_" && localName != "." {
-					importedPkgs[localName] = true
-				}
-			}
-		}
-		ast.Inspect(parsed, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel == nil {
-				return true
-			}
-			if pkgIdent, ok := sel.X.(*ast.Ident); ok && importedPkgs[pkgIdent.Name] {
-				return true
-			}
-			switch sel.Sel.Name {
-			case "AddRequires", "AddRequiresIf", "AddRequiresBy":
-				hasRequires = true
-			case "AddDeps", "AddPrivateDeps", "AddObjectInputs", "UseRequires", "UseTargetOutput", "UseOptionalTargetOutput":
-				hasTargetEdge = true
-			case "Target":
-				targetCalls++
-			case "AddFiles", "SetBuildFunc", "SetPrebuilt", "ImportExternalBuildPlan":
-				hasBuildAction = true
-			case "SetKind":
-				if len(call.Args) == 1 && isTargetVoidExpr(call.Args[0]) {
-					voidSetKindCall++
-				} else {
-					hasNonVoidKind = true
-				}
-			}
-			return true
-		})
-	}
-	hasBuildableTarget := hasNonVoidKind || hasBuildAction || targetCalls > voidSetKindCall
-	if !hasRequires || hasTargetEdge || !hasBuildableTarget {
-		return nil
-	}
-	return []doctorFinding{newDoctorFinding("warn", "autoWire", src.Path, "package uses AddRequires but targets have no AddDeps, UseRequires, or UseTargetOutput; AddRequires does not create target build edges")}
-}
-
-func isTargetVoidExpr(expr ast.Expr) bool {
-	switch e := expr.(type) {
-	case *ast.SelectorExpr:
-		return e.Sel != nil && e.Sel.Name == "TargetVoid"
-	case *ast.Ident:
-		return e.Name == "TargetVoid"
-	default:
-		return false
-	}
 }
 
 func sourceNonTestGoFiles(src buildscript.Source) []string {

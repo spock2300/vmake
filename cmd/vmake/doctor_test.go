@@ -9,92 +9,6 @@ import (
 	"github.com/spock2300/vmake/pkg/buildscript"
 )
 
-func TestCheckAutoWireNoRequires(t *testing.T) {
-	dir := t.TempDir()
-	src := makeBuildGoInDir(dir, "clean", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("*.c")
-	})
-}`)
-	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("no AddRequires → no findings, got %v", findings)
-	}
-}
-
-func TestCheckAutoWireWithAddDeps(t *testing.T) {
-	dir := t.TempDir()
-	src := makeBuildGoInDir(dir, "explicit", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.AddRequires("//lib")
-	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
-	})
-}`)
-	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("explicit AddDeps → no findings, got %v", findings)
-	}
-}
-
-func TestCheckAutoWireWithUseRequires(t *testing.T) {
-	dir := t.TempDir()
-	src := makeBuildGoInDir(dir, "use-requires", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.AddRequires("//lib")
-	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetBinary).UseRequires()
-	})
-}`)
-	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("UseRequires → no findings, got %v", findings)
-	}
-}
-
-func TestCheckAutoWireMissingAddDeps(t *testing.T) {
-	dir := t.TempDir()
-	src := makeBuildGoInDir(dir, "implicit", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.AddRequires("//lib")
-	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("*.c")
-	})
-}`)
-	findings := checkAutoWire(src)
-	if len(findings) != 1 {
-		t.Fatalf("implicit dep → 1 finding, got %d", len(findings))
-	}
-	if findings[0].Category != "autoWire" {
-		t.Errorf("category = %q", findings[0].Category)
-	}
-	if findings[0].Severity != "warn" {
-		t.Errorf("severity = %q", findings[0].Severity)
-	}
-}
-
-func TestCheckAutoWireConditionalDependency(t *testing.T) {
-	dir := t.TempDir()
-	src := makeBuildGoInDir(dir, "conditional-require", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.AddRequiresIf(api.Enabled("feature"), "//lib")
-	p.OnConfig(func(ctx *api.ConfigContext) { ctx.Option("feature").SetDefault(false) })
-	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetBinary)
-	})
-}`)
-	findings := checkAutoWire(src)
-	if len(findings) != 1 {
-		t.Errorf("expected unwired conditional dependency, got %v", findings)
-	}
-}
-
 func TestHasSetRootTrue(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "build.go")
@@ -133,93 +47,6 @@ func TestHasSetRootMissingFile(t *testing.T) {
 	if hasSetRoot(buildscript.Source{Path: "/nonexistent/build.go"}) {
 		t.Error("hasSetRoot should return false for missing file")
 	}
-}
-
-func TestCheckAutoWireMissingFile(t *testing.T) {
-	src := buildscript.Source{Path: "/nonexistent/build.go"}
-	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("missing file → no findings, got %v", findings)
-	}
-}
-
-func TestCheckAutoWireAddDepsInSiblingFile(t *testing.T) {
-	dir := t.TempDir()
-	src := makeBuildGoInDir(dir, "split", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.AddRequires("//lib")
-	p.OnBuild(wireTargets)
-}`)
-	if err := os.WriteFile(filepath.Join(dir, "targets.go"), []byte(`package main
-import "github.com/spock2300/vmake/pkg/api"
-func wireTargets(ctx *api.BuildContext) {
-	ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
-}
-`), 0644); err != nil {
-		t.Fatal(err)
-	}
-	findings := checkAutoWire(src)
-	if len(findings) != 0 {
-		t.Errorf("AddDeps in sibling file → no findings, got %v", findings)
-	}
-}
-
-func TestCheckAutoWireDelegatedHelperAndAnchorVoidAndUseTargetOutput(t *testing.T) {
-	t.Run("helper-delegated package with no local ctx.Target does not false-positive", func(t *testing.T) {
-		src := makeBuildGoInDir(t.TempDir(), "delegated", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func defineUnit(p *api.Package, declare func(*api.Package)) { declare(p) }
-func Main(p *api.Package) {
-	defineUnit(p, func(p *api.Package) {
-		p.AddRequiresIf(api.Enabled("ota"), "//ota-client")
-	})
-}`)
-		if findings := checkAutoWire(src); len(findings) != 0 {
-			t.Fatalf("expected 0 autoWire findings for helper-delegated unit, got %v", findings)
-		}
-	})
-
-	t.Run("pure no-op anchor TargetVoid does not false-positive while action TargetVoid warns", func(t *testing.T) {
-		anchor := makeBuildGoInDir(t.TempDir(), "dev-sync", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.AddRequires("//system")
-	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("dev-sync").SetKind(api.TargetVoid)
-	})
-}`)
-		if findings := checkAutoWire(anchor); len(findings) != 0 {
-			t.Fatalf("expected 0 autoWire findings for anchor TargetVoid, got %v", findings)
-		}
-
-		actionVoid := makeBuildGoInDir(t.TempDir(), "unwired-void", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.AddRequires("//codegen")
-	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("gen").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
-	})
-}`)
-		if findings := checkAutoWire(actionVoid); len(findings) != 1 {
-			t.Fatalf("expected 1 autoWire finding for unwired action TargetVoid, got %v", findings)
-		}
-	})
-
-	t.Run("UseTargetOutput and AddPrivateDeps satisfy autoWire", func(t *testing.T) {
-		wired := makeBuildGoInDir(t.TempDir(), "wired-output", `package main
-import "github.com/spock2300/vmake/pkg/api"
-func Main(p *api.Package) {
-	p.AddRequires("//codegen")
-	p.OnBuild(func(ctx *api.BuildContext) {
-		t := ctx.Target("gen").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
-		_ = t.UseTargetOutput("//codegen:tool")
-	})
-}`)
-		if findings := checkAutoWire(wired); len(findings) != 0 {
-			t.Fatalf("expected 0 autoWire findings when UseTargetOutput is used, got %v", findings)
-		}
-	})
 }
 
 func makeBuildGoInDir(dir, pkgName, content string) buildscript.Source {
@@ -569,7 +396,7 @@ func Main(p *api.Package) {
 	p.AddRequiresIf(api.Eq("board", "f539"), "//chip/py32f539")
 	p.AddRequiresIf(api.Eq("board", "both"), "//chip/py32f539", "//chip/py32f537")
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("app").SetKind(api.TargetVoid).UseRequires()
+		ctx.Target("app").SetKind(api.TargetBinary).AddFiles("main.c")
 	})
 }`
 	bootScript := `package main
@@ -577,7 +404,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//chip/py32f539")
 	p.OnBuild(func(ctx *api.BuildContext) {
-		ctx.Target("boot").SetKind(api.TargetVoid).UseRequires()
+		ctx.Target("boot").SetKind(api.TargetBinary).AddFiles("main.c")
 	})
 }`
 	fwScript := `package main
@@ -648,6 +475,9 @@ func Main(p *api.Package) {
 		}
 		if !strings.Contains(ovCombined, `selected toolchain "host"`) {
 			t.Fatalf("--toolchain host should diagnose host:\n%s", ovCombined)
+		}
+		if strings.Contains(ovCombined, "[warn]") {
+			t.Fatalf("unexpected doctor warning on chip-profile AddRequires without target edges:\n%s", ovCombined)
 		}
 	})
 
