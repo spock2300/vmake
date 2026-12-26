@@ -251,10 +251,101 @@ func checkInstalledSkill(dir string) []doctorFinding {
 }
 
 func checkAutoWire(src buildscript.Source) []doctorFinding {
-	if !packageSourceContains(src, "AddRequires") || packageSourceContains(src, "AddDeps") || packageSourceContains(src, "UseRequires") {
+	files := sourceNonTestGoFiles(src)
+	if len(files) == 0 {
 		return nil
 	}
-	return []doctorFinding{newDoctorFinding("warn", "autoWire", src.Path, "package uses AddRequires but targets have no AddDeps or UseRequires; AddRequires does not create target build edges")}
+	var (
+		hasRequires     bool
+		hasTargetEdge   bool
+		hasNonVoidKind  bool
+		hasBuildAction  bool
+		targetCalls     int
+		voidSetKindCall int
+	)
+	for _, file := range files {
+		fset := token.NewFileSet()
+		parsed, err := parser.ParseFile(fset, file, nil, 0)
+		if err != nil || parsed == nil {
+			continue
+		}
+		importedPkgs := make(map[string]bool)
+		for _, imp := range parsed.Imports {
+			if pathVal, uerr := strconv.Unquote(imp.Path.Value); uerr == nil {
+				localName := filepath.Base(pathVal)
+				if imp.Name != nil && imp.Name.Name != "" {
+					localName = imp.Name.Name
+				}
+				if localName != "_" && localName != "." {
+					importedPkgs[localName] = true
+				}
+			}
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel == nil {
+				return true
+			}
+			if pkgIdent, ok := sel.X.(*ast.Ident); ok && importedPkgs[pkgIdent.Name] {
+				return true
+			}
+			switch sel.Sel.Name {
+			case "AddRequires", "AddRequiresIf", "AddRequiresBy":
+				hasRequires = true
+			case "AddDeps", "AddPrivateDeps", "AddObjectInputs", "UseRequires", "UseTargetOutput", "UseOptionalTargetOutput":
+				hasTargetEdge = true
+			case "Target":
+				targetCalls++
+			case "AddFiles", "SetBuildFunc", "SetPrebuilt", "ImportExternalBuildPlan":
+				hasBuildAction = true
+			case "SetKind":
+				if len(call.Args) == 1 && isTargetVoidExpr(call.Args[0]) {
+					voidSetKindCall++
+				} else {
+					hasNonVoidKind = true
+				}
+			}
+			return true
+		})
+	}
+	hasBuildableTarget := hasNonVoidKind || hasBuildAction || targetCalls > voidSetKindCall
+	if !hasRequires || hasTargetEdge || !hasBuildableTarget {
+		return nil
+	}
+	return []doctorFinding{newDoctorFinding("warn", "autoWire", src.Path, "package uses AddRequires but targets have no AddDeps, UseRequires, or UseTargetOutput; AddRequires does not create target build edges")}
+}
+
+func isTargetVoidExpr(expr ast.Expr) bool {
+	switch e := expr.(type) {
+	case *ast.SelectorExpr:
+		return e.Sel != nil && e.Sel.Name == "TargetVoid"
+	case *ast.Ident:
+		return e.Name == "TargetVoid"
+	default:
+		return false
+	}
+}
+
+func sourceNonTestGoFiles(src buildscript.Source) []string {
+	if src.Dir != "" {
+		if files, err := gosrc.ListGoFiles(src.Dir); err == nil {
+			out := make([]string, 0, len(files))
+			for _, f := range files {
+				if !strings.HasSuffix(f, "_test.go") {
+					out = append(out, f)
+				}
+			}
+			return out
+		}
+	}
+	if src.Path != "" {
+		return []string{src.Path}
+	}
+	return nil
 }
 
 func (app *cliApp) resolveDoctorToolchains(workDir string, cfg *config.ConfigFile, resolvedCfg *config.ResolvedProjectConfig, nested []doctorFinding, sources []buildscript.Source) []pipeline.DoctorToolchainTarget {
@@ -289,32 +380,12 @@ func (app *cliApp) resolveDoctorTargetsReadOnly(workDir string) ([]pipeline.Doct
 	return pipeline.ResolveDoctorToolchains(ctx), true
 }
 
-func packageSourceContains(src buildscript.Source, needle string) bool {
-	if src.Dir != "" {
-		files, err := gosrc.ListGoFiles(src.Dir)
-		if err == nil {
-			for _, file := range files {
-				if fileContains(file, needle) {
-					return true
-				}
-			}
-			return false
-		}
-	}
-	return fileContains(src.Path, needle)
-}
-
-func fileContains(path, needle string) bool {
-	data, err := os.ReadFile(path)
-	return err == nil && strings.Contains(string(data), needle)
-}
-
 func hasSetRoot(src buildscript.Source) bool {
-	checkFile := func(file string) bool {
+	for _, file := range sourceNonTestGoFiles(src) {
 		fset := token.NewFileSet()
 		parsed, err := parser.ParseFile(fset, file, nil, 0)
 		if err != nil || parsed == nil {
-			return false
+			continue
 		}
 		found := false
 		ast.Inspect(parsed, func(n ast.Node) bool {
@@ -341,19 +412,11 @@ func hasSetRoot(src buildscript.Source) bool {
 			}
 			return true
 		})
-		return found
-	}
-	if src.Dir != "" {
-		if files, err := gosrc.ListGoFiles(src.Dir); err == nil {
-			for _, f := range files {
-				if !strings.HasSuffix(f, "_test.go") && checkFile(f) {
-					return true
-				}
-			}
-			return false
+		if found {
+			return true
 		}
 	}
-	return src.Path != "" && checkFile(src.Path)
+	return false
 }
 
 func checkManifestScriptExports(workDir string, manifest *buildscript.Manifest) []doctorFinding {

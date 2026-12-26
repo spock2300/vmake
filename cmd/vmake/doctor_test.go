@@ -149,14 +149,77 @@ func TestCheckAutoWireAddDepsInSiblingFile(t *testing.T) {
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
 	p.AddRequires("//lib")
+	p.OnBuild(wireTargets)
 }`)
-	if err := os.WriteFile(filepath.Join(dir, "targets.go"), []byte("package main\nfunc targets() string { return \"AddDeps\" }\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "targets.go"), []byte(`package main
+import "github.com/spock2300/vmake/pkg/api"
+func wireTargets(ctx *api.BuildContext) {
+	ctx.Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib")
+}
+`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	findings := checkAutoWire(src)
 	if len(findings) != 0 {
 		t.Errorf("AddDeps in sibling file → no findings, got %v", findings)
 	}
+}
+
+func TestCheckAutoWireDelegatedHelperAndAnchorVoidAndUseTargetOutput(t *testing.T) {
+	t.Run("helper-delegated package with no local ctx.Target does not false-positive", func(t *testing.T) {
+		src := makeBuildGoInDir(t.TempDir(), "delegated", `package main
+import "github.com/spock2300/vmake/pkg/api"
+func defineUnit(p *api.Package, declare func(*api.Package)) { declare(p) }
+func Main(p *api.Package) {
+	defineUnit(p, func(p *api.Package) {
+		p.AddRequiresIf(api.Enabled("ota"), "//ota-client")
+	})
+}`)
+		if findings := checkAutoWire(src); len(findings) != 0 {
+			t.Fatalf("expected 0 autoWire findings for helper-delegated unit, got %v", findings)
+		}
+	})
+
+	t.Run("pure no-op anchor TargetVoid does not false-positive while action TargetVoid warns", func(t *testing.T) {
+		anchor := makeBuildGoInDir(t.TempDir(), "dev-sync", `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//system")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("dev-sync").SetKind(api.TargetVoid)
+	})
+}`)
+		if findings := checkAutoWire(anchor); len(findings) != 0 {
+			t.Fatalf("expected 0 autoWire findings for anchor TargetVoid, got %v", findings)
+		}
+
+		actionVoid := makeBuildGoInDir(t.TempDir(), "unwired-void", `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//codegen")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("gen").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
+	})
+}`)
+		if findings := checkAutoWire(actionVoid); len(findings) != 1 {
+			t.Fatalf("expected 1 autoWire finding for unwired action TargetVoid, got %v", findings)
+		}
+	})
+
+	t.Run("UseTargetOutput and AddPrivateDeps satisfy autoWire", func(t *testing.T) {
+		wired := makeBuildGoInDir(t.TempDir(), "wired-output", `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//codegen")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		t := ctx.Target("gen").SetKind(api.TargetVoid).SetBuildFunc(func(*api.ActionContext) error { return nil })
+		_ = t.UseTargetOutput("//codegen:tool")
+	})
+}`)
+		if findings := checkAutoWire(wired); len(findings) != 0 {
+			t.Fatalf("expected 0 autoWire findings when UseTargetOutput is used, got %v", findings)
+		}
+	})
 }
 
 func makeBuildGoInDir(dir, pkgName, content string) buildscript.Source {
