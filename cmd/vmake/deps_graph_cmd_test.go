@@ -991,7 +991,8 @@ func Main(p *api.Package) {
 			t.Fatalf("expected .d-backed public staging header, exit %d: %+v", code, env)
 		}
 		privateAbs := filepath.Join(dir, filepath.FromSlash(stagingRel), "private.h")
-		if err := os.WriteFile(depFiles[0], []byte("app.o: "+privateAbs+"\n"), 0644); err != nil {
+		srcAbs := filepath.Join(dir, "app", "app.c")
+		if err := os.WriteFile(depFiles[0], []byte("app.o: "+srcAbs+" "+privateAbs+"\n"), 0644); err != nil {
 			t.Fatal(err)
 		}
 		stdout, stderr, code = runInspectCommand(t, dir, "deps", "check", "--json")
