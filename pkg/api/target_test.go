@@ -68,7 +68,7 @@ func TestTargetKindInstallDir(t *testing.T) {
 }
 
 func TestTargetDefaults(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("app")
 	if tgt.Name() != "app" {
 		t.Errorf("Name = %q, want app", tgt.Name())
@@ -85,19 +85,19 @@ func TestTargetDefaults(t *testing.T) {
 }
 
 func TestTargetRegistryIdempotent(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	a := tr.Target("foo")
 	b := tr.Target("foo")
 	if a != b {
 		t.Error("Target(name) should return same pointer for same name")
 	}
-	if len(tr.GetTargets()) != 1 {
-		t.Errorf("got %d targets, want 1", len(tr.GetTargets()))
+	if len(tr.getTargets()) != 1 {
+		t.Errorf("got %d targets, want 1", len(tr.getTargets()))
 	}
 }
 
 func TestTargetSetKind(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("lib").SetKind(TargetStatic)
 	if tgt.Kind() != TargetStatic {
 		t.Errorf("Kind = %q, want static", tgt.Kind())
@@ -105,7 +105,7 @@ func TestTargetSetKind(t *testing.T) {
 }
 
 func TestTargetSetTestKeepsDefault(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t")
 	if !tgt.IsDefault() {
 		t.Fatal("default should be true initially")
@@ -127,7 +127,7 @@ func TestTargetSetTestKeepsDefault(t *testing.T) {
 }
 
 func TestTargetAddFiles(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t")
 
 	tgt.AddFiles("a.c", "b.c")
@@ -148,7 +148,7 @@ func TestTargetAddFiles(t *testing.T) {
 }
 
 func TestTargetRemoveFiles(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddFiles("a.c", "b.c", "c.c")
 	tgt.RemoveFiles("b.c")
 	if !reflect.DeepEqual(tgt.Files(), []string{"a.c", "b.c", "c.c"}) {
@@ -160,7 +160,7 @@ func TestTargetRemoveFiles(t *testing.T) {
 }
 
 func TestTargetFlagsChains(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").
 		AddCFlags("-Wall", "-O2").
 		AddCxxFlags("-std=c++17").
@@ -178,7 +178,7 @@ func TestTargetFlagsChains(t *testing.T) {
 }
 
 func TestTargetRemoveFlags(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").
 		AddCFlags("-Wall", "-O2", "-g").
 		AddDefines("A", "B", "C").
@@ -205,7 +205,7 @@ func TestTargetRemoveFlags(t *testing.T) {
 }
 
 func TestTargetAddDepsIgnoresEmpty(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddDeps("//a:b", "", "//c:d", "")
 	if !reflect.DeepEqual(tgt.Deps(), []string{"//a:b", "//c:d"}) {
 		t.Errorf("Deps = %v, want [//a:b //c:d]", tgt.Deps())
@@ -213,7 +213,7 @@ func TestTargetAddDepsIgnoresEmpty(t *testing.T) {
 }
 
 func TestTargetHasDep(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddDeps("//a:b", "//c:d")
 	if !BindTargetHasDep(tgt, "//a:b") {
 		t.Error("HasDep(//a:b) should be true")
@@ -280,7 +280,7 @@ func TestTargetPrivateDepsAndObjectInputsRejectCrossUnit(t *testing.T) {
 }
 
 func TestTargetAddPublicIncludesPlain(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddPublicIncludes("include", "third_party/foo/include")
 	want := []string{"include", "third_party/foo/include"}
 	if !reflect.DeepEqual(tgt.PublicIncludes(), want) {
@@ -289,8 +289,8 @@ func TestTargetAddPublicIncludesPlain(t *testing.T) {
 }
 
 func TestTargetAddPublicIncludeFilesRule(t *testing.T) {
-	tr := NewTargetRegistry()
-	tgt := tr.Target("t").AddPublicIncludeFiles("include", "*.h", "@detail/*.h")
+	tr := newOwnedTargetRegistry("")
+	tgt := tr.Target("t").AddPublicIncludeFiles("include", "*.h", "detail/*.h")
 	if !reflect.DeepEqual(tgt.PublicIncludes(), []string{"include"}) {
 		t.Errorf("PublicIncludes = %v, want [include]", tgt.PublicIncludes())
 	}
@@ -301,7 +301,7 @@ func TestTargetAddPublicIncludeFilesRule(t *testing.T) {
 }
 
 func TestTargetAddPostLinkHelpers(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").
 		AddPostLinkHex().
 		AddPostLinkBin().
@@ -327,7 +327,7 @@ func TestTargetAddPostLinkHelpers(t *testing.T) {
 }
 
 func TestTargetAddPostLinkDeps(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").
 		AddPostLinkDeps("include/chip_public.sym")
 	if !reflect.DeepEqual(BindTargetPostLinkDeps(tgt), []string{"include/chip_public.sym"}) {
@@ -341,32 +341,38 @@ func TestTargetAddPostLinkDeps(t *testing.T) {
 }
 
 func TestTargetPostLinkOutputs(t *testing.T) {
-	target := NewTargetRegistry().Target("app").
+	target := newOwnedTargetRegistry("").Target("app").
 		AddPostLink("objcopy", "--add-gnu-debuglink={output}.debug", "{output}")
 	if len(BindTargetPostLinkOutputs(target)) != 0 {
 		t.Fatalf("command arguments inferred as outputs: %v", BindTargetPostLinkOutputs(target))
 	}
 	target.AddOutputs("{output}.debug").
 		AddPostLinkHex().AddPostLinkBin().AddPostLinkStrip().AddPostLinkSize().SetSymbolPrefix("pfx_")
-	if target.Outputs() != nil {
-		t.Errorf("non-Void Outputs() = %v, want nil", target.Outputs())
-	}
 	want := []string{"{output}.debug", "{output}.hex", "{output}.bin", "{output}.stripped"}
+	if !reflect.DeepEqual(target.Outputs(), want) {
+		t.Errorf("non-Void Outputs() = %v, want %v", target.Outputs(), want)
+	}
+	if BindTargetVoidOutputs(target) != nil {
+		t.Errorf("non-Void BindTargetVoidOutputs() = %v, want nil", BindTargetVoidOutputs(target))
+	}
 	if !reflect.DeepEqual(BindTargetPostLinkOutputs(target), want) {
 		t.Errorf("PostLinkOutputs = %v, want %v", BindTargetPostLinkOutputs(target), want)
 	}
 }
 
 func TestTargetNamedOutputs(t *testing.T) {
-	tgt := NewTargetRegistry().Target("app")
+	tgt := newOwnedTargetRegistry("").Target("app")
 	tgt.AddNamedOutput("manifest", "$builddir/app.manifest.json")
 	tgt.AddNamedOutput("custom", "{output}.custom")
 	tgt.AddPostLinkBin().AddPostLinkHex()
 
-	if tgt.Outputs() != nil {
-		t.Errorf("non-Void Outputs = %v, want nil", tgt.Outputs())
-	}
 	wantPostLink := []string{"$builddir/app.manifest.json", "{output}.custom", "{output}.bin", "{output}.hex"}
+	if !reflect.DeepEqual(tgt.Outputs(), wantPostLink) {
+		t.Errorf("non-Void Outputs = %v, want %v", tgt.Outputs(), wantPostLink)
+	}
+	if BindTargetVoidOutputs(tgt) != nil {
+		t.Errorf("non-Void BindTargetVoidOutputs = %v, want nil", BindTargetVoidOutputs(tgt))
+	}
 	if !reflect.DeepEqual(BindTargetPostLinkOutputs(tgt), wantPostLink) {
 		t.Errorf("PostLinkOutputs = %v, want %v", BindTargetPostLinkOutputs(tgt), wantPostLink)
 	}
@@ -390,11 +396,14 @@ func TestTargetNamedOutputs(t *testing.T) {
 		t.Errorf("SnapshotTarget NamedOutputs = %v, want %v", snap.NamedOutputs(), wantNamed)
 	}
 
-	voidTgt := NewTargetRegistry().Target("pack").SetKind(TargetVoid).
+	voidTgt := newOwnedTargetRegistry("").Target("pack").SetKind(TargetVoid).
 		AddNamedOutput("img", "$builddir/fw.bin").
 		AddNamedOutput("sig", "{output}.sig")
-	if !reflect.DeepEqual(voidTgt.Outputs(), []string{"$builddir/fw.bin"}) {
-		t.Errorf("TargetVoid Outputs = %v, want [$builddir/fw.bin]", voidTgt.Outputs())
+	if !reflect.DeepEqual(voidTgt.Outputs(), []string{"$builddir/fw.bin", "{output}.sig"}) {
+		t.Errorf("TargetVoid Outputs = %v, want [$builddir/fw.bin {output}.sig]", voidTgt.Outputs())
+	}
+	if !reflect.DeepEqual(BindTargetVoidOutputs(voidTgt), []string{"$builddir/fw.bin"}) {
+		t.Errorf("TargetVoid BindTargetVoidOutputs = %v, want [$builddir/fw.bin]", BindTargetVoidOutputs(voidTgt))
 	}
 	if !reflect.DeepEqual(BindTargetPostLinkOutputs(voidTgt), []string{"{output}.sig"}) {
 		t.Errorf("TargetVoid PostLinkOutputs = %v, want [{output}.sig]", BindTargetPostLinkOutputs(voidTgt))
@@ -402,15 +411,16 @@ func TestTargetNamedOutputs(t *testing.T) {
 }
 
 func TestRemoveOutputsReleasesMatchingNamedOutputs(t *testing.T) {
-	tgt := NewTargetRegistry().Target("rom").SetKind(TargetVoid).
+	tgt := newOwnedTargetRegistry("").Target("rom").SetKind(TargetVoid).
 		AddNamedOutput("first", "app.bin").AddNamedOutput("second", "app.bin").
 		AddNamedOutput("other", "./app.bin").AddNamedOutput("post", "{output}.bin").
 		RemoveOutputs("app.bin")
 	want := map[string]string{"other": "./app.bin", "post": "{output}.bin"}
 	if !reflect.DeepEqual(tgt.NamedOutputs(), want) ||
-		!reflect.DeepEqual(tgt.Outputs(), []string{"./app.bin"}) ||
+		!reflect.DeepEqual(tgt.Outputs(), []string{"./app.bin", "{output}.bin"}) ||
+		!reflect.DeepEqual(BindTargetVoidOutputs(tgt), []string{"./app.bin"}) ||
 		!reflect.DeepEqual(BindTargetPostLinkOutputs(tgt), []string{"{output}.bin"}) {
-		t.Fatalf("remaining names %v, outputs %v, postLink %v", tgt.NamedOutputs(), tgt.Outputs(), BindTargetPostLinkOutputs(tgt))
+		t.Fatalf("remaining names %v, outputs %v, voidOutputs %v, postLink %v", tgt.NamedOutputs(), tgt.Outputs(), BindTargetVoidOutputs(tgt), BindTargetPostLinkOutputs(tgt))
 	}
 	snapshot := SnapshotTarget(tgt)
 	tgt.AddNamedOutput("first", "new.bin")
@@ -475,7 +485,7 @@ func TestTargetNamedOutputsValidationErrors(t *testing.T) {
 }
 
 func TestTargetSetSymbolBindingValidation(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t")
 	tgt.SetSymbolBinding("static")
 	if tgt.SymbolBinding() != "static" {
@@ -492,7 +502,7 @@ func TestTargetSetSymbolBindingValidation(t *testing.T) {
 }
 
 func TestTargetRemovePublicIncludesClearsRules(t *testing.T) {
-	tgt := NewTargetRegistry().Target("t").AddPublicIncludeFiles("include", "*.h")
+	tgt := newOwnedTargetRegistry("").Target("t").AddPublicIncludeFiles("include", "*.h")
 	tgt.RemovePublicIncludes("include")
 	if got := BindTargetIncludeRule(tgt, "include"); len(got) != 0 {
 		t.Fatalf("IncludeRule after RemovePublicIncludes = %v, want empty", got)
@@ -502,10 +512,23 @@ func TestTargetRemovePublicIncludesClearsRules(t *testing.T) {
 	if got := BindTargetIncludeRule(tgt, "include"); len(got) != 0 {
 		t.Fatalf("IncludeRule after unrestricted AddPublicIncludes = %v, want empty", got)
 	}
+	for _, fn := range []func(*Target){
+		func(x *Target) { x.AddPublicIncludes("@foo.h") },
+		func(x *Target) { x.AddPublicIncludeFiles("include", "@foo.h") },
+	} {
+		func() {
+			defer func() {
+				if _, ok := recover().(*BuildScriptError); !ok {
+					t.Fatal("expected *BuildScriptError for @-prefixed include entry")
+				}
+			}()
+			fn(newOwnedTargetRegistry("//app").Target("t"))
+		}()
+	}
 }
 
 func TestTargetActionInputs(t *testing.T) {
-	tgt := NewTargetRegistry().Target("pack")
+	tgt := newOwnedTargetRegistry("").Target("pack")
 	if got := BindTargetActionInputs(tgt); got != nil {
 		t.Fatalf("initial ActionInputs = %v, want nil", got)
 	}

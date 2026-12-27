@@ -42,27 +42,27 @@ func TestStrictAccessorUnknownOptionString(t *testing.T) {
 
 func TestStrictAccessorTypeMismatchOnValue(t *testing.T) {
 	a := newStrictAccessor()
-	a.declareOption("shared_lib").SetType(OptionBool).SetDefault(false)
+	declareOptionInMap(a.owner, a.options, "shared_lib").SetType(OptionBool).SetDefault(false)
 	a.cfgVals["shared_lib"] = true
 	expectBuildScriptError(t, func() { a.String("shared_lib") }, "String")
 }
 
 func TestStrictAccessorTypeMismatchEvenWithoutValue(t *testing.T) {
 	a := newStrictAccessor()
-	a.declareOption("shared_lib").SetType(OptionBool).SetDefault(false)
+	declareOptionInMap(a.owner, a.options, "shared_lib").SetType(OptionBool).SetDefault(false)
 	expectBuildScriptError(t, func() { a.String("shared_lib") }, "String")
 }
 
 func TestStrictAccessorValueTypeMismatch(t *testing.T) {
 	a := newStrictAccessor()
-	a.declareOption("name").SetType(OptionString).SetDefault("x")
+	declareOptionInMap(a.owner, a.options, "name").SetType(OptionString).SetDefault("x")
 	a.cfgVals["name"] = 42
 	expectBuildScriptError(t, func() { a.String("name") }, "String")
 }
 
 func TestStrictAccessorIntAcceptsFloat64(t *testing.T) {
 	a := newStrictAccessor()
-	a.declareOption("n").SetType(OptionInt).SetDefault(4)
+	declareOptionInMap(a.owner, a.options, "n").SetType(OptionInt).SetDefault(4)
 	a.cfgVals["n"] = float64(7)
 	if got := a.Int("n"); got != 7 {
 		t.Errorf("Int = %d, want 7", got)
@@ -71,7 +71,7 @@ func TestStrictAccessorIntAcceptsFloat64(t *testing.T) {
 
 func TestStrictAccessorMatchesNumericCoercion(t *testing.T) {
 	a := newStrictAccessor()
-	a.declareOption("count").SetType(OptionInt).SetDefault(4)
+	declareOptionInMap(a.owner, a.options, "count").SetType(OptionInt).SetDefault(4)
 	a.cfgVals["count"] = float64(4)
 	if !a.Matches(Eq("count", 4)) {
 		t.Error("Matches(Eq(float64 4, int 4)) should be true after numeric normalization")

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-14
-- **Related:** [ADR-0005](0005-host-packages-and-target-outputs.md)、[ADR-0006](0006-multi-unit-builds.md)、[ADR-0009](0009-pure-declarative-onbuild.md)、[ADR-0011](0011-target-encapsulation-and-object-composition.md)、[DD-50](../DESIGN_DECISIONS.md#dd-50-产物引用一致性与-onbuild-纯声明约束)
+- **Related:** [ADR-0005](0005-host-packages-and-target-outputs.md)、[ADR-0006](0006-multi-unit-builds.md)、[ADR-0009](0009-pure-declarative-onbuild.md)、[ADR-0011](0011-target-encapsulation-and-object-composition.md)
 
 ## 背景
 

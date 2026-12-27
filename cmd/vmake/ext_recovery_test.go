@@ -82,16 +82,10 @@ func writeExtensionLoader(t *testing.T, repo string) {
 import (
     "fmt"
     "github.com/spock2300/vmake/pkg/plugin"
-    "github.com/spock2300/vmake/pkg/toolchain"
 )
 func Main(ctx *plugin.Context) {
     fmt.Println("PLUGIN_EXECUTED")
-    for _, failure := range toolchain.GetManager().ToolchainErrors() {
-        var definitionError *toolchain.DefinitionError = failure
-        if definitionError.Path() == "" || definitionError.Unwrap() == nil {
-            panic("missing definition error context")
-        }
-    }
+    _ = ctx.GetToolchains()
 }
 `)
 }

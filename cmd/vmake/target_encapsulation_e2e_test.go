@@ -443,8 +443,8 @@ func TestEncapsulationMultiUnitCrossUnitActivationAndCheckSymbols(t *testing.T) 
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "fw":  { "root": "//lib", "install": true },
-    "app": { "root": "//app", "install": true }
+    "fw":  { "roots": ["//lib"], "install": true },
+    "app": { "roots": ["//app"], "install": true }
   }
 }`,
 		"lib/build.go": `package main

@@ -35,7 +35,7 @@ func Main(p *api.Package){p.OnConfig(func(c *api.ConfigContext){c.Option("canope
 		"web/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){}`,
-		"configs/default.json": `{"version":"1","root":"//app"}`,
+		"configs/default.json": `{"version":"1","roots":["//app"]}`,
 	} {
 		path = filepath.Join(dir, path)
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

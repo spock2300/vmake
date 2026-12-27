@@ -12,8 +12,7 @@ import (
 )
 
 func makeTargetWithDeps(name string, deps ...string) *api.Target {
-	tr := api.NewTargetRegistry()
-	t := tr.Target(name)
+	t := api.BindNewTestTarget(name)
 	t.AddDeps(deps...)
 	return t
 }

@@ -14,7 +14,7 @@ func TestConfigExplainChecksAlternativesIndependently(t *testing.T) {
 	dir, state := canonicalTempDir(t), canonicalTempDir(t)
 	writeCLIFiles(t, dir, map[string]string{
 		"vmake.json":           `{"roots":["//app"]}`,
-		"configs/default.json": `{"version":"1","root":"//app"}`,
+		"configs/default.json": `{"version":"1","roots":["//app"]}`,
 		"app/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){
@@ -57,8 +57,8 @@ func Main(p *api.Package){
 		"dep/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){p.OnBuild(func(c *api.BuildContext){c.Target("dep").SetKind(api.TargetVoid)})}`,
-		"configs/default.json": `{"version":"1","root":"//app"}`,
-		"configs/pair.json":    `{"version":"1","units":{"one":{"root":"//app"},"two":{"root":"//app","entries":{"//app":{"options":{"feature":true}}}}}}`,
+		"configs/default.json": `{"version":"1","roots":["//app"]}`,
+		"configs/pair.json":    `{"version":"1","units":{"one":{"roots":["//app"]},"two":{"roots":["//app"],"entries":{"//app":{"options":{"feature":true}}}}}}`,
 	}
 	writeCLIFiles(t, dir, files)
 	run := func(want int, args ...string) string {

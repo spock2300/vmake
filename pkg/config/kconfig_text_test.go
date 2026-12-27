@@ -29,7 +29,7 @@ func TestKConfigWritePreservesMaskedSiblings(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "configs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	parentJSON := `{"version":"1","units":{"app":{"root":"//","entries":{"linux":{"selected_preset":"base","options":{"enabled":true}},"sibling":{"kconfig":"hidden"}}}}}`
+	parentJSON := `{"version":"1","units":{"app":{"roots":["//"],"entries":{"linux":{"selected_preset":"base","options":{"enabled":true}},"sibling":{"kconfig":"hidden"}}}}}`
 	if err := os.WriteFile(filepath.Join(dir, "configs", "parent.json"), []byte(parentJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestToolchainEditPreservesGlobalOptionsMask(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "configs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	parentJSON := `{"version":"1","units":{"app":{"root":"//","global":{"toolchain":"host"}}}}`
+	parentJSON := `{"version":"1","units":{"app":{"roots":["//"],"global":{"toolchain":"host"}}}}`
 	if err := os.WriteFile(filepath.Join(dir, "configs", "parent.json"), []byte(parentJSON), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestMaskedGlobalSiblingSurvivesFirstEdit(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, "configs"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		parentJSON := `{"version":"1","units":{"app":{"root":"//","global":{"toolchain":"hidden","options":{"assertions":"off"}}}}}`
+		parentJSON := `{"version":"1","units":{"app":{"roots":["//"],"global":{"toolchain":"hidden","options":{"assertions":"off"}}}}}`
 		if err := os.WriteFile(filepath.Join(dir, "configs", "parent.json"), []byte(parentJSON), 0o644); err != nil {
 			t.Fatal(err)
 		}

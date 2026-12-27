@@ -23,7 +23,7 @@ func TestCompileExecutionSharesSchedulerWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}
+	dirs := api.PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")}
 	s := makeTestScheduler(testSchedulerSpec{
 		Graph:      graph,
 		Platform:   api.Platform{OS: runtime.GOOS},

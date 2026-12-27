@@ -25,8 +25,8 @@ func TestBuildJobResolvesDistinctPlatformGroups(t *testing.T) {
 	}
 	tc := &toolchain.Toolchain{Name: "probe", Tools: toolchain.Tools{CC: probe, CXX: probe, AR: probe}}
 	dirs := map[string]*api.PkgDirs{
-		"p": {SourceDir: filepath.Join(dir, "p"), BuildDir: filepath.Join(dir, "p", "build")},
-		"q": {SourceDir: filepath.Join(dir, "q"), BuildDir: filepath.Join(dir, "q", "build")},
+		"p": {RecipeDir: filepath.Join(dir, "p"), BuildDir: filepath.Join(dir, "p", "build")},
+		"q": {RecipeDir: filepath.Join(dir, "q"), BuildDir: filepath.Join(dir, "q", "build")},
 	}
 	packages := map[string]*api.Package{
 		"p": api.NewPackage(),
@@ -106,7 +106,7 @@ func TestBuildJobSingleSchedulerSharesCachesAcrossProfiles(t *testing.T) {
 			Phase:     api.BindPhaseBuild,
 			Name:      "//host",
 			Package:   hostPkg,
-			Dirs:      api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build-host")},
+			Dirs:      api.PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build-host")},
 			Platform:  api.Platform{OS: runtime.GOOS},
 			Toolchain: baseTC,
 		},
@@ -116,8 +116,8 @@ func TestBuildJobSingleSchedulerSharesCachesAcrossProfiles(t *testing.T) {
 	}
 	hostCtx := hostRes.Ctx
 	dirs := map[string]*api.PkgDirs{
-		"//host": {SourceDir: dir, BuildDir: filepath.Join(dir, "build-host")},
-		"//app":  {SourceDir: dir, BuildDir: filepath.Join(dir, "build-app")},
+		"//host": {RecipeDir: dir, BuildDir: filepath.Join(dir, "build-host")},
+		"//app":  {RecipeDir: dir, BuildDir: filepath.Join(dir, "build-app")},
 	}
 	env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{
 		"//host": baseTC,

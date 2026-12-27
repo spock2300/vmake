@@ -46,7 +46,7 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 				return nil, nil
 			}}
 			for name, spec := range s.packages {
-				spec.Info.InstallDir = filepath.Join(spec.Info.SourceDir, "install")
+				spec.Info.StagingDir = filepath.Join(spec.Info.RecipeDir, "install")
 				if name != "fallback" {
 					spec.Pkg = api.NewPackage()
 					spec.Platform = api.Platform{OS: name}
@@ -67,7 +67,7 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 					libName, appName = "liblib.dll", "app.exe"
 				}
 				for _, filename := range []string{libName, appName} {
-					for _, dir := range []string{info.BuildDir, filepath.Join(info.InstallDir, "lib")} {
+					for _, dir := range []string{info.BuildDir, filepath.Join(info.StagingDir, "lib")} {
 						if _, err := os.Stat(filepath.Join(dir, filename)); err != nil {
 							t.Errorf("%s package artifact: %v", name, err)
 						}
@@ -78,11 +78,11 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 				}
 				implib := filepath.Join(info.BuildDir, libName+".a")
 				if !slices.ContainsFunc(commands, func(args []string) bool {
-					return slices.Contains(args, commandPath(info.SourceDir, implib))
+					return slices.Contains(args, commandPath(info.RecipeDir, implib))
 				}) {
 					t.Errorf("%s consumer did not link import library %s: %v", name, implib, commands)
 				}
-				installed := filepath.Join(info.InstallDir, "lib", libName+".a")
+				installed := filepath.Join(info.StagingDir, "lib", libName+".a")
 				if err := os.Remove(installed); err != nil {
 					t.Errorf("published import library: %v", err)
 					continue
@@ -114,7 +114,7 @@ func TestSchedulerPackagePlatformArtifacts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := filepath.Join(s.pkgInfo("windows").InstallDir, "lib", "liblib.dll.a")
+			want := filepath.Join(s.pkgInfo("windows").StagingDir, "lib", "liblib.dll.a")
 			if !slices.Equal(deps.artifacts, []string{want}) {
 				t.Errorf("installed producer artifact = %v, want %s", deps.artifacts, want)
 			}
@@ -178,7 +178,7 @@ func TestSchedulerPackagePlatformConcurrentAssembly(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for name, spec := range s.packages {
-		writeAssemblyFixture(t, spec.Info.SourceDir, "source.s", ".byte 1\n")
+		writeAssemblyFixture(t, spec.Info.RecipeDir, "source.s", ".byte 1\n")
 		spec.Pkg = api.NewPackage()
 		spec.Platform = api.Platform{OS: name, Triple: name + "-triple"}
 		s.packages[name] = spec

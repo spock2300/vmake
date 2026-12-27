@@ -307,17 +307,6 @@ func (s *SourceStore) CommitFor(key string) string {
 	return s.mgr.CommitAt(root)
 }
 
-func (s *SourceStore) HasTreeCommitFromURLs(key, commit string, urls []string) bool {
-	if commit == "" {
-		return false
-	}
-	root, err := s.treeRoot(key)
-	if err != nil {
-		return false
-	}
-	return s.mgr.hasTreeCommitAt(root, commit, urls)
-}
-
 func (s *SourceStore) FinishPatchSet(key, hash string) error {
 	root, err := s.treeRoot(key)
 	if err != nil {
@@ -417,4 +406,90 @@ func (s *SourceStore) ListMaterialized() ([]string, error) {
 	}
 	slices.Sort(keys)
 	return keys, nil
+}
+
+// OwnerRefFromSourceKey extracts the top-level "<repo>/<owner>" package or
+// container reference from a package/container ID or CanonicalSourceKey. It
+// strips only canonical "__<slug>-<16hex>" member suffixes so owner names
+// containing "__" remain intact, and rejects local "//..." or "local/..." keys.
+func OwnerRefFromSourceKey(raw string) (string, bool) {
+	if raw == "" || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "local/") {
+		return "", false
+	}
+	repoName, rest, ok := strings.Cut(raw, "/")
+	if !ok || repoName == "" || rest == "" {
+		return "", false
+	}
+	if err := pathseg.Validate(repoName); err != nil {
+		return "", false
+	}
+	owner, _, _ := strings.Cut(rest, "/")
+	owner = stripCanonicalMemberSuffix(owner)
+	if owner == "" {
+		return "", false
+	}
+	if err := pathseg.Validate(owner); err != nil {
+		return "", false
+	}
+	return repoName + "/" + owner, true
+}
+
+func stripCanonicalMemberSuffix(seg string) string {
+	idx := strings.LastIndex(seg, "__")
+	if idx <= 0 {
+		return seg
+	}
+	suffix := seg[idx+2:]
+	dash := strings.LastIndexByte(suffix, '-')
+	if dash <= 0 || len(suffix)-dash-1 != 16 {
+		return seg
+	}
+	for _, r := range suffix[dash+1:] {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+			return seg
+		}
+	}
+	return seg[:idx]
+}
+
+// ListRemoteOwners returns sorted, deduplicated "<repo>/<owner>" references
+// currently present under .vmake_deps/src/ or .vmake_deps/out/.
+func (s *SourceStore) ListRemoteOwners() ([]string, error) {
+	if s == nil || s.mgr == nil || s.mgr.depDir == "" {
+		return nil, nil
+	}
+	seen := make(map[string]struct{})
+	if keys, err := s.ListMaterialized(); err == nil {
+		for _, key := range keys {
+			if ref, ok := OwnerRefFromSourceKey(key); ok {
+				seen[ref] = struct{}{}
+			}
+		}
+	}
+	outRoot := filepath.Join(s.mgr.depDir, "out")
+	if repoEntries, err := os.ReadDir(outRoot); err == nil {
+		for _, repoEntry := range repoEntries {
+			if !repoEntry.IsDir() || repoEntry.Name() == "local" {
+				continue
+			}
+			pkgEntries, err := os.ReadDir(filepath.Join(outRoot, repoEntry.Name()))
+			if err != nil {
+				continue
+			}
+			for _, pkgEntry := range pkgEntries {
+				if !pkgEntry.IsDir() {
+					continue
+				}
+				if ref, ok := OwnerRefFromSourceKey(repoEntry.Name() + "/" + pkgEntry.Name()); ok {
+					seen[ref] = struct{}{}
+				}
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for ref := range seen {
+		out = append(out, ref)
+	}
+	slices.Sort(out)
+	return out, nil
 }

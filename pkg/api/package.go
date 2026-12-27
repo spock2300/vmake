@@ -110,9 +110,9 @@ type BuildFunc func(ctx *BuildContext)
 type CleanFunc func(ctx *CleanContext)
 
 type PkgDirs struct {
-	SourceDir  string
+	RecipeDir  string
 	BuildDir   string
-	InstallDir string
+	StagingDir string
 }
 
 const (
@@ -239,11 +239,6 @@ func (p *Package) setVersions(versions map[string]string) *Package {
 
 func (p *Package) SetSubmodules(v bool) *Package {
 	p.submodules = v
-	return p
-}
-
-func (p *Package) setRepo(repo string) *Package {
-	p.repo = repo
 	return p
 }
 

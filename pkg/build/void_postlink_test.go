@@ -58,7 +58,7 @@ func TestVoidPostLinkLifecycle(t *testing.T) {
 			tc := *native.defaultProfile.toolchain
 			tc.Tools.OBJCOPY = objcopy
 			buildDir := filepath.Join(dir, "build")
-			dirs := map[string]*api.PkgDirs{"p": {SourceDir: dir, BuildDir: buildDir}}
+			dirs := map[string]*api.PkgDirs{"p": {RecipeDir: dir, BuildDir: buildDir}}
 			env := testBuildEnv(dirs, testBuildPackages(dirs), nil, NewSession(nil), dir)
 			job := testBuildJob(native.graph, &tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
 			_, err := job.Run()

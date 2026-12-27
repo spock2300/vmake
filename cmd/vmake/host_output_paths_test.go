@@ -18,7 +18,8 @@ func Main(p *api.Package) {
  p.OnBuild(func(c *api.BuildContext) { %s })
 }`
 	writeCLIFiles(t, project, map[string]string{
-		"configs/default.json": `{"units":{"a":{"root":"//a"},"b":{"root":"//b"},"c":{"root":"//c"}}}`,
+		"vmake.json":           `{}`,
+		"configs/default.json": `{"units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]},"c":{"roots":["//c"]}}}`,
 		"a/build.go":           fmt.Sprintf(script, `c.Target("only").SetKind(api.TargetVoid)`),
 		"b/build.go":           fmt.Sprintf(script, `c.Target("compiled").SetKind(api.TargetBinary)`),
 		"c/build.go":           fmt.Sprintf(script, `c.Target("consumer").SetKind(api.TargetVoid).UseTargetOutput("@b://b:compiled")`),
@@ -40,7 +41,7 @@ func Main(p *api.Package) {
  p.OnBuild(func(c *api.BuildContext) { c.Target("pack").SetKind(api.TargetVoid).AddOutputs(c.BuildPath("image")) })
 }`
 	writeCLIFiles(t, project, map[string]string{
-		"configs/default.json": `{"units":{"consumer":{"root":"//"},"old":{"root":"//old"},"final":{"root":"//final"}}}`,
+		"configs/default.json": `{"units":{"consumer":{"roots":["//"]},"old":{"roots":["//old"]},"final":{"roots":["//final"]}}}`,
 		"old/build.go":         producer, "final/build.go": producer,
 		"build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
@@ -131,10 +132,10 @@ func Main(p *api.Package) {
 }`, requireProducer, localDep, producerRef)}
 			unitArgs := []string{}
 			if tc.crossUnit {
-				files["configs/default.json"] = `{"units":{"tools":{"root":"//producer"},"product":{"root":"//"}}}`
+				files["configs/default.json"] = `{"units":{"tools":{"roots":["//producer"]},"product":{"roots":["//"]}}}`
 				unitArgs = []string{"--unit", "product"}
 			} else if tc.multi {
-				files["configs/default.json"] = `{"units":{"product":{"root":"//"}}}`
+				files["configs/default.json"] = `{"units":{"product":{"roots":["//"]}}}`
 			}
 			writeCLIFiles(t, project, files)
 			stdout, stderr, code := runCLI(t, project, state, nil, append([]string{"inspect"}, unitArgs...)...)

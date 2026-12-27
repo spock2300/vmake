@@ -154,6 +154,11 @@ func (t *Target) AddPublicIncludes(dirs ...string) *Target {
 	if len(strs) == 0 {
 		return t
 	}
+	for _, d := range strs {
+		if strings.HasPrefix(strings.TrimSpace(d), "@") {
+			fatalScript(t.pkgName, "AddPublicIncludes", "target %q: @-prefixed include filter %q is not supported; use AddPublicIncludeFiles(dir, patterns...)", t.name, d)
+		}
+	}
 	t.publicIncludes = append(t.publicIncludes, strs...)
 	if t.includeRules != nil {
 		for _, d := range strs {
@@ -179,9 +184,8 @@ func (t *Target) AddPublicIncludeFiles(dir string, patterns ...string) *Target {
 		if tp == "" {
 			fatalScript(t.pkgName, "AddPublicIncludeFiles", "target %q: header pattern must not be empty", t.name)
 		}
-		tp = strings.TrimPrefix(tp, "@")
-		if tp == "" {
-			fatalScript(t.pkgName, "AddPublicIncludeFiles", "target %q: header pattern must not be empty", t.name)
+		if strings.HasPrefix(tp, "@") {
+			fatalScript(t.pkgName, "AddPublicIncludeFiles", "target %q: header pattern %q must not start with '@'", t.name, p)
 		}
 		cleanPatterns = append(cleanPatterns, tp)
 	}
@@ -560,7 +564,14 @@ func (t *Target) RemoveOutputs(files ...string) *Target {
 }
 
 func (t *Target) Outputs() []string {
-	if t.kind != TargetVoid {
+	if len(t.outputs) == 0 {
+		return nil
+	}
+	return slices.Clone(t.outputs)
+}
+
+func (t *Target) voidOutputs() []string {
+	if t == nil || t.kind != TargetVoid {
 		return nil
 	}
 	var out []string

@@ -78,7 +78,7 @@ func newSourceStage(rc *runContext, cfg *configStage) *sourceStage {
 		rc:                rc,
 		conf:              cfg,
 		pkgDirs:           packageSourceDirs(rc.ctx),
-		srcCodeDirs:       make(map[string]string),
+		sourceDirs:        make(map[string]string),
 		layouts:           make(map[string]*build.PackageLayout),
 		patchHashes:       make(map[string]string),
 		sourceSeeds:       make(map[string]string),

@@ -67,7 +67,7 @@ func TestSourcePreparationCommandsCancel(t *testing.T) {
 							Ref:  "0123456789012345678901234567890123456789",
 						})
 				case "submodule":
-					err = InitSubmodulesContext(ctx, dir)
+					err = initSubmodules(ctx, dir, false)
 				case "patch":
 					err = ApplyPatchContext(ctx, dir, "change.patch")
 				}
@@ -135,7 +135,7 @@ func TestInitSubmodulesUsesShallowDepth(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("VMAKE_ARGS_LOG", log)
-	if err := InitSubmodulesContext(context.Background(), t.TempDir()); err != nil {
+	if err := initSubmodules(context.Background(), t.TempDir(), false); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(log)

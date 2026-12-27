@@ -36,7 +36,7 @@ func (app *cliApp) newPkgCmd() *cobra.Command {
 	show.ValidArgsFunction = app.completeCatalogPkgRef
 
 	unlink := app.newPkgUnlinkCmd()
-	unlink.ValidArgsFunction = app.completePkgRef
+	unlink.ValidArgsFunction = app.completeLinkedPkgRef
 
 	cmd.AddCommand(app.newPkgListCmd(), search, show, clean, app.newPkgLinkCmd(), unlink)
 	return cmd
@@ -80,15 +80,16 @@ func (app *cliApp) newPkgSearchCmd() *cobra.Command {
 		Short: "Search registered repositories for packages",
 		Long: `Search package sources by repository directory layout.
 
-Registry packages are listed from ~/.vmake/repos/<repo>/packages/.
-Native packages are listed from this project's .vmake_deps/<repo>/<pkg>/src/.
-Native repositories have no global catalog, so packages that are not cached in
-the current project cannot be discovered. Native sub-packages are not listed
-separately; they are read through their parent package.
+Registry packages are listed from <VMAKE_HOME>/repos/<repo>/packages/.
+Native module containers are listed from this project's .vmake_deps/src/<repo>/<module>/src/
+(plus active .vmake/local.json links). Native repositories have no global catalog,
+so modules that are not cached or linked in the current project cannot be listed.
+Member packages inside a native module container are discovered through their container.
 
-The pattern matches repository and package names. Use --details to read each
-build.go and also match descriptions, licenses and latest versions; details
-require the repository to be trusted and are skipped with a warning otherwise.
+The pattern matches repository and package/module names. Use --details to read
+container metadata (and build.go descriptions, licenses and versions when a root
+build.go is present); details require the repository to be trusted and are skipped
+with a warning otherwise.
 
 --for-project adds cached, locked and installed status. Installed status comes
 from the default <project>/install/manifest.json; packages installed with a
@@ -110,12 +111,12 @@ func (app *cliApp) newPkgShowCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "show <repo/pkg>[@version]",
 		Short: "Show package metadata",
-		Long: `Show package metadata from its build.go.
+		Long: `Show package or native module container metadata.
 
-Registry packages are read from the repository checkout. Native packages must
-already be cached in this project's .vmake_deps. Remote scripts run only when
-their repository is trusted; otherwise only directory and trust status are
-shown.
+Registry packages are read from the repository checkout. Native module containers
+must already be cached in this project's .vmake_deps/src/ or linked in .vmake/local.json.
+Remote scripts run only when their repository is trusted; otherwise only path and
+trust status are shown.
 
 Requires lists dependencies discovered without configuration values; options may
 make some of them conditional. Options and targets are resolved only when the
@@ -124,8 +125,8 @@ those.
 
 Use --for-project to include cached, locked and installed state. Installed
 status comes from the default <project>/install/manifest.json; packages
-installed with a custom --prefix are not detected. Native sub-packages are read
-through their parent package; pass the parent package name.`,
+installed with a custom --prefix are not detected. Member packages inside a
+native module container are managed through their <repo>/<module> container.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return app.runPkgShow(cmd, args, forProject, jsonOut)

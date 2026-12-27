@@ -616,9 +616,9 @@ func TestVisibilityMultiUnitRejectionKeepsSortedViolations(t *testing.T) {
 	writeProjectFile(t, filepath.Join(project, "configs", "default.json"), `{
   "version": "1",
   "units": {
-    "z_unit": {"root": "//pack"},
-    "a_unit": {"root": "//b"},
-    "boot": {"root": "//secret"}
+    "z_unit": {"roots": ["//pack"]},
+    "a_unit": {"roots": ["//b"]},
+    "boot": {"roots": ["//secret"]}
   }
 }`)
 	writeProjectFile(t, filepath.Join(project, "secret", "build.go"), `package main

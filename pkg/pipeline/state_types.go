@@ -7,8 +7,6 @@ import (
 	"github.com/spock2300/vmake/pkg/config"
 )
 
-type Invocation = ResolveParams
-
 func (ctx *RuntimeContext) AllOptions() map[string]map[string]*api.Option {
 	if ctx == nil || ctx.facts().options == nil {
 		return nil

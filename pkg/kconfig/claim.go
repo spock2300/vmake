@@ -95,7 +95,6 @@ func (c *Claim) Intent() Intent           { return c.intent }
 func (c *Claim) Artifact() bool           { return c.artifact }
 func (c *Claim) Identity() string         { return c.identity }
 func (c *Claim) Path() string             { return c.path }
-func (c *Claim) BuildRel() string         { return c.buildRel }
 
 func (c *Claim) DisplayPath() string {
 	if c == nil {
@@ -335,7 +334,7 @@ func GeneratePreset(req PresetRequest) (bool, error) {
 	}
 	if preset == "" {
 		if req.RequirePreset {
-			return false, fmt.Errorf("no kconfig preset selected; configure one via AddKConfig().SetDefaultPreset(...) or vmake config")
+			return false, fmt.Errorf("no kconfig preset selected; configure one via KConfig(...).SetDefaultPreset(...) or vmake config")
 		}
 		return false, nil
 	}
@@ -444,14 +443,6 @@ func (c *Claim) ValidatePath(path string) error {
 	}
 	_, err = containedConfigPath(root, candidate)
 	return err
-}
-
-func canonicalConfigLocation(entry *api.KConfigEntry, fallback string) string {
-	location, err := resolveConfigLocation(entry, fallback)
-	if err != nil {
-		return ""
-	}
-	return location
 }
 
 func configSourceDir(entry *api.KConfigEntry, fallback string) string {

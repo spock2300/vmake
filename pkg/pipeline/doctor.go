@@ -39,7 +39,7 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 		idxByName := make(map[string]int)
 		for _, u := range resolved.Units {
 			uCtx := unitsByName[u.Name]
-			if err := Configure(uCtx); err != nil {
+			if err := ApplyConfigured(uCtx); err != nil {
 				targets = append(targets, DoctorToolchainTarget{
 					Units: []string{u.Name},
 					Err:   err,
@@ -61,7 +61,7 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 	uCtx := ctx
 	if resolved != nil && len(resolved.Units) == 1 {
 		if prepared := unitsByName[resolved.Units[0].Name]; prepared != nil {
-			if err := Configure(prepared); err == nil {
+			if err := ApplyConfigured(prepared); err == nil {
 				uCtx = prepared
 			}
 		}
@@ -71,10 +71,6 @@ func ResolveDoctorToolchains(ctx *RuntimeContext) []DoctorToolchainTarget {
 		return []DoctorToolchainTarget{{Conflict: conflict}}
 	}
 	return []DoctorToolchainTarget{{Name: ec.Toolchain()}}
-}
-
-func ResolveDoctorToolchainsFromConfig(resolved *config.ResolvedProjectConfig, fallbackCfg *config.ConfigFile) []DoctorToolchainTarget {
-	return ResolveDoctorToolchainsFromConfigFor(nil, resolved, fallbackCfg)
 }
 
 func ResolveDoctorToolchainsFromConfigFor(mgr *toolchain.Manager, resolved *config.ResolvedProjectConfig, fallbackCfg *config.ConfigFile) []DoctorToolchainTarget {

@@ -113,7 +113,7 @@ func Main(p *api.Package){ p.OnBuild(func(c *api.BuildContext){c.Target("sublib"
 			requires = `p.AddRequires("//alpha/sub");`
 			useReq = `.UseRequires()`
 		}
-		writeExtensionFile(t, filepath.Join(project, "configs", name+".json"), `{"version":"1","global":{"toolchain":"healthy"},"root":"//`+name+`"}`)
+		writeExtensionFile(t, filepath.Join(project, "configs", name+".json"), `{"version":"1","global":{"toolchain":"healthy"},"roots":["//`+name+`"]}`)
 		writeExtensionFile(t, filepath.Join(project, name, "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){ `+requires+` p.OnBuild(func(c *api.BuildContext){c.Target("lib").SetKind(api.TargetStatic).SetPrebuilt("input.a")`+useReq+`}) }`)

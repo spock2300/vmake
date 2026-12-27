@@ -235,7 +235,7 @@ func denyExit(code int) {
 }
 
 func (s *ScriptFS) chdir(string) error {
-	return fmt.Errorf("os.Chdir is not allowed in interpreted scripts; use absolute paths or ctx.RunIn(dir, ...)")
+	return fmt.Errorf("os.Chdir is not allowed in interpreted scripts; use absolute paths or ActionContext.Cmd(...).Dir(dir)")
 }
 
 func (s *ScriptFS) tempDir() string { return os.TempDir() }

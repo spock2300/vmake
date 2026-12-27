@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -43,7 +44,7 @@ func (app *cliApp) newGitTagCmd() *cobra.Command {
 Examples:
   vmake git tag              Bump patch version (v1.0.0 -> v1.0.1)
   vmake git tag --minor      Bump minor version (v1.0.0 -> v1.1.0)
-  vmake git tag --major      Bump major version (requires a /vN module path)
+  vmake git tag --major      Bump major version (v1.0.0 -> v2.0.0)
   vmake git tag v1.2.3       Create specific version
   vmake git tag --no-push    Create tags without pushing`,
 		Args: cobra.MaximumNArgs(1),
@@ -76,7 +77,7 @@ func (app *cliApp) runGitTag(args []string, opts gitTagOptions) {
 		newVersion, err = bumpVersion(latestTag, opts.major, opts.minor)
 		fatalErr(err)
 	}
-	fatalErr(validateTagVersion(newVersion))
+	fatalErr(validateTagVersion(dir, newVersion))
 
 	msg := cmp.Or(opts.msg, fmt.Sprintf("Release %s", newVersion))
 
@@ -162,15 +163,48 @@ func normalizeVersion(s string) (string, error) {
 	return v, nil
 }
 
-func validateTagVersion(version string) error {
+func validateTagVersion(dir, version string) error {
+	if !strictVersionRe.MatchString(version) {
+		return fmt.Errorf("invalid version format '%s', expected vX.Y.Z", version)
+	}
 	pv, ok := api.ParseVersion(version)
 	if !ok {
 		return fmt.Errorf("invalid version format '%s', expected vX.Y.Z", version)
 	}
-	if !versionMajorCompatible(pv.Major) {
-		return fmt.Errorf("version %s does not match module path %s (major %d); major releases require a /vN module path", version, moduleRoot, moduleMajor())
+	if modPath, hasGoMod, err := readTargetGoModulePath(dir); err != nil {
+		return err
+	} else if hasGoMod && !goModuleMajorCompatible(modPath, pv.Major) {
+		return fmt.Errorf("version %s does not match go.mod module path %s (major %d); Go modules require a /vN module path for major >= 2", version, modPath, goModuleMajor(modPath))
 	}
 	return nil
+}
+
+func readTargetGoModulePath(dir string) (string, bool, error) {
+	goMod := "go.mod"
+	if dir != "" {
+		goMod = filepath.Join(dir, "go.mod")
+	}
+	data, err := os.ReadFile(goMod)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", false, nil
+		}
+		return "", false, fmt.Errorf("read %s: %w", goMod, err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "//") {
+			continue
+		}
+		if rest, ok := strings.CutPrefix(line, "module"); ok && (len(rest) == 0 || rest[0] == ' ' || rest[0] == '\t') {
+			modPath, _, _ := strings.Cut(strings.TrimSpace(rest), "//")
+			modPath = strings.Trim(strings.TrimSpace(modPath), `"`)
+			if modPath != "" {
+				return modPath, true, nil
+			}
+		}
+	}
+	return "", false, nil
 }
 
 func bumpVersion(tag string, major, minor bool) (string, error) {

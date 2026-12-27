@@ -44,7 +44,7 @@ func TestResolveUnitClosuresCrossUnitAndTestSeparation(t *testing.T) {
 			Phase:    api.BindPhaseBuild,
 			Name:     "//app",
 			Package:  appPkg,
-			Dirs:     api.PkgDirs{SourceDir: t.TempDir()},
+			Dirs:     api.PkgDirs{RecipeDir: t.TempDir()},
 			Platform: api.Platform{OS: "linux"},
 		},
 		Callbacks: api.BindBuildCallbacks{

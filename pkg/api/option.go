@@ -6,24 +6,22 @@ import (
 )
 
 type Option struct {
-	recipeDir       string
-	name            string
-	optType         OptionType
-	typeSet         bool
-	defaultVal      any
-	description     string
-	values          []string
-	minVal          int
-	maxVal          int
-	rangeSet        bool
-	showIf          Condition
-	group           string
-	isGlobal        bool
-	macroName       string
-	noExportDefine  bool
-	exportDefineSet bool
-	internal        bool
-	advanced        bool
+	name           string
+	optType        OptionType
+	typeSet        bool
+	defaultVal     any
+	description    string
+	values         []string
+	minVal         int
+	maxVal         int
+	rangeSet       bool
+	showIf         Condition
+	group          string
+	isGlobal       bool
+	macroName      string
+	noExportDefine bool
+	internal       bool
+	advanced       bool
 }
 
 func BindCloneOption(o *Option) *Option {
@@ -121,7 +119,6 @@ func (o *Option) SetMacroName(name string) *Option {
 
 func (o *Option) SetExportDefine(export bool) *Option {
 	o.noExportDefine = !export
-	o.exportDefineSet = true
 	return o
 }
 
@@ -145,7 +142,6 @@ func (o *Option) ShowIf() (Condition, bool) { return cloneCondition(o.showIf), o
 func (o *Option) Group() string             { return o.group }
 func (o *Option) MacroName() string         { return o.macroName }
 func (o *Option) ExportDefine() bool        { return !o.noExportDefine }
-func (o *Option) exportDefineIsSet() bool   { return o.exportDefineSet }
 func (o *Option) IsGlobal() bool            { return o.isGlobal }
 func (o *Option) IsInternal() bool          { return o.internal }
 func (o *Option) IsAdvanced() bool          { return o.advanced }

@@ -41,7 +41,7 @@ func nativeTestSchedulerWithSession(t *testing.T, dir string, session *Session, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}
+	dirs := api.PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")}
 	pkg := api.BindNewTestPackage("p", "")
 	return makeTestScheduler(testSchedulerSpec{
 		Graph:     graph,
@@ -49,10 +49,10 @@ func nativeTestSchedulerWithSession(t *testing.T, dir string, session *Session, 
 		Platform:  platform,
 		Packages: map[string]PackageSpec{
 			"p": {
-				Pkg:        pkg,
-				Layout:     &PackageLayout{Dirs: dirs, BuildKey: "k", Ready: true},
-				SrcCodeDir: dir,
-				Platform:   platform,
+				Pkg:       pkg,
+				Layout:    &PackageLayout{Dirs: dirs, BuildKey: "k", Ready: true},
+				SourceDir: dir,
+				Platform:  platform,
 			},
 		},
 		Tools:   resolvedTools,
@@ -301,7 +301,7 @@ func TestNativeToolContentChangeWithStableVersionRebuilds(t *testing.T) {
 			Graph:     s.graph,
 			Toolchain: &tc,
 			Platform:  platform,
-			Packages:  map[string]PackageSpec{"p": {Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}, BuildKey: key, Ready: true}}},
+			Packages:  map[string]PackageSpec{"p": {Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")}, BuildKey: key, Ready: true}}},
 			Tools:     tools,
 		})
 		if err := fresh.Build("p:app"); err != nil {
@@ -372,7 +372,7 @@ func TestPrebuiltPublication(t *testing.T) {
 	s.defaultProfile.platform = api.Platform{OS: "none", Triple: "arm-none-eabi"}
 	pkg := s.pkgInfo("p")
 	src := pkg.ResolvePath(target.Prebuilt())
-	writeAssemblyFixture(t, pkg.SourceDir, target.Prebuilt(), "first")
+	writeAssemblyFixture(t, pkg.RecipeDir, target.Prebuilt(), "first")
 	output := placementOutput(t, target, pkg, s.targetOS("p"))
 	build := func() {
 		t.Helper()
@@ -412,7 +412,7 @@ func TestPrebuiltPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeAssemblyFixture(t, pkg.SourceDir, target.Prebuilt(), "other")
+	writeAssemblyFixture(t, pkg.RecipeDir, target.Prebuilt(), "other")
 	if err := os.Chtimes(src, original.ModTime(), original.ModTime()); err != nil {
 		t.Fatal(err)
 	}
@@ -429,7 +429,7 @@ func TestPrebuiltPublication(t *testing.T) {
 			t.Fatal("missing source was accepted")
 		}
 		check("other")
-		writeAssemblyFixture(t, pkg.SourceDir, target.Prebuilt(), "retry")
+		writeAssemblyFixture(t, pkg.RecipeDir, target.Prebuilt(), "retry")
 		build()
 		check("retry")
 	}
@@ -486,7 +486,7 @@ func TestPublishedHeadersRefreshWhenLibraryIsUnchanged(t *testing.T) {
 	writeAssemblyFixture(t, dir, "include/public.h", "#define PUBLIC 1\n")
 	target := makeTargetWithDeps("library").SetKind(api.TargetStatic).AddFiles("library.c").AddPublicIncludes("include")
 	s := nativeTestScheduler(t, dir, target)
-	s.pkgInfo("p").InstallDir = filepath.Join(dir, "install")
+	s.pkgInfo("p").StagingDir = filepath.Join(dir, "install")
 	if err := s.Build("p:library"); err != nil {
 		t.Fatal(err)
 	}
@@ -565,9 +565,9 @@ func TestCompileFailureCancelsWorkersAndRemovesPartialOutputs(t *testing.T) {
 func TestBuildProductPath(t *testing.T) {
 	root := t.TempDir()
 	info := &PkgInfo{PkgDirs: api.PkgDirs{
-		SourceDir:  root,
+		RecipeDir:  root,
 		BuildDir:   filepath.Join(root, "build", "key"),
-		InstallDir: filepath.Join(root, "out", "install"),
+		StagingDir: filepath.Join(root, "out", "install"),
 	}}
 	for _, path := range []string{
 		filepath.Join(root, "build", "key", "staging", "lib", "libx.a"),

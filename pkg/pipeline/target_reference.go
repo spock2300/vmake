@@ -18,8 +18,7 @@ const (
 type targetRefOp uint8
 
 const (
-	targetRefOpTarget targetRefOp = iota
-	targetRefOpOutput
+	targetRefOpOutput targetRefOp = iota
 	targetRefOpMeta
 )
 
@@ -65,9 +64,6 @@ type targetReference struct {
 }
 
 func resolveTargetReference(in targetRefInput) (targetReference, error) {
-	if in.Op == targetRefOpTarget && strings.HasPrefix(in.RawRef, "@") {
-		return targetReference{}, nil
-	}
 	if strings.HasPrefix(in.RawRef, "@") {
 		return resolveCrossTargetReference(in)
 	}
@@ -135,10 +131,7 @@ func resolveCrossTargetReference(in targetRefInput) (targetReference, error) {
 	return applyTargetOperation(in, res)
 }
 
-func parseIntraTargetRef(ctx *RuntimeContext, currentPkg, rawRef string, allowPackagePath bool) (pkgName, targetName string, samePkg bool, err error) {
-	if rawRef == "" && allowPackagePath {
-		return "", "", false, nil
-	}
+func parseIntraTargetRef(ctx *RuntimeContext, currentPkg, rawRef string) (pkgName, targetName string, samePkg bool, err error) {
 	parsed, err := api.ParseDepRef(rawRef)
 	if err != nil {
 		return "", "", false, err
@@ -154,32 +147,21 @@ func parseIntraTargetRef(ctx *RuntimeContext, currentPkg, rawRef string, allowPa
 		return resolved, parsed.Target, resolved == currentPkg, nil
 	}
 	if build.ParseDependencyRef(rawRef).IsPackagePath() {
-		if !allowPackagePath {
-			return "", "", false, fmt.Errorf("target reference %q must include ':target'", rawRef)
-		}
-		resolved := canonicalPkgRef(ctx, currentPkg, parsed.Pkg)
-		return resolved, "", resolved == currentPkg, nil
+		return "", "", false, fmt.Errorf("target reference %q must include ':target'", rawRef)
 	}
 	return currentPkg, parsed.Pkg, true, nil
 }
 
 func resolveIntraTargetReference(in targetRefInput) (targetReference, error) {
-	pkgName, targetName, samePkg, err := parseIntraTargetRef(in.Ctx, in.CallerPkg, in.RawRef, in.Op == targetRefOpTarget)
+	pkgName, targetName, samePkg, err := parseIntraTargetRef(in.Ctx, in.CallerPkg, in.RawRef)
 	if err != nil {
 		return targetReference{}, err
 	}
 	if pkgName == "" {
 		return targetReference{}, nil
 	}
-	var pd *api.PkgDirs
-	if in.PkgDirs != nil {
-		pd = in.PkgDirs(pkgName)
-	}
-	if in.Op == targetRefOpTarget && in.PkgDirs != nil && pd == nil {
-		return targetReference{}, nil
-	}
 	if !samePkg {
-		if in.Op != targetRefOpTarget && !hasDirectNodeDep(in.Ctx, in.CallerPkg, pkgName) {
+		if !hasDirectNodeDep(in.Ctx, in.CallerPkg, pkgName) {
 			return targetReference{}, fmt.Errorf("package %q is not a direct dependency of %q (add AddRequires(%q))", pkgName, in.CallerPkg, pkgName)
 		}
 		if err := checkPackageVisibility(in.Ctx, in.CallerPkg, pkgName); err != nil {
@@ -196,16 +178,6 @@ func resolveIntraTargetReference(in targetRefInput) (targetReference, error) {
 		for name := range targets {
 			targetName = name
 		}
-	}
-	if in.Op == targetRefOpTarget {
-		if targetName == "" {
-			return targetReference{}, nil
-		}
-		target := targets[targetName]
-		if target == nil {
-			return targetReference{}, nil
-		}
-		return targetReference{Unit: in.CallerUnit, Package: pkgName, TargetName: targetName, Target: target, Found: true}, nil
 	}
 	var target *api.Target
 	if targetName != "" {
@@ -236,8 +208,6 @@ func resolveIntraTargetReference(in targetRefInput) (targetReference, error) {
 
 func applyTargetOperation(in targetRefInput, res targetReference) (targetReference, error) {
 	switch in.Op {
-	case targetRefOpTarget:
-		return res, nil
 	case targetRefOpOutput:
 		if in.Mode == targetRefDeclaration {
 			if res.Target != nil {
@@ -290,9 +260,9 @@ func applyTargetOperation(in targetRefInput, res targetReference) (targetReferen
 		var outPath string
 		var err error
 		if !res.CrossUnit && res.Package == in.CallerPkg && in.CallerTarget != nil && in.CallerCtx != nil {
-			outPath, err = bindLocalOutput(in.CallerCtx, in.CallerTarget, res.Target, in.OutputName, pd.SourceDir, pd.BuildDir, targetOS)
+			outPath, err = bindLocalOutput(in.CallerCtx, in.CallerTarget, res.Target, in.OutputName, pd.RecipeDir, pd.BuildDir, targetOS)
 		} else {
-			outPath, err = build.ResolveTargetOutputPath(res.Target, in.OutputName, pd.SourceDir, pd.BuildDir, targetOS)
+			outPath, err = build.ResolveTargetOutputPath(res.Target, in.OutputName, pd.RecipeDir, pd.BuildDir, targetOS)
 		}
 		if err != nil {
 			return targetReference{}, err

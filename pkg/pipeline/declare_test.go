@@ -43,7 +43,7 @@ func TestDeclarePackageTargetsDeclarativeWiring(t *testing.T) {
 		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{"pkg": node, "other": other}},
 	}
 	srcDir := t.TempDir()
-	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
+	dirs := &api.PkgDirs{RecipeDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
 
 	buildCtx, err := DeclareTargets(ctx, "pkg", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 	if err != nil {
@@ -82,7 +82,7 @@ func TestDeclarePackageTargetsSkipsConfigDefines(t *testing.T) {
 	}
 
 	srcDir := t.TempDir()
-	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
+	dirs := &api.PkgDirs{RecipeDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
 	buildCtx, err := DeclareTargets(ctx, "pkg", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestDeclareTargetsDryRunTargetOutputTokens(t *testing.T) {
 		}},
 	}
 	srcDir := t.TempDir()
-	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
+	dirs := &api.PkgDirs{RecipeDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key1")}
 	buildCtx, err := DeclareTargets(ctx, "//app", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 	if err != nil {
 		t.Fatal(err)
@@ -269,7 +269,7 @@ func TestDeclareTargetsEnforcesImportConfigVisibilityAndConfigDefines(t *testing
 			DepGraph: g,
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
-		dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build", "k1")}
+		dirs := &api.PkgDirs{RecipeDir: root, BuildDir: filepath.Join(root, "build", "k1")}
 		if _, err := DeclareTargets(ctx, "//app", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"}); err == nil || !strings.Contains(err.Error(), "GenerateConfigHeader") {
 			t.Fatalf("DeclareTargets err = %v, want GenerateConfigHeader visibility rejection", err)
 		}
@@ -319,7 +319,7 @@ func TestDeclareTargetsEnforcesImportConfigVisibilityAndConfigDefines(t *testing
 		}
 
 		badMacro = false
-		dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build", "k1")}
+		dirs := &api.PkgDirs{RecipeDir: root, BuildDir: filepath.Join(root, "build", "k1")}
 		bctx, err := DeclareTargets(ctx, "//app", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 		if err != nil {
 			t.Fatalf("DeclareTargets valid macro err: %v", err)

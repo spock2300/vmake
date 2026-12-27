@@ -88,7 +88,7 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 	lookupBase := s.rc.cfg.GlobalValues
 	flags, _ := packageGlobalFlagsFor(s.rc, node)
 	buildCtx, err := ActivatePackage(s.rc.ctx, name, *s.source.pkgDirs[name], bound.toolchain, bound.values, ActivationOptions{
-		SrcCodeDir:  s.source.srcCodeDirs[name],
+		SourceDir:   s.source.sourceDirs[name],
 		GlobalFlags: flags,
 		Budget:      s.rc.budget,
 		Callbacks: buildPackageCallbacks(packageCallbackInput{
@@ -110,7 +110,7 @@ func (s *declareStage) activateAndDeclarePackage(name string, node *resolver.Pac
 				return targetOSForPackage(s.rc.cfg.Platform, s.buildCtxs[pkg], s.source.layouts[pkg])
 			},
 			Cross: s.cross,
-			DepSrcDir: func(pkgName string, _ *resolver.PackageNode) string {
+			DepSourceDir: func(pkgName string, _ *resolver.PackageNode) string {
 				if s.source.pkgDirs[pkgName] == nil {
 					return ""
 				}
@@ -136,15 +136,6 @@ func snapshotTargets(buildCtx *api.BuildContext) map[string]*api.Target {
 		targets[name] = api.SnapshotTarget(t)
 	}
 	return targets
-}
-
-func (s *declareStage) computeDepSourceDir(currentPkg, depRef string) string {
-	return resolveDepSourceDir(s.rc.ctx, currentPkg, depRef, func(pkgName string, _ *resolver.PackageNode) string {
-		if s.source.pkgDirs[pkgName] == nil {
-			return ""
-		}
-		return s.source.effectiveSrcDir(pkgName)
-	})
 }
 
 func validateDirectDepRef(ctx *RuntimeContext, op, currentPkg, depRef string) {

@@ -12,6 +12,7 @@ func isGroupingVoidTarget(t *api.Target) bool {
 	}
 	return api.BindTargetBuildFunc(t) == nil &&
 		len(t.Outputs()) == 0 &&
+		len(api.BindTargetPostLinkSteps(t)) == 0 &&
 		len(t.ProvidedLibs()) == 0
 }
 

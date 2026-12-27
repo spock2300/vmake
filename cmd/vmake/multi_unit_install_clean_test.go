@@ -15,7 +15,7 @@ func TestMultiUnitInstallPrefix(t *testing.T) {
 	cli := filepath.Join(root, "cli")
 	writeCLIFiles(t, project, map[string]string{
 		"vmake.json":           `{"roots":["//a","//b"]}`,
-		"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+		"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`,
 		"a/build.go":           installScript("a.txt"),
 		"a/data.txt":           "A",
 		"b/build.go":           installScript("b.txt"),
@@ -104,11 +104,11 @@ func Main(p *api.Package) {
   "version": "1",
   "units": {
     "boot": {
-      "root": "//boot",
+      "roots": ["//boot"],
       "install": false
     },
     "app": {
-      "root": "//app",
+      "roots": ["//app"],
       "install": true
     }
   }
@@ -117,17 +117,17 @@ func Main(p *api.Package) {
 		"configs/conflict.json": `{
   "version": "1",
   "units": {
-    "u1": { "root": "//c1", "install": true },
-    "u2": { "root": "//c2", "install": true }
+    "u1": { "roots": ["//c1"], "install": true },
+    "u2": { "roots": ["//c2"], "install": true }
   }
 }
 `,
 		"configs/shared.json": `{
   "version": "1",
   "units": {
-    "boot": { "root": "//boot", "install": false },
-    "app": { "root": "//app", "install": true },
-    "app2": { "root": "//app", "install": true }
+    "boot": { "roots": ["//boot"], "install": false },
+    "app": { "roots": ["//app"], "install": true },
+    "app2": { "roots": ["//app"], "install": true }
   }
 }
 `,

@@ -106,15 +106,15 @@ func TestConfigStrictRetiredSharedAndUnitSelection(t *testing.T) {
 	const valid = `{
 		"version":"1",
 		"units":{
-			"app":{"root":"//app","global":{"options":{"board":"revB"}},"entries":{"//app":{"options":{"wifi":false}}}},
-			"boot":{"root":"//boot"}
+			"app":{"roots":["//app"],"global":{"options":{"board":"revB"}},"entries":{"//app":{"options":{"wifi":false}}}},
+			"boot":{"roots":["//boot"]}
 		}
 	}`
 	const withInactiveRadioTypo = `{
 		"version":"1",
 		"units":{
-			"app":{"root":"//app","global":{"options":{"board":"revB"}},"entries":{"//app":{"options":{"wifi":false}},"//radio":{"options":{"bnd":true}}}},
-			"boot":{"root":"//boot"}
+			"app":{"roots":["//app"],"global":{"options":{"board":"revB"}},"entries":{"//app":{"options":{"wifi":false}},"//radio":{"options":{"bnd":true}}}},
+			"boot":{"roots":["//boot"]}
 		}
 	}`
 	root, state := strictConfigProject(t, valid)
@@ -128,13 +128,13 @@ func TestConfigStrictRetiredSharedAndUnitSelection(t *testing.T) {
 	run("", "build")
 	run("", "inspect", "--no-targets")
 	run("", "config", "check", "--all")
-	run("@shared: has been retired", "build", "-s", "@shared://app:wifi=true")
+	run(`unit name "shared" is reserved`, "build", "-s", "@shared://app:wifi=true")
 	path := filepath.Join(root, "configs", "default.json")
 	writeExtensionFile(t, path, withInactiveRadioTypo)
 	run("", "build")
 	run("", "inspect", "--no-targets")
 	run("entries.//radio.options.bnd: unknown option", "build", "-s", "@app://app:wifi=true")
-	writeExtensionFile(t, path, `{"version":"1","shared":{"entries":{}},"units":{"app":{"root":"//app"},"boot":{"root":"//boot"}}}`)
+	writeExtensionFile(t, path, `{"version":"1","shared":{"entries":{}},"units":{"app":{"roots":["//app"]},"boot":{"roots":["//boot"]}}}`)
 	run(`unknown top-level field "shared"`, "build")
 	run(`unknown top-level field "shared"`, "inspect", "--no-targets")
 	run(`unknown top-level field "shared"`, "config", "check", "--all")
@@ -148,13 +148,13 @@ func TestConfigStrictRetiredSharedAndUnitSelection(t *testing.T) {
 		run("entries.//app.options.wfi: unknown option", append(args, "--unit", "app")...)
 	}
 	run("entries.//app.options.wfi: unknown option", "config", "check", "--all")
-	writeExtensionFile(t, path, strings.Replace(valid, `"boot":{"root":"//boot"}`, `"boot":{"root":"//boot","global":{"options":{"board":"revB"}}}`, 1))
+	writeExtensionFile(t, path, strings.Replace(valid, `"boot":{"roots":["//boot"]}`, `"boot":{"roots":["//boot"],"global":{"options":{"board":"revB"}}}`, 1))
 	run("global.options.board: unknown global option", "build", "--unit", "boot")
 	run("", "build", "--unit", "app")
 }
 
 func TestConfigStrictGlobalOverridesRespectUnitScope(t *testing.T) {
-	const units = `"units":{"app":{"root":"//app"},"boot":{"root":"//boot"}}`
+	const units = `"units":{"app":{"roots":["//app"]},"boot":{"roots":["//boot"]}}`
 	root, state := strictConfigProject(t, `{`+units+`}`)
 	commands := [][]string{{"build"}, {"inspect"}, {"inspect", "--no-targets"}}
 	for _, args := range commands {
@@ -186,8 +186,8 @@ func TestConfigStrictGlobalOverridesRespectUnitScope(t *testing.T) {
 
 func TestConfigStrictCheckAggregatesUnitIssues(t *testing.T) {
 	root, state := strictConfigProject(t, `{"units":{
-		"boot":{"root":"//boot","entries":{"//boot":{"options":{"unused":true}}}},
-		"app":{"root":"//app","entries":{"//app":{"options":{"ztypo":true,"atypo":true}},"//radio":{"options":{"band":"2G"}}}}
+		"boot":{"roots":["//boot"],"entries":{"//boot":{"options":{"unused":true}}}},
+		"app":{"roots":["//app"],"entries":{"//app":{"options":{"ztypo":true,"atypo":true}},"//radio":{"options":{"band":"2G"}}}}
 	}}`)
 	out, stderr, code := runCLI(t, root, state, nil, "config", "check", "--all")
 	if code != 1 {
@@ -210,7 +210,7 @@ func TestConfigStrictCheckAggregatesUnitIssues(t *testing.T) {
 }
 
 func TestConfigStrictChecksRequiredUpstreamUnit(t *testing.T) {
-	root, state := strictConfigProject(t, `{"units":{"app":{"root":"//app"},"boot":{"root":"//boot","global":{"options":{"typo":true}}}}}`)
+	root, state := strictConfigProject(t, `{"units":{"app":{"roots":["//app"]},"boot":{"roots":["//boot"],"global":{"options":{"typo":true}}}}}`)
 	writeExtensionFile(t, filepath.Join(root, "app", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
@@ -242,8 +242,8 @@ func Main(p *api.Package) {
 
 func TestConfigStrictOptionalOutputChecksOnlyActiveUnits(t *testing.T) {
 	root, state := strictConfigProject(t, `{"units":{
-		"cons":{"root":"//app"},
-		"prod":{"root":"//boot","entries":{"//boot":{"options":{"typo":"private-value"}}}}
+		"cons":{"roots":["//app"]},
+		"prod":{"roots":["//boot"],"entries":{"//boot":{"options":{"typo":"private-value"}}}}
 	}}`)
 	writeExtensionFile(t, filepath.Join(root, "app", "build.go"), `package main
 import "github.com/spock2300/vmake/pkg/api"
@@ -295,7 +295,7 @@ func Main(p *api.Package) {
 }
 
 func TestConfigStrictChecksAfterFilteringAndAllowsRepair(t *testing.T) {
-	const data = `{"version":"1","root":"//app","entries":{"//radio":{"options":{"bnd":"private-value"}}}}`
+	const data = `{"version":"1","roots":["//app"],"entries":{"//radio":{"options":{"bnd":"private-value"}}}}`
 	root, state := strictConfigProject(t, data)
 	for _, args := range [][]string{{"build"}, {"inspect", "--no-targets"}} {
 		if out, stderr, code := runCLI(t, root, state, nil, args...); code != 0 {

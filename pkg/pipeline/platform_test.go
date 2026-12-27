@@ -68,7 +68,7 @@ func TestBuildConfigEffectiveAxesAndToolchain(t *testing.T) {
 				}
 			})
 			dir := t.TempDir()
-			if _, err := DeclareTargets(ctx, "app", &api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}, tc, cfg.GlobalValues); err != nil {
+			if _, err := DeclareTargets(ctx, "app", &api.PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")}, tc, cfg.GlobalValues); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -130,7 +130,7 @@ func TestProjectPlatformDefaultsAndOverrides(t *testing.T) {
 				}
 			})
 			dir := t.TempDir()
-			if _, err := DeclareTargets(ctx, "app", &api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}, tc, cfg.GlobalValues); err != nil {
+			if _, err := DeclareTargets(ctx, "app", &api.PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")}, tc, cfg.GlobalValues); err != nil {
 				t.Fatal(err)
 			}
 		})

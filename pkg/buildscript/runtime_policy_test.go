@@ -23,7 +23,7 @@ func Main(p *api.Package) {
 	if exec.Command("tool").Dir != wd || exec.CommandContext(context.Background(), "tool").Dir != wd { panic("wrong exec dir") }
 	os.Exit(1)
 }`})
-	_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Remote: false})
+	_, err := LoadBuildScript(&Source{Name: "demo", Dir: dir, Remote: false}, nil)
 	var scriptErr *api.BuildScriptError
 	if !errors.As(err, &scriptErr) || scriptErr.Package != "demo" || !strings.Contains(err.Error(), "os.Exit(1)") {
 		t.Fatalf("Main: %v", err)
@@ -49,8 +49,8 @@ func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
 				"build.go": "package main\nimport files \"os\"\n" + fragment,
 				"other.go": `package main; import files "os"; func openDirectory() *files.File { return files.Stdin }`,
 			})
-			_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Remote: false})
-			if err == nil || !regexp.MustCompile(`build\.go:3:[0-9]+: .*File\.Chdir.*ctx\.RunIn`).MatchString(err.Error()) {
+			_, err := LoadBuildScript(&Source{Name: "demo", Dir: dir, Remote: false}, nil)
+			if err == nil || !regexp.MustCompile(`build\.go:3:[0-9]+: .*File\.Chdir.*ActionContext\.Cmd`).MatchString(err.Error()) {
 				t.Fatalf("unsafe selector: %v", err)
 			}
 		})
@@ -67,12 +67,12 @@ func TestScriptProcessControlRejectedBeforeEval(t *testing.T) {
 		writeFiles(t, dir, map[string]string{
 			"build.go": fmt.Sprintf("package main\nimport (_ %q; \"github.com/spock2300/vmake/pkg/api\")\nfunc Main(p *api.Package) {}", unsupported),
 		})
-		_, err := LoadBuildScript(Source{Name: "demo", Dir: dir, Remote: false})
+		_, err := LoadBuildScript(&Source{Name: "demo", Dir: dir, Remote: false}, nil)
 		if err == nil || !strings.Contains(err.Error(), unsupported) || !strings.Contains(err.Error(), "not supported") || !strings.Contains(err.Error(), "build.go:2:") {
 			t.Errorf("%s import: %v", unsupported, err)
 		}
 	}
-	for _, load := range []func(*Source, ScriptTrustChecker) (*api.Package, error){LoadBuildScriptWithTrustMeta, InspectBuildScript} {
+	for _, load := range []func(*Source, ScriptTrustChecker) (*api.Package, error){LoadBuildScript, InspectBuildScript} {
 		_, err := load(&src, nil)
 		if err == nil || !strings.Contains(err.Error(), `import "syscall" is not supported`) || !strings.Contains(err.Error(), "unsafe.go") || !strings.Contains(err.Error(), "os/exec") {
 			t.Errorf("helper import: %v", err)
@@ -285,7 +285,7 @@ func Main(p *api.Package) {
 	p.SetDescription(desc)
 }`})
 	src := Source{Name: "demo", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
-	normal, err := LoadBuildScript(src)
+	normal, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
 	}

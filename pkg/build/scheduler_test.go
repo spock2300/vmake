@@ -25,7 +25,7 @@ func TestCollectDepArtifactsMissingNonVoidArtifact(t *testing.T) {
 	s := &Scheduler{
 		ctx:      context.Background(),
 		graph:    graph,
-		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()}}}},
+		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: t.TempDir(), BuildDir: t.TempDir()}}}},
 	}
 
 	appNode, err := graph.GetNode("p:app")
@@ -50,7 +50,7 @@ func TestDependencyUsesPublishedPlacement(t *testing.T) {
 	if err := os.WriteFile(path, []byte("archive"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	s := &Scheduler{graph: g, ctx: context.Background(), session: NewSession(context.Background()), packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir, BuildDir: dir}}}}}
+	s := &Scheduler{graph: g, ctx: context.Background(), session: NewSession(context.Background()), packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: dir, BuildDir: dir}}}}}
 	s.session.recordTarget(targetOutcome{FullName: "p:lib", Placement: ArtifactPlacement{OutputPath: path}})
 	node, err := g.GetNode("p:app")
 	if err != nil {
@@ -98,9 +98,9 @@ func TestCollectDepArtifactsPublicAttributesAndLinkable(t *testing.T) {
 		Toolchain: &toolchain.Toolchain{},
 		Tools:     &ResolvedTools{},
 		Packages: map[string]PackageSpec{
-			"//leaf": {Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: leafDir, BuildDir: leafDir}, BuildKey: "k", Ready: true}},
-			"//mid":  {Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: midDir, BuildDir: midDir}, BuildKey: "k", Ready: true}},
-			"//app":  {Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true}},
+			"//leaf": {Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: leafDir, BuildDir: leafDir}, BuildKey: "k", Ready: true}},
+			"//mid":  {Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: midDir, BuildDir: midDir}, BuildKey: "k", Ready: true}},
+			"//app":  {Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true}},
 		},
 		GlobalFlags: &[4][]string{},
 	})
@@ -170,7 +170,7 @@ func TestBuildCallbackCannotReplacePackageDefinition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := makeTestScheduler(testSchedulerSpec{Graph: graph, Toolchain: &toolchain.Toolchain{}, Tools: &ResolvedTools{}, Packages: map[string]PackageSpec{"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()}, Ready: true}}}, GlobalFlags: &[4][]string{}})
+	s := makeTestScheduler(testSchedulerSpec{Graph: graph, Toolchain: &toolchain.Toolchain{}, Tools: &ResolvedTools{}, Packages: map[string]PackageSpec{"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: t.TempDir(), BuildDir: t.TempDir()}, Ready: true}}}, GlobalFlags: &[4][]string{}})
 	if err := s.Build("p:gen"); err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestTargetVoidIncrementalInputsOutputs(t *testing.T) {
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
 			Packages: map[string]PackageSpec{
-				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
+				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
 			GlobalFlags: &[4][]string{},
 		})
@@ -300,7 +300,7 @@ func TestTargetVoidResolvesTargetOutputToken(t *testing.T) {
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
 			Packages: map[string]PackageSpec{
-				"//p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
+				"//p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
 			GlobalFlags: &[4][]string{},
 		})
@@ -365,7 +365,7 @@ func TestTargetVoidIncrementalInvalidatesOnScriptDigestChange(t *testing.T) {
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
 			Packages: map[string]PackageSpec{
-				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
+				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
 			GlobalFlags: &[4][]string{},
 		})
@@ -430,7 +430,7 @@ func TestTargetVoidIncrementalInvalidatesOnActionInputsAndAutoCreatesParentDirs(
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
 			Packages: map[string]PackageSpec{
-				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
+				"p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
 			GlobalFlags: &[4][]string{},
 		})
@@ -497,8 +497,7 @@ func TestObjectPathIdentityAndReadableName(t *testing.T) {
 
 func TestObjectPathFitsWindowsPathBudget(t *testing.T) {
 	const key = "832b0c71e43b7dbd" + "000000000000000000000000000000000000000000000000"
-	buildDir := "C:/01_work/04_HL-~1/.vmake_deps/hl/hl-mcu-sdk/out/" +
-		MemberDir("system/freertos/kernel") + "/" + KeyDir(key) + "/build"
+	buildDir := "C:/01_work/04_HL-~1/.vmake_deps/out/hl/hl-mcu-sdk__system-freertos-kernel-01234567/" + KeyDir(key) + "/build"
 	obj, err := objectPath("hl-mcu-sdk:system-freertos-kernel", buildDir+"/system/freertos/libc/src/aux_heap2.c", buildDir)
 	if err != nil {
 		t.Fatal(err)
@@ -538,8 +537,8 @@ func TestCollectDepArtifactsVoidTargetWithoutProvidedLibs(t *testing.T) {
 		ctx:   context.Background(),
 		graph: graph,
 		packages: map[string]PackageSpec{
-			"//dep":     {Info: &PkgInfo{PkgDirs: api.PkgDirs{InstallDir: installDir}}},
-			"//wrapper": {Info: &PkgInfo{PkgDirs: api.PkgDirs{InstallDir: wrapperDir}}},
+			"//dep":     {Info: &PkgInfo{PkgDirs: api.PkgDirs{StagingDir: installDir}}},
+			"//wrapper": {Info: &PkgInfo{PkgDirs: api.PkgDirs{StagingDir: wrapperDir}}},
 		},
 	}
 	appNode, err := graph.GetNode("//app:app")
@@ -634,17 +633,17 @@ func TestCollectDepArtifactsGroupingVoidForwardsLinkArtifacts(t *testing.T) {
 		Toolchain: &toolchain.Toolchain{},
 		Tools:     &ResolvedTools{},
 		Packages: testPackageSpecsFromLayouts(map[string]*PackageLayout{
-			"//leaf":        {Dirs: api.PkgDirs{SourceDir: leafDir, BuildDir: leafDir}, BuildKey: "k", Ready: true},
-			"//impl_a":      {Dirs: api.PkgDirs{SourceDir: implADir, BuildDir: implADir}, BuildKey: "k", Ready: true},
-			"//impl_b":      {Dirs: api.PkgDirs{SourceDir: implBDir, BuildDir: implBDir}, BuildKey: "k", Ready: true},
-			"//wrapped":     {Dirs: api.PkgDirs{SourceDir: wrappedInstall, InstallDir: wrappedInstall}, BuildKey: "k", Ready: true},
-			"//inner":       {Dirs: api.PkgDirs{SourceDir: innerDir, BuildDir: innerDir}, BuildKey: "k", Ready: true},
-			"//outer":       {Dirs: api.PkgDirs{SourceDir: outerDir, BuildDir: outerDir}, BuildKey: "k", Ready: true},
-			"//blocked":     {Dirs: api.PkgDirs{SourceDir: blockedDir, BuildDir: blockedDir}, BuildKey: "k", Ready: true},
-			"//runner":      {Dirs: api.PkgDirs{SourceDir: runnerDir, BuildDir: runnerDir}, BuildKey: "k", Ready: true},
-			"//app":         {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
-			"//app_blocked": {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
-			"//app_runner":  {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//leaf":        {Dirs: api.PkgDirs{RecipeDir: leafDir, BuildDir: leafDir}, BuildKey: "k", Ready: true},
+			"//impl_a":      {Dirs: api.PkgDirs{RecipeDir: implADir, BuildDir: implADir}, BuildKey: "k", Ready: true},
+			"//impl_b":      {Dirs: api.PkgDirs{RecipeDir: implBDir, BuildDir: implBDir}, BuildKey: "k", Ready: true},
+			"//wrapped":     {Dirs: api.PkgDirs{RecipeDir: wrappedInstall, StagingDir: wrappedInstall}, BuildKey: "k", Ready: true},
+			"//inner":       {Dirs: api.PkgDirs{RecipeDir: innerDir, BuildDir: innerDir}, BuildKey: "k", Ready: true},
+			"//outer":       {Dirs: api.PkgDirs{RecipeDir: outerDir, BuildDir: outerDir}, BuildKey: "k", Ready: true},
+			"//blocked":     {Dirs: api.PkgDirs{RecipeDir: blockedDir, BuildDir: blockedDir}, BuildKey: "k", Ready: true},
+			"//runner":      {Dirs: api.PkgDirs{RecipeDir: runnerDir, BuildDir: runnerDir}, BuildKey: "k", Ready: true},
+			"//app":         {Dirs: api.PkgDirs{RecipeDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//app_blocked": {Dirs: api.PkgDirs{RecipeDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//app_runner":  {Dirs: api.PkgDirs{RecipeDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
 		}),
 		GlobalFlags: &[4][]string{},
 	})
@@ -765,13 +764,13 @@ func TestCollectDepArtifactsGroupingVoidRespectsHostBoundaryAndCXXLink(t *testin
 		Toolchain: &toolchain.Toolchain{},
 		Tools:     &ResolvedTools{},
 		Packages: testPackageSpecsFromLayouts(map[string]*PackageLayout{
-			"//cxxlib":      {Dirs: api.PkgDirs{SourceDir: cxxDir, BuildDir: cxxDir}, BuildKey: "k", Ready: true},
-			"//hostlib":     {Dirs: api.PkgDirs{SourceDir: hostDir, BuildDir: hostDir}, BuildKey: "k", Ready: true},
-			"//hgroup":      {Dirs: api.PkgDirs{SourceDir: hostDir, BuildDir: hostDir}, BuildKey: "k", Ready: true},
-			"//cgroup":      {Dirs: api.PkgDirs{SourceDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
-			"//bgroup":      {Dirs: api.PkgDirs{SourceDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
-			"//app":         {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
-			"//app_blocked": {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//cxxlib":      {Dirs: api.PkgDirs{RecipeDir: cxxDir, BuildDir: cxxDir}, BuildKey: "k", Ready: true},
+			"//hostlib":     {Dirs: api.PkgDirs{RecipeDir: hostDir, BuildDir: hostDir}, BuildKey: "k", Ready: true},
+			"//hgroup":      {Dirs: api.PkgDirs{RecipeDir: hostDir, BuildDir: hostDir}, BuildKey: "k", Ready: true},
+			"//cgroup":      {Dirs: api.PkgDirs{RecipeDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
+			"//bgroup":      {Dirs: api.PkgDirs{RecipeDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
+			"//app":         {Dirs: api.PkgDirs{RecipeDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//app_blocked": {Dirs: api.PkgDirs{RecipeDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
 		}),
 		GlobalFlags: &[4][]string{},
 	})
@@ -853,10 +852,10 @@ func TestNeedsCXXLinkGroupingVoidVisitedUnderStaticBeforeBinary(t *testing.T) {
 		Toolchain: &toolchain.Toolchain{},
 		Tools:     &ResolvedTools{},
 		Packages: testPackageSpecsFromLayouts(map[string]*PackageLayout{
-			"//cxxlib": {Dirs: api.PkgDirs{SourceDir: cxxDir, BuildDir: cxxDir}, BuildKey: "k", Ready: true},
-			"//grp":    {Dirs: api.PkgDirs{SourceDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
-			"//mid":    {Dirs: api.PkgDirs{SourceDir: cLibDir, BuildDir: cLibDir}, BuildKey: "k", Ready: true},
-			"//app":    {Dirs: api.PkgDirs{SourceDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
+			"//cxxlib": {Dirs: api.PkgDirs{RecipeDir: cxxDir, BuildDir: cxxDir}, BuildKey: "k", Ready: true},
+			"//grp":    {Dirs: api.PkgDirs{RecipeDir: groupDir, BuildDir: groupDir}, BuildKey: "k", Ready: true},
+			"//mid":    {Dirs: api.PkgDirs{RecipeDir: cLibDir, BuildDir: cLibDir}, BuildKey: "k", Ready: true},
+			"//app":    {Dirs: api.PkgDirs{RecipeDir: appDir, BuildDir: appDir}, BuildKey: "k", Ready: true},
 		}),
 		GlobalFlags: &[4][]string{},
 	})
@@ -894,18 +893,18 @@ func TestBuildAllLinksThroughGroupingVoidTarget(t *testing.T) {
 	}
 	targets := map[string]map[string]*api.Target{
 		"//impl": {
-			"impl": api.NewTargetRegistry().Target("impl").
+			"impl": api.BindNewTestTarget("impl").
 				SetKind(api.TargetStatic).
 				AddFiles("impl.c"),
 		},
 		"//iface": {
-			"iface": api.NewTargetRegistry().Target("iface").
+			"iface": api.BindNewTestTarget("iface").
 				SetKind(api.TargetVoid).
 				AddPublicIncludes("include").
 				AddDeps("//impl:impl"),
 		},
 		"//app": {
-			"app": api.NewTargetRegistry().Target("app").
+			"app": api.BindNewTestTarget("app").
 				SetKind(api.TargetBinary).
 				AddFiles("main.c").
 				AddDeps("//iface:iface"),

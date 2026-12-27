@@ -10,11 +10,11 @@ import (
 func TestFilterClosureSelectsPackageAndTargetDeps(t *testing.T) {
 	targets := map[string]map[string]*api.Target{
 		"//app": {
-			"app":   api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddDeps("//lib:lib"),
-			"other": api.NewTargetRegistry().Target("other").SetKind(api.TargetBinary).SetDefault(false),
+			"app":   api.BindNewTestTarget("app").SetKind(api.TargetBinary).AddDeps("//lib:lib"),
+			"other": api.BindNewTestTarget("other").SetKind(api.TargetBinary).SetDefault(false),
 		},
 		"//lib": {
-			"lib": api.NewTargetRegistry().Target("lib").SetKind(api.TargetStatic),
+			"lib": api.BindNewTestTarget("lib").SetKind(api.TargetStatic),
 		},
 	}
 	graph, err := NewBuildGraph(targets, map[string]PkgBuildMeta{})
@@ -51,7 +51,7 @@ func TestFilterClosureSelectsPackageAndTargetDeps(t *testing.T) {
 
 func TestFilterClosureRejectsUnknownTarget(t *testing.T) {
 	targets := map[string]map[string]*api.Target{
-		"//app": {"app": api.NewTargetRegistry().Target("app").SetKind(api.TargetVoid)},
+		"//app": {"app": api.BindNewTestTarget("app").SetKind(api.TargetVoid)},
 	}
 	graph, err := NewBuildGraph(targets, map[string]PkgBuildMeta{})
 	if err != nil {

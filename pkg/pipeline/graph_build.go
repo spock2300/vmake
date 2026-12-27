@@ -68,7 +68,7 @@ func BuildUnifiedGraph(ctx *RuntimeContext, inspection *Inspection, opts GraphOp
 		} else if included[name] && node.Pkg != nil && present && opts.DeclareTargets {
 			dirs := inspection.pkgDirs[name]
 			if dirs == nil {
-				dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(ctx, name, node)}
+				dirs = &api.PkgDirs{RecipeDir: ExpectedPackageSourceDir(ctx, name, node)}
 			}
 			buildCtx, declErr := inspection.declareWithHostLayout(name, dirs, func(dirs *api.PkgDirs) (*api.BuildContext, error) {
 				return declareTargetsWithSpec(ctx, name, targetDeclarationSpec{

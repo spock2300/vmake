@@ -59,22 +59,6 @@ func TestCleanDirectoryUtilities(t *testing.T) {
 		t.Fatalf("RemoveIfExists dir survived: %v", err)
 	}
 
-	outDir := filepath.Join(root, "out")
-	touchFile(t, filepath.Join(outDir, "owner", "keydir", "bin"), "bin")
-	touchFile(t, filepath.Join(outDir, ".hidden", "keydir", "bin"), "bin")
-	touchFile(t, filepath.Join(outDir, "owner", ".hidden", "bin"), "bin")
-	if err := os.WriteFile(filepath.Join(outDir, "file"), []byte("x"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	CleanOutputDirs(outDir, "//pkg")
-	if _, err := os.Stat(filepath.Join(outDir, "owner", "keydir")); !os.IsNotExist(err) {
-		t.Fatalf("output build dir survived: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(outDir, ".hidden", "keydir")); err != nil {
-		t.Fatalf("hidden output owner removed: %v", err)
-	}
-	CleanOutputDirs(filepath.Join(root, "missing-out"), "//pkg")
-
 	if got := localPackageIDForRel("."); got != "//" {
 		t.Fatalf("localPackageIDForRel(.) = %q", got)
 	}
@@ -91,7 +75,7 @@ func TestScanPackagesAndCollectCleanEntries(t *testing.T) {
 	for _, skip := range []string{"build", "install", ".git", ".vmake", ".vmake_deps", "out", "node_modules"} {
 		touchFile(t, filepath.Join(root, skip, "build.go"), "package main\n")
 	}
-	entries, err := ScanPackages(root)
+	entries, err := scanPackages(root, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,11 +167,9 @@ func TestRemainingBuildDirectoriesAndStaleDatabase(t *testing.T) {
 	}
 	RemoveStaleCompileDatabase(nil)
 	RemoveStaleCompileDatabase(&RuntimeContext{})
-
-	CleanPackages([]PkgCleanEntry{{Dir: localDir, Name: "//pkgA"}}, ctx, false)
 }
 
-func TestCleanPackagesInspectionAndAllPackages(t *testing.T) {
+func TestCleanAllPackages(t *testing.T) {
 	root := t.TempDir()
 	pkgDir := filepath.Join(root, "pkgA")
 	touchFile(t, filepath.Join(pkgDir, "build.go"), "package main\n")
@@ -198,7 +180,7 @@ func TestCleanPackagesInspectionAndAllPackages(t *testing.T) {
 	touchFile(t, filepath.Join(root, "nested", "vmake.json"), `{}`)
 	touchFile(t, filepath.Join(root, "nested", "build", key, "keep"), "keep")
 	ctx := &RuntimeContext{WorkDir: root, Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}}
-	if err := RunClean(ctx, true, true); err != nil {
+	if err := RunCleanUnits(ctx, CleanOptions{ProjectOpened: true, CleanAll: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(pkgDir, "build", key)); !os.IsNotExist(err) {
@@ -210,17 +192,17 @@ func TestCleanPackagesInspectionAndAllPackages(t *testing.T) {
 }
 
 func TestRunCleanUnitsValidationAndActiveClean(t *testing.T) {
-	if err := RunClean(nil, false, false); err == nil || !strings.Contains(err.Error(), "project configuration is unavailable") {
-		t.Fatalf("RunClean without project = %v", err)
+	if err := RunCleanUnits(nil, CleanOptions{}); err == nil || !strings.Contains(err.Error(), "project configuration is unavailable") {
+		t.Fatalf("RunCleanUnits without project = %v", err)
 	}
-	if err := RunCleanUnits(nil, true, true, []string{"app"}); err == nil || !strings.Contains(err.Error(), "--unit cannot be combined with --all") {
+	if err := RunCleanUnits(nil, CleanOptions{ProjectOpened: true, CleanAll: true, Units: []string{"app"}}); err == nil || !strings.Contains(err.Error(), "--unit cannot be combined with --all") {
 		t.Fatalf("clean --all --unit = %v", err)
 	}
 
 	skipWithoutHostTools(t)
 	s := sessionFixture(t)
 	s.ctx.WorkDir = s.ctx.Paths.ProjectDir
-	if err := RunCleanUnits(s.ctx, true, false, []string{"app"}); err != ErrUnitFilterSingleUnit {
+	if err := RunCleanUnits(s.ctx, CleanOptions{ProjectOpened: true, Units: []string{"app"}}); err != ErrUnitFilterSingleUnit {
 		t.Fatalf("single-unit --unit clean = %v", err)
 	}
 	app := s.ctx.DepGraph.Packages["//app"]
@@ -238,7 +220,7 @@ func TestRunCleanUnitsValidationAndActiveClean(t *testing.T) {
 	s.ctx.DepGraph.Packages["//dep"].Pkg.OnBuild(func(ctx *api.BuildContext) {
 		ctx.Target("dep").SetKind(api.TargetVoid).SetDefault(true)
 	})
-	if err := RunCleanUnits(s.ctx, true, false, nil); err != nil {
+	if err := RunCleanUnits(s.ctx, CleanOptions{ProjectOpened: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !cleanCalled {
@@ -258,7 +240,7 @@ func TestRunCleanUnitsValidationAndActiveClean(t *testing.T) {
 		Paths:          s.ctx.Paths,
 		ResolvedConfig: &config.ResolvedProjectConfig{MultiUnit: true, UnitOrder: []string{"app"}, UnitMap: map[string]*config.ResolvedUnit{"app": {Name: "app", Config: emptyConfig()}}},
 	}
-	if err := RunCleanUnits(multiCtx, true, false, []string{"missing"}); err == nil || !strings.Contains(err.Error(), "unknown build unit") {
+	if err := RunCleanUnits(multiCtx, CleanOptions{ProjectOpened: true, Units: []string{"missing"}}); err == nil || !strings.Contains(err.Error(), "unknown build unit") {
 		t.Fatalf("unknown unit clean = %v", err)
 	}
 }

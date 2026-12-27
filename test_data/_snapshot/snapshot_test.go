@@ -511,8 +511,56 @@ func withEnvOverride(base []string, overrides ...string) []string {
 	return append(env, overrides...)
 }
 
+func normalizeCompileCommands(data []byte, root string, run runEnv) []byte {
+	if run.vmakeHome == "" || root == "" || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
+		return data
+	}
+	type ccEntry struct {
+		Directory string   `json:"directory"`
+		Command   string   `json:"command"`
+		Arguments []string `json:"arguments,omitempty"`
+		File      string   `json:"file"`
+	}
+	var entries []ccEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return data
+	}
+	vmakeHomeClean := filepath.Clean(run.vmakeHome)
+	vmakeHomePrefix := vmakeHomeClean + string(filepath.Separator)
+	rootClean := filepath.Clean(root)
+	rootPrefix := rootClean + string(filepath.Separator)
+	changed := false
+	for i := range entries {
+		dir := filepath.Clean(entries[i].Directory)
+		if dir != vmakeHomeClean && !strings.HasPrefix(dir, vmakeHomePrefix) {
+			continue
+		}
+		for j, arg := range entries[i].Arguments {
+			if !strings.HasPrefix(arg, "..") {
+				continue
+			}
+			abs := filepath.Clean(filepath.Join(dir, filepath.FromSlash(arg)))
+			if abs == rootClean || strings.HasPrefix(abs, rootPrefix) {
+				absSlash := filepath.ToSlash(abs)
+				entries[i].Arguments[j] = absSlash
+				entries[i].Command = strings.ReplaceAll(entries[i].Command, arg, absSlash)
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return data
+	}
+	out, err := json.MarshalIndent(entries, "", "  ")
+	if err != nil {
+		return data
+	}
+	return out
+}
+
 func normalizeBytes(data []byte, root string, run runEnv) []byte {
-	normalized := bytes.ReplaceAll(data, []byte(root), []byte("<ROOT>"))
+	normalized := normalizeCompileCommands(data, root, run)
+	normalized = bytes.ReplaceAll(normalized, []byte(root), []byte("<ROOT>"))
 	if run.vmakeHome != "" {
 		normalized = bytes.ReplaceAll(normalized, []byte(run.vmakeHome), []byte("<VMAKE_HOME>"))
 	}

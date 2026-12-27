@@ -324,7 +324,7 @@ func TestResolveActiveChipForDisplayFiltersBoardSelectionAndConflict(t *testing.
 
 	ctx := chipTestContext(t, chipA, chipB, app)
 	ctx.DepGraph.Roots = []string{"//app"}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -364,7 +364,7 @@ func TestChipTargetsApply(t *testing.T) {
 	alternate := registerTargetDefaultsToolchain(t, "chip-alt", "none", "arm-none-eabi")
 	other := registerTargetDefaultsToolchain(t, "chip-other", "none", "riscv32-unknown-elf")
 	lookupTriple := func(name string) string {
-		return lookupToolchainInfo(name).TargetTriple
+		return lookupToolchainInfoFor(nil, name).TargetTriple
 	}
 	profile := api.ChipProfile{
 		Name:               "chip-a",

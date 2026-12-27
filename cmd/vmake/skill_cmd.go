@@ -110,16 +110,6 @@ func globalSkillPaths() []string {
 	return paths
 }
 
-func getSkillPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".agents", "skills", "vmake")
-}
-
-func getGeminiSkillPath() string {
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".gemini", "config", "skills", "vmake")
-}
-
 func (app *cliApp) installSkill(projectPath string) {
 	targets := globalSkillPaths()
 	if projectPath != "" {

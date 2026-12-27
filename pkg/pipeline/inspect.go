@@ -114,7 +114,6 @@ type InspectOptions struct {
 	FreezeDeps         bool
 	Facts              bool
 	IncludeAll         bool
-	ConfigOnly         bool
 	ReadOnly           bool
 	StaticReadiness    bool
 	PluginFlagsUnknown bool
@@ -122,10 +121,6 @@ type InspectOptions struct {
 	TestReport         string
 	// Overrides echoes the effective --set values in the model.
 	Overrides map[string]any
-}
-
-func Inspect(ctx *RuntimeContext) (*Inspection, error) {
-	return InspectWithOptions(ctx, InspectOptions{})
 }
 
 func InspectWithOptions(ctx *RuntimeContext, opts InspectOptions) (*Inspection, error) {
@@ -143,7 +138,7 @@ func inspectWithSession(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpti
 			return nil, err
 		}
 	}
-	if !opts.ConfigOnly && !opts.ReadOnly {
+	if !opts.ReadOnly {
 		pre.tools, err = opts.probeInspectionTools(session, pre.cfg.Tc, pre.cfg.Platform, pre.cfg.toolDemand)
 		if err != nil {
 			return nil, err
@@ -207,8 +202,8 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 				Kind:          node.SourceKind().String(),
 				Container:     node.Container,
 				NativeVersion: nativeSelected(ctx, node),
-				PackageDir:    packageRecipeDir(ctx, name, node),
-				SrcDir:        packageSourceTree(ctx, name, node),
+				RecipeDir:     packageRecipeDir(ctx, name, node),
+				SourceDir:     packageSourceTree(ctx, name, node),
 				SourcePresent: IsPackageSourcePresent(ctx, name, node),
 				Deps:          dedupeStrings(ctx.packageDeps(name)),
 			}
@@ -259,13 +254,10 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			}
 			return nil, err
 		}
-		if opts.ConfigOnly {
-			continue
-		}
 		packageToolchains[name] = tc
 		if tools == nil || (opts.PluginFlagsUnknown && opts.ReadOnly) {
 			if facts := packageFacts[name]; facts.SourcePresent {
-				packageSourceDirs[name] = facts.SrcDir
+				packageSourceDirs[name] = facts.SourceDir
 			}
 			continue
 		}
@@ -300,14 +292,14 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 			continue
 		}
 		node := ctx.DepGraph.Packages[name]
-		if node != nil && node.IsRegistry() {
+		if node != nil {
 			if tree := packageSourceTree(ctx, name, node); tree != "" {
 				packageSourceDirs[name] = tree
 				continue
 			}
 		}
-		if dirs := pkgDirs[name]; dirs != nil && dirs.SourceDir != "" {
-			packageSourceDirs[name] = dirs.SourceDir
+		if dirs := pkgDirs[name]; dirs != nil && dirs.RecipeDir != "" {
+			packageSourceDirs[name] = dirs.RecipeDir
 		} else if node != nil && node.Source != nil {
 			if node.Source.Link != nil {
 				packageSourceDirs[name] = node.Source.Link.Path
@@ -373,10 +365,10 @@ func inspectPreparedUnit(ctx *RuntimeContext, pre *buildPrelude, opts InspectOpt
 }
 
 func inspectLayoutSource(ctx *RuntimeContext, name string, node *resolver.PackageNode) (packageLayoutSource, error) {
-	notReady := packageLayoutSource{Ready: false, SourceDir: node.Source.Dir}
+	notReady := packageLayoutSource{Ready: false, RecipeDir: node.Source.Dir}
 	spec := packageSourceSpec(ctx, name, node)
 	if node.IsLocal() {
-		out := packageLayoutSource{Ready: true, SourceDir: node.Source.Dir}
+		out := packageLayoutSource{Ready: true, RecipeDir: node.Source.Dir}
 		if node.HasOwnGit() {
 			if spec.Kind == repo.SourceSpecInPlace {
 				out.SourceLink = spec.InPlace
@@ -455,7 +447,7 @@ func inspectLayoutSource(ctx *RuntimeContext, name string, node *resolver.Packag
 	}
 	return packageLayoutSource{
 		Ready:           true,
-		SourceDir:       recipeDir,
+		RecipeDir:       recipeDir,
 		OutputBase:      outputBase,
 		ActiveSourceDir: activeSourceDir,
 		Version:         version,
@@ -514,8 +506,6 @@ type PackageView struct {
 	unitRequires  []api.BindUnitRequire
 	derivedFrom   map[string]string
 	explicitScope map[string]string
-	globalOptions map[string]*api.Option
-	globalValues  map[string]any
 	sourceDir     string
 }
 
@@ -540,15 +530,12 @@ func (v PackageView) ExplicitScope() map[string]string {
 	return maps.Clone(v.explicitScope)
 }
 
-// OptionValues projects the package's option values under the requested
-// profile. The two profiles differ by design; see OptionProfile.
-func (v PackageView) OptionValues(profile OptionProfile) []OptionValue {
+// OptionValues projects the package's declared option values.
+func (v PackageView) OptionValues() []OptionValue {
 	return OptionProjection{
-		Values:       v.Values,
-		Defs:         v.optionDefs,
-		GlobalDefs:   v.globalOptions,
-		GlobalValues: v.globalValues,
-	}.Project(profile)
+		Values: v.Values,
+		Defs:   v.optionDefs,
+	}.Project()
 }
 
 // SourceDir is the package's source directory, falling back to the linked tree
@@ -664,8 +651,6 @@ func (in *Inspection) Package(name string) (PackageView, bool) {
 		unitRequires:  in.packageUnitRequires[name],
 		derivedFrom:   in.packageDerivedFrom[name],
 		explicitScope: in.packageExplicitScope[name],
-		globalOptions: in.globalOptions,
-		globalValues:  in.GlobalValues,
 		sourceDir:     in.packageSourceDirs[name],
 	}
 	if platform, ok := in.packagePlatforms[name]; ok {

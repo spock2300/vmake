@@ -7,28 +7,6 @@ import (
 	"testing"
 )
 
-func TestSkillConfigLookupAndInstall(t *testing.T) {
-	for path, commands := range map[string][]string{
-		"skills/vmake/SKILL.md":                           {"vmake build -i -s @", "vmake config --set @"},
-		"skills/vmake/references/options-and-flags.md":    {"vmake build -i -s @", "vmake config --set @"},
-		"skills/vmake/examples/config-and-conditional.md": {"vmake build -i", "vmake config --set //app:"},
-	} {
-		raw, err := skillFS.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(raw)
-		for _, command := range append(commands, "vmake inspect --no-targets") {
-			if !strings.Contains(text, command) {
-				t.Errorf("%s: missing example %s", path, command)
-			}
-		}
-		if strings.Contains(text, "vmake query config ") {
-			t.Errorf("%s: use the non-materializing option lookup example", path)
-		}
-	}
-}
-
 func TestInitEditorUsesPublicModuleVersion(t *testing.T) {
 	dir, state := t.TempDir(), t.TempDir()
 	writeExtensionFile(t, filepath.Join(dir, "build.go"), "package main\n")

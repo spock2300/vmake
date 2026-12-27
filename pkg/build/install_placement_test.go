@@ -49,10 +49,10 @@ func TestInstallRejectsInvalidDestinationsWithoutDeclarations(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
-			dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build")}
+			dirs := &api.PkgDirs{RecipeDir: root, BuildDir: filepath.Join(root, "build")}
 			prefix := filepath.Join(root, "out", "prefix")
 			writeTestFiles(t, root, map[string]string{"build/app": "output", "data/file": "extra"})
-			target := api.NewTargetRegistry().Target("app").SetKind(tc.kind).SetInstall(true)
+			target := api.BindNewTestTarget("app").SetKind(tc.kind).SetInstall(true)
 			if tc.kind == api.TargetVoid {
 				target.AddOutputs("app")
 			}
@@ -97,7 +97,7 @@ func TestInstallRejectsSymlinkDestinations(t *testing.T) {
 	} {
 		t.Run(link, func(t *testing.T) {
 			root := t.TempDir()
-			dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build")}
+			dirs := &api.PkgDirs{RecipeDir: root, BuildDir: filepath.Join(root, "build")}
 			prefix := filepath.Join(root, "prefix")
 			outside := filepath.Join(root, "outside")
 			writeTestFiles(t, root, map[string]string{
@@ -115,7 +115,7 @@ func TestInstallRejectsSymlinkDestinations(t *testing.T) {
 			if err := os.Symlink(pointTo, dest); err != nil {
 				t.Skipf("symlinks unavailable: %v", err)
 			}
-			target := api.NewTargetRegistry().Target("app").AddPublicIncludes("headers", "file.h")
+			target := api.BindNewTestTarget("app").AddPublicIncludes("headers", "file.h")
 			graph, err := NewBuildGraph(map[string]map[string]*api.Target{"p": {"app": target}}, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -147,12 +147,12 @@ func TestInstallPrefixRootAndAbsoluteSources(t *testing.T) {
 		t.Run(dest, func(t *testing.T) {
 			source, other, prefix := t.TempDir(), t.TempDir(), t.TempDir()
 			writeTestFiles(t, other, map[string]string{"asset": "a", "tree/nested/file": "b"})
-			target := api.NewTargetRegistry().Target("pack").SetKind(api.TargetVoid)
+			target := api.BindNewTestTarget("pack").SetKind(api.TargetVoid)
 			graph, err := NewBuildGraph(map[string]map[string]*api.Target{"p": {"pack": target}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			dirs := &api.PkgDirs{SourceDir: source}
+			dirs := &api.PkgDirs{RecipeDir: source}
 			info := installInfoFor(t, "p", graph, dirs, "k", "linux")
 			info.InstallItems = []api.InstallItem{
 				{Src: filepath.Join(other, "asset"), Dest: dest},
@@ -185,7 +185,7 @@ func TestArtifactInstallerConsumesPlacement(t *testing.T) {
 		InstallName:   "renamed",
 	}
 	installer := NewArtifactInstaller(&BuildGraph{}, map[string]*api.PkgDirs{
-		"p": {SourceDir: source, BuildDir: filepath.Join(source, "build")},
+		"p": {RecipeDir: source, BuildDir: filepath.Join(source, "build")},
 	}, t.TempDir())
 
 	if got, want := installer.getOutputPath("p", placement), filepath.Join(source, "out", "custom-app"); got != want {
@@ -207,7 +207,7 @@ func TestArtifactInstallerSkipsTargetsWithoutPlacement(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(buildDir, "app"), []byte("stale"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	target := api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).SetDefault(true)
+	target := api.BindNewTestTarget("app").SetKind(api.TargetBinary).SetDefault(true)
 	targets := map[string]map[string]*api.Target{"p": {"app": target}}
 	graph, err := NewBuildGraph(targets, nil)
 	if err != nil {
@@ -215,7 +215,7 @@ func TestArtifactInstallerSkipsTargetsWithoutPlacement(t *testing.T) {
 	}
 	prefix := filepath.Join(source, "install")
 	installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{
-		"p": {SourceDir: source, BuildDir: buildDir},
+		"p": {RecipeDir: source, BuildDir: buildDir},
 	}, prefix)
 	installer.SetPackageInfo("p", &PkgInstallInfo{BuildDir: buildDir, TargetOS: "linux"})
 	if err := installer.InstallAll(nil); err != nil {
@@ -237,13 +237,13 @@ func TestArtifactInstallerSkipsVoidTargets(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(buildDir, "gen"), []byte("codegen"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	target := api.NewTargetRegistry().Target("gen").SetKind(api.TargetVoid).SetDefault(true)
+	target := api.BindNewTestTarget("gen").SetKind(api.TargetVoid).SetDefault(true)
 	targets := map[string]map[string]*api.Target{"p": {"gen": target}}
 	graph, err := NewBuildGraph(targets, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := &api.PkgDirs{SourceDir: source, BuildDir: buildDir}
+	dirs := &api.PkgDirs{RecipeDir: source, BuildDir: buildDir}
 	prefix := filepath.Join(source, "install")
 	installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
 	// Even a placement that looks installable must be ignored for a void target:
@@ -279,18 +279,18 @@ func TestArtifactInstallerInstallsVoidTargetWhenExplicitlyEnabled(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	rootVoid := api.NewTargetRegistry().Target("pack_root").
+	rootVoid := api.BindNewTestTarget("pack_root").
 		SetKind(api.TargetVoid).
 		SetDefault(true).
 		AddOutputs(api.BindBuildDirToken()+"/out/fw.img", api.BindBuildDirToken()+"/out/fw.sig").
 		SetInstall(true)
-	subVoid := api.NewTargetRegistry().Target("pack_sub").
+	subVoid := api.BindNewTestTarget("pack_sub").
 		SetKind(api.TargetVoid).
 		SetDefault(true).
 		AddOutputs(api.BindBuildDirToken() + "/out/fw.img").
 		SetInstallDir("firmware").
 		SetInstall(true)
-	defaultVoid := api.NewTargetRegistry().Target("pack_default").
+	defaultVoid := api.BindNewTestTarget("pack_default").
 		SetKind(api.TargetVoid).
 		SetDefault(true).
 		AddOutputs(api.BindBuildDirToken() + "/out/fw.sig")
@@ -306,7 +306,7 @@ func TestArtifactInstallerInstallsVoidTargetWhenExplicitlyEnabled(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := &api.PkgDirs{SourceDir: source, BuildDir: buildDir}
+	dirs := &api.PkgDirs{RecipeDir: source, BuildDir: buildDir}
 	prefix := filepath.Join(source, "install")
 	installer := NewArtifactInstaller(graph, map[string]*api.PkgDirs{"p": dirs}, prefix)
 	installer.SetPackageInfo("p", installInfoFor(t, "p", graph, dirs, "k", "linux"))

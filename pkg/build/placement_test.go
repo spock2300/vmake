@@ -16,12 +16,12 @@ func TestResolveTargetRejectsAPackageWithoutABuildDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "lib.c"), []byte("int lib(void){return 0;}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	lib := api.NewTargetRegistry().Target("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
+	lib := api.BindNewTestTarget("lib").SetKind(api.TargetStatic).AddFiles("lib.c")
 	graph, err := NewBuildGraph(map[string]map[string]*api.Target{"//p": {"lib": lib}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := map[string]*api.PkgDirs{"//p": {SourceDir: dir}}
+	dirs := map[string]*api.PkgDirs{"//p": {RecipeDir: dir}}
 	tc := toolchain.GetBuiltinHost()
 	env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"//p": tc}, NewSession(nil), dir)
 	job := testBuildJob(graph, tc, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
@@ -35,15 +35,15 @@ func TestLinkActionRecordsThePlacementImportLibrary(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "lib.c"), []byte("int lib(void){return 0;}\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	lib := api.NewTargetRegistry().Target("lib").SetKind(api.TargetShared).AddFiles("lib.c")
+	lib := api.BindNewTestTarget("lib").SetKind(api.TargetShared).AddFiles("lib.c")
 	graph, err := NewBuildGraph(map[string]map[string]*api.Target{"//p": {"lib": lib}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	dirs := map[string]*api.PkgDirs{"//p": {
-		SourceDir:  dir,
+		RecipeDir:  dir,
 		BuildDir:   filepath.Join(dir, "build"),
-		InstallDir: filepath.Join(dir, "stage"),
+		StagingDir: filepath.Join(dir, "stage"),
 	}}
 	sched := makeTestScheduler(testSchedulerSpec{Graph: graph, RootDir: dir,
 		Packages: map[string]PackageSpec{"//p": {Info: NewPkgInfo(*dirs["//p"], "k")}},

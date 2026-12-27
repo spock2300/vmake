@@ -21,7 +21,7 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-const inspectSchemaVersion = 1
+const inspectSchemaVersion = 2
 
 type inspectEnvelope struct {
 	SchemaVersion int                 `json:"schemaVersion"`
@@ -66,8 +66,6 @@ type inspectDiagnostic struct {
 	Code     string `json:"code"`
 	Message  string `json:"message"`
 	Unit     string `json:"unit,omitempty"`
-	File     string `json:"file,omitempty"`
-	Line     int    `json:"line,omitempty"`
 	Package  string `json:"package,omitempty"`
 	From     string `json:"from,omitempty"`
 	To       string `json:"to,omitempty"`
@@ -75,7 +73,7 @@ type inspectDiagnostic struct {
 	Fix      string `json:"fix,omitempty"`
 }
 
-type inspectBuildEnv struct {
+type InspectBuildEnv struct {
 	Optimization  string            `json:"optimization"`
 	DebugInfo     bool              `json:"debugInfo"`
 	Assertions    bool              `json:"assertions"`
@@ -97,25 +95,29 @@ type inspectUnit struct {
 	Install   bool     `json:"install"`
 	Roots     []string `json:"roots"`
 	DependsOn []string `json:"dependsOn,omitempty"`
-	inspectBuildEnv
+	InspectBuildEnv
 	Global map[string]any `json:"global"`
 	inspectGlobalFlags
 	Packages []inspectPackage `json:"packages"`
 	Graph    []inspectEdge    `json:"graph"`
 }
 
+type InspectSingleGraph struct {
+	Graph []inspectEdge `json:"graph"`
+}
+
 type inspectData struct {
 	Root         string `json:"root"`
 	ConfigFile   string `json:"configFile"`
 	ConfigSHA256 string `json:"configSha256"`
-	inspectBuildEnv
+	*InspectBuildEnv
 	Global map[string]any `json:"global,omitempty"`
 	inspectGlobalFlags
-	Overrides              map[string]any               `json:"overrides,omitempty"`
-	Roots                  []string                     `json:"roots,omitempty"`
-	Containers             []inspectContainer           `json:"containers,omitempty"`
-	Packages               []inspectPackage             `json:"packages,omitempty"`
-	Graph                  []inspectEdge                `json:"graph"`
+	Overrides  map[string]any     `json:"overrides,omitempty"`
+	Roots      []string           `json:"roots,omitempty"`
+	Containers []inspectContainer `json:"containers,omitempty"`
+	Packages   []inspectPackage   `json:"packages,omitempty"`
+	*InspectSingleGraph
 	Units                  []inspectUnit                `json:"units,omitempty"`
 	InactiveUnits          []string                     `json:"inactiveUnits,omitempty"`
 	CompileDatabase        string                       `json:"compileDatabase"`
@@ -193,8 +195,7 @@ type inspectPackage struct {
 	Commit        string                      `json:"commit,omitempty"`
 	URL           string                      `json:"url,omitempty"`
 	Path          string                      `json:"path,omitempty"`
-	PackageDir    string                      `json:"packageDir,omitempty"`
-	SrcDir        string                      `json:"srcDir,omitempty"`
+	RecipeDir     string                      `json:"recipeDir,omitempty"`
 	SourceDir     string                      `json:"sourceDir,omitempty"`
 	SourcePresent bool                        `json:"sourcePresent"`
 	Linked        bool                        `json:"linked,omitempty"`
@@ -213,6 +214,7 @@ type inspectPackage struct {
 	RejectRules   []inspectRejectRule         `json:"rejectRules,omitempty"`
 	UnitRequires  []inspectUnitRequire        `json:"unitRequires,omitempty"`
 	Deps          []string                    `json:"deps"`
+	Installs      []inspectInstall            `json:"installs,omitempty"`
 	Targets       []inspectTarget             `json:"targets,omitempty"`
 }
 
@@ -255,7 +257,6 @@ type inspectTarget struct {
 	Output            string                    `json:"output,omitempty"`
 	InstallDir        string                    `json:"installDir,omitempty"`
 	NoInstall         bool                      `json:"noInstall,omitempty"`
-	Installs          []inspectInstall          `json:"installs,omitempty"`
 	InstallPath       string                    `json:"installPath,omitempty"`
 	InstallPaths      []string                  `json:"installPaths,omitempty"`
 }
@@ -281,7 +282,7 @@ func (app *cliApp) newInspectCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "inspect",
 		Short: "Print a machine-readable project model",
-		Long: `Print the resolved project model as one JSON document (schemaVersion 1).
+		Long: `Print the resolved project model as one JSON document (schemaVersion 2).
 
 The document reports the project root, active configuration, build mode,
 toolchain, effective global values, roots, packages, targets, package
@@ -299,8 +300,8 @@ and deletes, process execution, network clients, working-directory changes
 (os.Chdir and os.File.Chdir), os.Exit/syscall and side-effecting api helpers
 are rejected with a read-only inspection error. OnBuild must still stay
 declarative: declare targets and deferred actions (WriteBuildFile, GenerateFile,
-Generate, SetBuildFunc) instead of writing files or running commands; move side
-effects into SetBuildFunc or generators for real builds. A package whose target
+SetBuildFunc) instead of writing files or running commands; move side effects
+into SetBuildFunc for real builds. A package whose target
 declaration fails for another reason has its targets omitted and is warned; a
 read-only violation fails inspection with VMAKE_E_INSPECT. The interpreter is a
 capability limit, not an OS sandbox; inspect only trusted projects. vmake's own
@@ -789,7 +790,7 @@ func encodeProjectInspect(proj *pipeline.ProjectInspection, includeTargets bool)
 			Install:            u.Install,
 			Roots:              append([]string(nil), u.Roots...),
 			DependsOn:          append([]string(nil), u.DependsOn...),
-			inspectBuildEnv:    uData.inspectBuildEnv,
+			InspectBuildEnv:    *uData.InspectBuildEnv,
 			Global:             uData.Global,
 			inspectGlobalFlags: uData.inspectGlobalFlags,
 			Packages:           uData.Packages,
@@ -847,7 +848,7 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 		Root:         inspection.Root,
 		ConfigFile:   inspection.ConfigFile,
 		ConfigSHA256: inspection.ConfigSHA256,
-		inspectBuildEnv: inspectBuildEnv{
+		InspectBuildEnv: &InspectBuildEnv{
 			Optimization:  inspection.Axes.Optimization,
 			DebugInfo:     inspection.Axes.DebugInfo,
 			Assertions:    inspection.Axes.Assertions,
@@ -867,7 +868,7 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 		Roots:                  inspection.GraphRoots(),
 		Containers:             encodeContainers(inspection.Containers()),
 		Packages:               make([]inspectPackage, 0, len(inspection.Packages())),
-		Graph:                  encodeEdges(inspection.GraphEdges()),
+		InspectSingleGraph:     &InspectSingleGraph{Graph: encodeEdges(inspection.GraphEdges())},
 		CompileDatabase:        inspection.CompileDatabase,
 		CompileDatabasePresent: inspection.CompileDatabasePresent,
 		BuildReport:            inspection.BuildReport,
@@ -892,9 +893,8 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 			Commit:        facts.Commit,
 			URL:           facts.URL,
 			Path:          facts.Path,
-			PackageDir:    facts.PackageDir,
-			SrcDir:        facts.SrcDir,
-			SourceDir:     view.SourceDir(),
+			RecipeDir:     facts.RecipeDir,
+			SourceDir:     cmp.Or(facts.SourceDir, view.SourceDir()),
 			SourcePresent: facts.SourcePresent,
 			Linked:        facts.Linked,
 			LinkPath:      facts.LinkPath,
@@ -923,7 +923,8 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 				}
 			}
 			if includeTargets && facts.SourcePresent {
-				pkg.Targets = encodeTargets(inspection.Targets(name), inspection.Installs(name))
+				pkg.Installs = encodeInstalls(inspection.Installs(name))
+				pkg.Targets = encodeTargets(inspection.Targets(name))
 			}
 		}
 		data.Packages = append(data.Packages, pkg)
@@ -950,13 +951,20 @@ func encodeInspect(inspection *pipeline.Inspection, includeTargets bool) (*inspe
 	return data, diagnostics
 }
 
-func encodeTargets(facts []pipeline.TargetFacts, installItems []api.InstallItem) []inspectTarget {
-	if len(facts) == 0 {
+func encodeInstalls(installItems []api.InstallItem) []inspectInstall {
+	if len(installItems) == 0 {
 		return nil
 	}
 	installs := make([]inspectInstall, 0, len(installItems))
 	for _, item := range installItems {
 		installs = append(installs, inspectInstall{Source: item.Src, Dest: item.Dest})
+	}
+	return installs
+}
+
+func encodeTargets(facts []pipeline.TargetFacts) []inspectTarget {
+	if len(facts) == 0 {
+		return nil
 	}
 	targets := make([]inspectTarget, 0, len(facts))
 	for _, fact := range facts {
@@ -987,14 +995,13 @@ func encodeTargets(facts []pipeline.TargetFacts, installItems []api.InstallItem)
 			ObjectInputs:      fact.ObjectInputs,
 			UnitDeps:          api.BindTargetUnitDeps(target),
 			Inputs:            append([]string{}, target.Inputs()...),
-			Outputs:           append([]string{}, target.Outputs()...),
+			Outputs:           append([]string{}, api.BindTargetVoidOutputs(target)...),
 			NamedOutputs:      target.NamedOutputs(),
 			Meta:              target.Meta(),
 			ActionInputs:      api.BindTargetActionInputs(target),
 			PostLinkOutputs:   append([]string{}, api.BindTargetPostLinkOutputs(target)...),
 			InstallDir:        target.InstallDir(),
 			NoInstall:         api.BindTargetNoInstall(target),
-			Installs:          installs,
 			InstallPath:       fact.InstallPath,
 			InstallPaths:      fact.InstallPaths,
 			Output:            fact.Output,
@@ -1015,7 +1022,7 @@ func encodeEdges(edges []pipeline.PackageEdge) []inspectEdge {
 }
 
 func inspectPackageOptions(view pipeline.PackageView) map[string]any {
-	projected := view.OptionValues(pipeline.OptionProfileInspect)
+	projected := view.OptionValues()
 	out := make(map[string]any, len(projected))
 	for _, option := range projected {
 		if option.Resolved {

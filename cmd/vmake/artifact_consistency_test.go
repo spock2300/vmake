@@ -103,7 +103,7 @@ func Main(p *api.Package) {
 				if tc.scope == "dependency" {
 					main += `p.AddRequires("//prod")` + "\n"
 				} else {
-					writeCLIFiles(t, dir, map[string]string{"vmake.json": `{"roots":["//prod","//"]}`, "configs/default.json": `{"version":"1","units":{"boot":{"root":"//prod"},"app":{"root":"//"}}}`})
+					writeCLIFiles(t, dir, map[string]string{"vmake.json": `{"roots":["//prod","//"]}`, "configs/default.json": `{"version":"1","units":{"boot":{"roots":["//prod"]},"app":{"roots":["//"]}}}`})
 				}
 			}
 			writeExtensionFile(t, filepath.Join(prod, "main.c"), "int main(void) { return 0; }\n")

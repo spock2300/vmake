@@ -28,21 +28,23 @@ func TestDetectScriptOptionsVmakeJSON(t *testing.T) {
 	}
 }
 
-func TestDetectScriptOptionsGoMod(t *testing.T) {
+func TestDetectScriptOptionsIgnoresGoModAndScriptJSON(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "pkg"), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".vmake"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(
-		"module example.com/fromgomod\n\ngo 1.21\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/fromgomod\n\ngo 1.26\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".vmake", "script.json"), []byte(`{"script":{"module":"example.com/fromscriptjson"}}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	opts, err := DetectScriptOptions(root, root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.ModulePath != "example.com/fromgomod" || opts.ModuleRoot != root {
-		t.Fatalf("options = %+v", opts)
+	if opts.ModulePath != "" || opts.ModuleRoot != "" {
+		t.Fatalf("expected non-vmake.json files to be ignored, got options = %+v", opts)
 	}
 }
 

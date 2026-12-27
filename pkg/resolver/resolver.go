@@ -308,18 +308,16 @@ func (r *Resolver) effectiveProjectRoot() string {
 
 func (r *Resolver) VisibilityPath(id string) string {
 	isLocal := api.IsLocalPackageID(id)
-	if r == nil {
-		return pkgvis.VisibilityPath(isLocal, id, "", "")
-	}
-	if r.graph != nil {
-		if node, ok := r.graph.Packages[id]; ok && node != nil && node.Source != nil {
-			return pkgvis.VisibilityPath(node.IsLocal(), id, r.effectiveProjectRoot(), node.Source.Dir)
+	if r != nil {
+		if r.graph != nil {
+			if node, ok := r.graph.Packages[id]; ok && node != nil && node.Source != nil {
+				isLocal = node.IsLocal()
+			}
+		} else if src, ok := r.sources[id]; ok && src != nil {
+			isLocal = src.IsLocal()
 		}
 	}
-	if src, ok := r.sources[id]; ok && src != nil {
-		return pkgvis.VisibilityPath(src.IsLocal(), id, r.effectiveProjectRoot(), src.Dir)
-	}
-	return pkgvis.VisibilityPath(isLocal, id, "", "")
+	return pkgvis.VisibilityPath(isLocal, id)
 }
 
 func (r *Resolver) SetLockfile(l *lockfile.Lock, ignore bool) {
@@ -657,7 +655,7 @@ func (r *Resolver) PreparePackage(src *buildscript.Source) (*api.Package, error)
 		}
 		return buildscript.InspectBuildScriptWithOutput(src, r.trustChecker, os.Stdout)
 	}
-	return buildscript.LoadBuildScriptWithTrustMeta(src, r.trustChecker)
+	return buildscript.LoadBuildScript(src, r.trustChecker)
 }
 
 func (r *Resolver) validateLinkedPatches(id string, src *buildscript.Source, pkg *api.Package) error {

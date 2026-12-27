@@ -85,12 +85,6 @@ type DerivedWrite struct {
 	Value     any
 }
 
-type OptionProfile int
-
-const (
-	OptionProfileInspect OptionProfile = iota
-)
-
 type OptionValue struct {
 	Name     string
 	Resolved bool
@@ -1292,17 +1286,7 @@ func (ec *EffectiveConfig) BuildKeyOptions(needed map[string]bool) map[string]ma
 	return result
 }
 
-func (ec *EffectiveConfig) ProjectOptions(pkg string, profile OptionProfile) []OptionValue {
-	if ec == nil {
-		return nil
-	}
-	return ProjectPackageOptions(ec.DisplayPackageValues(pkg), ec.schemas[pkg].Options, ec.globalDefs, ec.BuildGlobalValues(), profile)
-}
-
-func ProjectPackageOptions(values map[string]any, defs, _ map[string]*api.Option, _ map[string]any, profile OptionProfile) []OptionValue {
-	if profile != OptionProfileInspect {
-		panic(fmt.Sprintf("config: unknown option profile %d", profile))
-	}
+func ProjectPackageOptions(values map[string]any, defs map[string]*api.Option) []OptionValue {
 	if len(defs) == 0 {
 		return nil
 	}

@@ -280,7 +280,7 @@ func TestConfigSaveRejectsChangedBasis(t *testing.T) {
 			root := t.TempDir()
 			path := func(n string) string { return filepath.Join(root, "configs", n+".json") }
 			writeExtensionFile(t, path("board"), `{"global":{"options":{"optimization":"s"}}}`)
-			writeExtensionFile(t, path("base"), `{"units":{"app":{"root":"//app","extends":"board"}}}`)
+			writeExtensionFile(t, path("base"), `{"units":{"app":{"roots":["//app"],"extends":"board"}}}`)
 			writeExtensionFile(t, path("default"), `{"extends":"base","units":{"app":{}}}`)
 			r, leaf, err := config.LoadResolvedProjectWithOverride(root, "")
 			if err != nil {
@@ -422,7 +422,7 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(project, "configs", "test", "gfx.json"), `{
   "version": "1",
   "description": "Graphics target test",
-  "root": "//tests/target-app",
+  "roots": ["//tests/target-app"],
   "global": {"toolchain": "healthy"},
   "entries": {"//tests/target-app": {"options": {"suite": "sd"}}}
 }`)

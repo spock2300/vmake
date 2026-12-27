@@ -11,7 +11,7 @@
 
 按已选择的依赖闭包拓扑顺序逐个执行目标，包括 `TargetVoid` 和外部计划目标。`-j` 控制当前目标的源文件编译及 Make/CMake 辅助命令，不控制目标数。默认首次失败即停止；`-k` 继续独立目标，跳过失败目标的下游。不同构建单元按完整目标名和 BuildKey 复用结果。
 
-在串行的脚本回调边界切换真实工作目录，退出时恢复上一层目录。各阶段的路径基准见[构建脚本 API](../BUILD_SCRIPT_API.md#文件-io-与工作目录scriptfs)。这不改变 `AddFiles` 等声明式路径的解析规则。
+在串行的脚本回调边界切换真实工作目录，退出时恢复上一层目录。各阶段的路径基准见 [ARCHITECTURE.md](../ARCHITECTURE.md) 与 [ADR-0017](0017-v2-closed-loop-script-contract-and-positive-allowlist.md)。这不改变 `AddFiles` 等声明式路径的解析规则。
 
 ## 后果
 

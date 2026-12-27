@@ -63,7 +63,7 @@ func Main(p *api.Package) {
   "version": "1",
   "units": {
     "boot": {
-      "root": "//boot",
+      "roots": ["//boot"],
       "global": {
         "options": {
           "optimization": "s",
@@ -72,7 +72,7 @@ func Main(p *api.Package) {
       }
     },
     "app": {
-      "root": "//app",
+      "roots": ["//app"],
       "global": {
         "options": {
           "optimization": "2",
@@ -101,7 +101,7 @@ func Main(p *api.Package) {
 `,
 		"configs/single.json": `{
   "version": "1",
-  "root": "//app",
+  "roots": ["//app"],
   "entries": {}
 }
 `,
@@ -112,10 +112,10 @@ func Main(p *api.Package) {
 		t.Fatal(err)
 	}
 
-	// 1. Single-unit rejects @default: and @boot:
-	_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "-c", "single", "--set", "@default:optimization=2")
+	// 1. Single-unit rejects @unit:
+	_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "-c", "single", "--set", "@boot:optimization=2")
 	if code == 0 || !strings.Contains(stderr, "single-unit") {
-		t.Fatalf("expected single-unit rejection for @default:, code=%d stderr=%s", code, stderr)
+		t.Fatalf("expected single-unit rejection for @boot:, code=%d stderr=%s", code, stderr)
 	}
 
 	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
@@ -133,7 +133,7 @@ func Main(p *api.Package) {
 	_, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state},
 		"config", "-c", "child", "--set", "@shared:assertions=off",
 	)
-	if code == 0 || !strings.Contains(stderr, "@shared: has been retired") {
+	if code == 0 || !strings.Contains(stderr, `unit name "shared" is reserved`) {
 		t.Fatalf("expected @shared: rejection, code=%d stderr=%s", code, stderr)
 	}
 
@@ -205,7 +205,7 @@ func Main(p *api.Package) {
 	}
 
 	writeCLIFiles(t, dir, map[string]string{
-		"configs/broken_cycle.json": `{"version":"1","extends":"broken_cycle","units":{"boot":{"root":"//boot"}}}`,
+		"configs/broken_cycle.json": `{"version":"1","extends":"broken_cycle","units":{"boot":{"roots":["//boot"]}}}`,
 	})
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "doctor")
 	if code == 0 || !strings.Contains(stdout+stderr, "circular config extends") {
@@ -217,7 +217,7 @@ func TestWorkbenchSaveBlocksOnBuildDeclarationErrorAndAllowsUnmaterializedSetGit
 	dir := canonicalTempDir(t)
 	state := canonicalTempDir(t)
 
-	origJSON := `{"version":"1","units":{"app":{"root":"//app","install":true}}}` + "\n"
+	origJSON := `{"version":"1","units":{"app":{"roots":["//app"],"install":true}}}` + "\n"
 	writeCLIFiles(t, dir, map[string]string{
 		"vmake.json": `{"roots":["//app"]}`,
 		"thirdparty/build.go": `package main

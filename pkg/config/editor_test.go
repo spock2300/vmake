@@ -82,24 +82,23 @@ func TestHeadlessSessionSparseCommitAndChipCascade(t *testing.T) {
 }
 
 func TestConfigFileSetUnsetAndParseFlags(t *testing.T) {
-	pkg, opt, val, err := ParseSetFlag("vendor/pkg:opt=true")
-	if err != nil || pkg != "vendor/pkg" || opt != "opt" || val != "true" {
-		t.Fatalf("ParseSetFlag = (%q, %q, %q, %v)", pkg, opt, val, err)
+	unit, pkg, opt, val, err := ParseUnitSetFlag("vendor/pkg:opt=true")
+	if err != nil || unit != "" || pkg != "vendor/pkg" || opt != "opt" || val != "true" {
+		t.Fatalf("ParseUnitSetFlag = (%q, %q, %q, %q, %v)", unit, pkg, opt, val, err)
 	}
-	uPkg, uOpt, err := ParseUnsetFlag("vendor/pkg:opt")
-	if err != nil || uPkg != "vendor/pkg" || uOpt != "opt" {
-		t.Fatalf("ParseUnsetFlag = (%q, %q, %v)", uPkg, uOpt, err)
+	uUnit, uPkg, uOpt, err := ParseUnitUnsetFlag("vendor/pkg:opt")
+	if err != nil || uUnit != "" || uPkg != "vendor/pkg" || uOpt != "opt" {
+		t.Fatalf("ParseUnitUnsetFlag = (%q, %q, %q, %v)", uUnit, uPkg, uOpt, err)
 	}
 
 	cfg := newConfigFile()
-	cfg.SetOption("", "mode", "release")
+	cfg.SetOption("", "optimization", "2")
 	cfg.SetOption("app", "flag", true)
-	if !cfg.HasExplicitOption("", "mode") || !cfg.HasExplicitOption("app", "flag") {
+	if !cfg.HasExplicitOption("", "optimization") || !cfg.HasExplicitOption("app", "flag") {
 		t.Fatal("HasExplicitOption returned false for set option")
 	}
-	if !cfg.UnsetOption("", "mode") || !cfg.UnsetOption("app", "flag") {
-		t.Fatal("UnsetOption returned false")
-	}
+	cfg.UnsetUnitOption("", "", "optimization", false)
+	cfg.UnsetUnitOption("", "app", "flag", false)
 	PruneEmptyEntries(cfg)
 	if cfg.Global != nil || len(cfg.Entries) != 0 {
 		t.Fatalf("expected pruned empty config, got Global=%+v Entries=%+v", cfg.Global, cfg.Entries)
@@ -138,7 +137,7 @@ func TestApplyDerivedOptionsPreservesOrigBaselineAcrossCascadeAndRevert(t *testi
 	}
 
 	u.Set("firmware", "graphics_accel", false)
-	u.ApplyDerivedOptions(nil)
+	u.ApplyDerived(nil, nil)
 	if got := u.Get("board", "gpu"); got != false {
 		t.Fatalf("cascaded board/gpu = %v, want false", got)
 	}
@@ -152,7 +151,7 @@ func TestApplyDerivedOptionsPreservesOrigBaselineAcrossCascadeAndRevert(t *testi
 	}
 
 	u.Reset("firmware", "graphics_accel")
-	u.ApplyDerivedOptions(map[string]map[string]any{"board": {"gpu": true}})
+	u.ApplyDerived(map[string]map[string]any{"board": {"gpu": true}}, nil)
 	if got := u.Orig("board", "gpu"); got != true {
 		t.Fatalf("Orig(board/gpu) corrupted to %v, want true", got)
 	}

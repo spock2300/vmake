@@ -66,7 +66,7 @@ func addUnitKConfigClaims(plan *kconfig.Plan, unit string, ctx *RuntimeContext, 
 		fallback := ""
 		buildDir := ""
 		if d := dirs[pkg]; d != nil {
-			fallback = d.SourceDir
+			fallback = d.RecipeDir
 			buildDir = d.BuildDir
 			if ctx.DepGraph != nil {
 				if node := ctx.DepGraph.Packages[pkg]; node != nil && node.Source != nil && fallback != "" && (!node.IsLocal() || node.HasOwnGit()) {

@@ -368,9 +368,9 @@ func TestVisibilityMultiUnitCrossUnitTargetOutputAndDeterministicSort(t *testing
 	writeProjectFile(t, filepath.Join(project, "configs", "default.json"), `{
   "version": "1",
   "units": {
-    "z_unit": {"root": "//pack"},
-    "a_unit": {"root": "//b"},
-    "boot": {"root": "//secret"}
+    "z_unit": {"roots": ["//pack"]},
+    "a_unit": {"roots": ["//b"]},
+    "boot": {"roots": ["//secret"]}
   }
 }`)
 	writeProjectFile(t, filepath.Join(project, "secret", "build.go"), `package main
@@ -468,8 +468,8 @@ func Main(p *api.Package) {
 	writeProjectFile(t, filepath.Join(sameProj, "configs", "default.json"), `{
   "version": "1",
   "units": {
-    "u1": {"root": "//shared", "entries": {"//shared": {"options": {"role": "producer"}}}},
-    "u2": {"root": "//shared", "entries": {"//shared": {"options": {"role": "consumer"}}}}
+    "u1": {"roots": ["//shared"], "entries": {"//shared": {"options": {"role": "producer"}}}},
+    "u2": {"roots": ["//shared"], "entries": {"//shared": {"options": {"role": "consumer"}}}}
   }
 }`)
 	writeProjectFile(t, filepath.Join(sameProj, "shared", "build.go"), `package main

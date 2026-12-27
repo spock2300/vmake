@@ -57,7 +57,7 @@ func TestKConfigEntryEmptyDefaults(t *testing.T) {
 }
 
 func TestGenRuleBinHeader(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddBinHeader("assets/logo.png")
 	rules := BindTargetGenRules(tgt)
 	if len(rules) != 1 {
@@ -107,7 +107,7 @@ func TestInstallDestinationsRejectInvalidDeclarations(t *testing.T) {
 }
 
 func TestTargetSetInstall(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").SetInstall(false)
 	if !BindTargetNoInstall(tgt) {
 		t.Error("NoInstall should be true after SetInstall(false)")
@@ -119,7 +119,7 @@ func TestTargetSetInstall(t *testing.T) {
 }
 
 func TestTargetExcludeLibs(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").
 		AddExcludeLibs("libfoo", "libbar")
 
@@ -129,7 +129,7 @@ func TestTargetExcludeLibs(t *testing.T) {
 }
 
 func TestTargetSetBuildFunc(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	called := false
 	fn := func(act *ActionContext) error {
 		called = act != nil && act.PackageName() == "demo"
@@ -146,7 +146,7 @@ func TestTargetSetBuildFunc(t *testing.T) {
 }
 
 func TestTargetAddProvidedLibs(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddProvidedLibs("libfoo.a", "libbar.a")
 	if !reflect.DeepEqual(tgt.ProvidedLibs(), []string{"libfoo.a", "libbar.a"}) {
 		t.Errorf("ProvidedLibs = %v", tgt.ProvidedLibs())
@@ -154,7 +154,7 @@ func TestTargetAddProvidedLibs(t *testing.T) {
 }
 
 func TestTargetPublicAttributes(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").
 		AddPublicDefines("DEF_A=1", "DEF_B").
 		RemovePublicDefines("DEF_B").
@@ -194,7 +194,7 @@ func TestTargetPublicAttributes(t *testing.T) {
 }
 
 func TestTargetUseRequiresAndLinkable(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t")
 	if BindTargetUsesRequires(tgt) {
 		t.Error("UsesRequires should default to false")
@@ -216,7 +216,7 @@ func TestTargetUseRequiresAndLinkable(t *testing.T) {
 }
 
 func TestTargetInputsOutputsAndKeepGlobalSymbols(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").SetKind(TargetVoid).
 		AddInputs("a.in", "b.in").
 		RemoveInputs("b.in").
@@ -243,7 +243,7 @@ func TestTargetInputsOutputsAndKeepGlobalSymbols(t *testing.T) {
 }
 
 func TestTargetAddLinks(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddLinks("m", "pthread")
 	if !reflect.DeepEqual(tgt.Links(), []string{"m", "pthread"}) {
 		t.Errorf("Links = %v", tgt.Links())
@@ -251,7 +251,7 @@ func TestTargetAddLinks(t *testing.T) {
 }
 
 func TestTargetAddIncludes(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddIncludes("include", "/usr/include/foo")
 	if !reflect.DeepEqual(tgt.Includes(), []string{"include", "/usr/include/foo"}) {
 		t.Errorf("Includes = %v", tgt.Includes())
@@ -259,7 +259,7 @@ func TestTargetAddIncludes(t *testing.T) {
 }
 
 func TestTargetAddDefines(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddDefines("FOO=1", "BAR")
 	if !reflect.DeepEqual(tgt.Defines(), []string{"FOO=1", "BAR"}) {
 		t.Errorf("Defines = %v", tgt.Defines())
@@ -267,7 +267,7 @@ func TestTargetAddDefines(t *testing.T) {
 }
 
 func TestTargetRemoveCxxFlags(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddCxxFlags("-std=c++17", "-O2", "-g")
 	tgt.RemoveCxxFlags("-g")
 	if !reflect.DeepEqual(tgt.CxxFlags(), []string{"-std=c++17", "-O2"}) {
@@ -276,7 +276,7 @@ func TestTargetRemoveCxxFlags(t *testing.T) {
 }
 
 func TestTargetRemoveLdFlags(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddLdFlags("-lm", "-lpthread", "-latomic")
 	tgt.RemoveLdFlags("-lpthread")
 	if !reflect.DeepEqual(tgt.LdFlags(), []string{"-lm", "-latomic"}) {
@@ -285,7 +285,7 @@ func TestTargetRemoveLdFlags(t *testing.T) {
 }
 
 func TestTargetRemoveIncludesAndPublic(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").
 		AddIncludes("a", "b", "c").
 		AddPublicIncludes("x", "y", "z")
@@ -299,7 +299,7 @@ func TestTargetRemoveIncludesAndPublic(t *testing.T) {
 }
 
 func TestTargetRemoveProvidedLibs(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddProvidedLibs("a", "b", "c")
 	tgt.RemoveProvidedLibs("b")
 	if !reflect.DeepEqual(tgt.ProvidedLibs(), []string{"a", "c"}) {
@@ -308,7 +308,7 @@ func TestTargetRemoveProvidedLibs(t *testing.T) {
 }
 
 func TestTargetRegistrySetDefaultFlags(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tr.SetDefaultFlags(
 		[]string{"-DCFLAG"},
 		[]string{"-DCXXFLAG"},
@@ -347,7 +347,7 @@ func TestTargetLinkerScriptFromTargetOutput(t *testing.T) {
 }
 
 func TestTargetAddPostLinkCustom(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").AddPostLink("custom-tool", "--flag", "{output}")
 	steps := BindTargetPostLinkSteps(tgt)
 	if len(steps) != 1 {
@@ -362,7 +362,7 @@ func TestTargetAddPostLinkCustom(t *testing.T) {
 }
 
 func TestTargetPrebuilt(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").SetPrebuilt("/path/to/prebuilt.so")
 	if tgt.Prebuilt() != "/path/to/prebuilt.so" {
 		t.Errorf("Prebuilt = %q", tgt.Prebuilt())
@@ -370,7 +370,7 @@ func TestTargetPrebuilt(t *testing.T) {
 }
 
 func TestTargetLinkerScript(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").SetLinkerScript("linker.ld")
 	if tgt.LinkerScript() != "linker.ld" {
 		t.Errorf("LinkerScript = %q", tgt.LinkerScript())
@@ -378,7 +378,7 @@ func TestTargetLinkerScript(t *testing.T) {
 }
 
 func TestTargetVersionScript(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").SetVersionScript("export.map")
 	if tgt.VersionScript() != "export.map" {
 		t.Errorf("VersionScript = %q", tgt.VersionScript())
@@ -386,7 +386,7 @@ func TestTargetVersionScript(t *testing.T) {
 }
 
 func TestTargetSymbolPrefix(t *testing.T) {
-	tr := NewTargetRegistry()
+	tr := newOwnedTargetRegistry("")
 	tgt := tr.Target("t").SetSymbolPrefix("vmake_")
 	if tgt.SymbolPrefix() != "vmake_" {
 		t.Errorf("SymbolPrefix = %q", tgt.SymbolPrefix())

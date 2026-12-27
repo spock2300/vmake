@@ -16,7 +16,7 @@ func testPhaseState(env *runtimeEnv, f BindPhaseFacts) BindPhaseState {
 		pkgName:                 f.Name,
 		pkg:                     f.Package,
 		dirs:                    f.Dirs,
-		srcCodeDir:              f.SrcCodeDir,
+		explicitSourceDir:       f.SourceDir,
 		tc:                      f.Toolchain,
 		platform:                f.Platform,
 		globalCFlags:            f.GlobalFlags[0],
@@ -301,23 +301,23 @@ func TestAllScriptPhasesPreferRecipeDirAsCWD(t *testing.T) {
 	}
 	if _, err := BindEvalConfigureDeps(BindConfigureDepsInput{
 		Facts: BindPhaseFacts{
-			Phase:      BindPhaseConfigureDeps,
-			Name:       "//ext",
-			Package:    pkg,
-			Dirs:       PkgDirs{SourceDir: upstreamSrc},
-			SrcCodeDir: upstreamSrc,
+			Phase:     BindPhaseConfigureDeps,
+			Name:      "//ext",
+			Package:   pkg,
+			Dirs:      PkgDirs{RecipeDir: recipeDir},
+			SourceDir: upstreamSrc,
 		},
 	}); err != nil {
 		t.Fatalf("BindEvalConfigureDeps: %v", err)
 	}
-	buildFacts := testBuildFacts(pkg, "//ext", upstreamSrc, buildDir)
-	buildFacts.SrcCodeDir = upstreamSrc
-	if _, err := BindEvalBuild(BindBuildInput{WorkDir: upstreamSrc, Facts: buildFacts}); err != nil {
+	buildFacts := testBuildFacts(pkg, "//ext", recipeDir, buildDir)
+	buildFacts.SourceDir = upstreamSrc
+	if _, err := BindEvalBuild(BindBuildInput{Facts: buildFacts}); err != nil {
 		t.Fatalf("BindEvalBuild: %v", err)
 	}
 	cleanFacts := buildFacts
 	cleanFacts.Phase = BindPhaseClean
-	if err := BindEvalClean(BindLifecycleInput{WorkDir: upstreamSrc, Facts: cleanFacts}); err != nil {
+	if err := BindEvalClean(BindLifecycleInput{Facts: cleanFacts}); err != nil {
 		t.Fatalf("BindEvalClean: %v", err)
 	}
 
@@ -354,7 +354,7 @@ func TestBindEvalConfigureDepsLiveSetDefaultOverlay(t *testing.T) {
 			Phase:   BindPhaseConfigureDeps,
 			Name:    "//app",
 			Package: pkg,
-			Dirs:    PkgDirs{SourceDir: recipeDir},
+			Dirs:    PkgDirs{RecipeDir: recipeDir},
 		},
 		Lookup: func(depPkg, optName string) (any, *Option, error) {
 			if depPkg != "//dep" {

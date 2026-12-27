@@ -37,9 +37,9 @@ func TestInstallationSelectsHost(t *testing.T) {
 
 func TestLoadToolchainDefRejectsUnsupportedAndIncompleteDefinitions(t *testing.T) {
 	for _, test := range []struct{ name, data, want string }{
-		{"host", `{"name":"arm","target_os":"none","host":"arm-none-eabi"}`, "field \"host\""},
-		{"install", `{"name":"arm","target_os":"none","install":null}`, "field \"install\""},
-		{"flags", `{"name":"arm","default_flags":{}}`, "build.go"},
+		{"host", `{"name":"arm","target_os":"none","host":"arm-none-eabi"}`, `unknown field "host"`},
+		{"install", `{"name":"arm","target_os":"none","install":null}`, `unknown field "install"`},
+		{"flags", `{"name":"arm","default_flags":{}}`, `unknown field "default_flags"`},
 		{"root", `{"name":"arm","version":"1","installations":{"linux/amd64":{"method":"lfs","file":"a.zip"}}}`, "root_dir"},
 		{"version", `{"name":"arm","installations":{"linux/amd64":{"method":"lfs","file":"a.zip","root_dir":"."}}}`, "version"},
 		{"escape", `{"name":"../arm"}`, "invalid name"},
@@ -117,7 +117,7 @@ func TestScanRepoToolchainsReportsInvalidDefinition(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "toolchain.json"), []byte(`{"name":"arm","host":"arm"}`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ScanRepoToolchains(root); err == nil || !strings.Contains(err.Error(), "unsupported") {
+	if _, err := ScanRepoToolchains(root); err == nil || !strings.Contains(err.Error(), `unknown field "host"`) {
 		t.Fatalf("scan silently skipped invalid definition: %v", err)
 	}
 }

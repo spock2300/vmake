@@ -183,11 +183,6 @@ func revParseCommitContext(ctx context.Context, dir, rev string) (string, error)
 	return exec.TrimOutput(output), nil
 }
 
-// ListRemoteTags lists upstream tag names; see ListRemoteTagsContext.
-func ListRemoteTags(urls []string) ([]string, error) {
-	return ListRemoteTagsContext(context.Background(), urls)
-}
-
 func tryURLs[T any](ctx context.Context, urls []string, fn func(url string) (T, error)) (T, error) {
 	var zero, last T
 	var lastErr error
@@ -327,10 +322,6 @@ func CheckoutDetachContext(ctx context.Context, dir, commit string) error {
 	return gitRunContext(ctx, dir, []string{"checkout", "--force", "--detach", commit}, 0)
 }
 
-func InitSubmodulesContext(ctx context.Context, dir string) error {
-	return initSubmodules(ctx, dir, false)
-}
-
 func initSubmodules(ctx context.Context, dir string, offline bool) error {
 	args := []string{"submodule", "update", "--init", "--depth", "1", "--recursive"}
 	opts := networkGitOptions(ctx, dir)
@@ -355,14 +346,6 @@ func FetchTagsContext(ctx context.Context, dir string) error {
 		return networkGitError(fmt.Sprintf("git fetch --all --tags in %s", dir), err)
 	}
 	return nil
-}
-
-func Checkout(dir, ref string) error {
-	return CheckoutContext(context.Background(), dir, ref)
-}
-
-func CheckoutContext(ctx context.Context, dir, ref string) error {
-	return CheckoutProjectWorktree(ctx, dir, ref, dir)
 }
 
 func CheckoutProjectWorktree(ctx context.Context, target, ref, projectRoot string) error {
@@ -469,14 +452,6 @@ func DescribeTagContext(ctx context.Context, dir string) (string, error) {
 		return "", nil
 	}
 	return exec.TrimOutput(output), nil
-}
-
-func GitRevParse(dir string) string {
-	commit, _ := GetCurrentCommit(dir)
-	if commit == "" {
-		return "unknown"
-	}
-	return commit
 }
 
 func IsPatchAppliedContext(ctx context.Context, dir, patchFile string) (bool, error) {

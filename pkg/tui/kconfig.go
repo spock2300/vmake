@@ -277,11 +277,7 @@ func (st *kconfigState) currentRow() (kconfigRow, bool) {
 	if st.cursor < 0 || st.cursor >= len(st.rows) {
 		return kconfigRow{}, false
 	}
-	row := st.rows[st.cursor]
-	if row.state.Disabled {
-		return kconfigRow{}, false
-	}
-	return row, true
+	return st.rows[st.cursor], true
 }
 
 func (st *kconfigState) toggleFold(node *kconfig.Node) {
@@ -522,9 +518,6 @@ func (m *Model) renderKConfigRow(st *kconfigState, row kconfigRow, selected bool
 	line := indent + label
 	if selected {
 		return selectedRowStyle.Render(line)
-	}
-	if row.state.Disabled {
-		return lipgloss.NewStyle().Faint(true).Render(line)
 	}
 	return styleSuccess.Render(line)
 }

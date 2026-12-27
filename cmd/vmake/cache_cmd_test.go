@@ -33,11 +33,27 @@ func TestCacheListRedactsCredentials(t *testing.T) {
 	if err := os.MkdirAll(repoDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	meta := `{"layout":1,"url":"https://alice:super-secret@example.invalid/repo.git","refCommits":{},"commits":{"` + strings.Repeat("a", 40) + `":{"fetchedAt":"2026-01-01T00:00:00Z"}}}`
-	if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), []byte(meta), 0644); err != nil {
+	// Tampered unredacted metadata is rejected without leaking credentials.
+	unredacted := `{"layout":2,"url":"https://alice:super-secret@example.invalid/repo.git","refCommits":{},"commits":{"` + strings.Repeat("a", 40) + `":{"fetchedAt":"2026-01-01T00:00:00Z"}}}`
+	if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), []byte(unredacted), 0644); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
+	if code := run([]string{"cache", "list"}, &stdout, &stderr, runEnv{}); code != 0 {
+		t.Fatalf("cache list exit %d: %s", code, stderr.String())
+	}
+	for _, secret := range []string{"alice", "super-secret"} {
+		if strings.Contains(stdout.String()+stderr.String(), secret) {
+			t.Fatalf("cache list leaked %q", secret)
+		}
+	}
+	// Properly redacted layout-2 metadata lists cleanly.
+	meta := `{"layout":2,"url":"` + repo.RedactURL(tokenURL) + `","refCommits":{},"commits":{"` + strings.Repeat("a", 40) + `":{"fetchedAt":"2026-01-01T00:00:00Z"}}}`
+	if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), []byte(meta), 0644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
 	if code := run([]string{"cache", "list"}, &stdout, &stderr, runEnv{}); code != 0 {
 		t.Fatalf("cache list exit %d: %s", code, stderr.String())
 	}
@@ -81,8 +97,8 @@ func TestCacheListMalformedCredentialURLsDoNotLeak(t *testing.T) {
 				t.Fatal(err)
 			}
 			meta, err := json.Marshal(map[string]any{
-				"layout":     1,
-				"url":        tc.raw,
+				"layout":     2,
+				"url":        repo.RedactURL(tc.raw),
 				"refCommits": map[string]any{},
 				"commits": map[string]any{
 					strings.Repeat("a", 40): map[string]any{"fetchedAt": "2026-01-01T00:00:00Z"},
@@ -122,7 +138,7 @@ func TestCacheRemoveYesAndValidation(t *testing.T) {
 	if err := os.MkdirAll(repoDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	meta := `{"layout":1,"url":"` + targetURL + `","refCommits":{},"commits":{}}`
+	meta := `{"layout":2,"url":"` + targetURL + `","refCommits":{},"commits":{}}`
 	if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), []byte(meta), 0644); err != nil {
 		t.Fatal(err)
 	}

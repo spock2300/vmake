@@ -23,8 +23,8 @@ func buildMultiUnitTestModel(t *testing.T) (Model, *config.ConfigFile) {
 	baseJSON := `{
   "version": "1",
   "units": {
-    "boot": { "root": "//boot", "install": false, "global": { "options": { "optimization": "s" } } },
-    "app":  { "root": "//app", "global": { "options": { "optimization": "2" } } }
+    "boot": { "roots": ["//boot"], "install": false, "global": { "options": { "optimization": "s" } } },
+    "app":  { "roots": ["//app"], "global": { "options": { "optimization": "2" } } }
   }
 }`
 	childJSON := `{
@@ -304,7 +304,7 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
 	}
 	skuJSON := `{
   "version": "1",
-  "root": "//app",
+  "roots": ["//app"],
   "entries": {
     "//app": { "options": { "board": "k137", "demo": true } }
   }
@@ -313,7 +313,7 @@ func TestMultiUnitTUIPreviewUsesMergedExtendsAndIsolatesUnits(t *testing.T) {
   "version": "1",
   "units": {
     "app":  { "extends": "sku-k137", "install": false },
-    "boot": { "root": "//boot", "install": true, "entries": { "//boot": { "options": { "board": "k137" } } } }
+    "boot": { "roots": ["//boot"], "install": true, "entries": { "//boot": { "options": { "board": "k137" } } } }
   }
 }`
 	if err := os.WriteFile(skuPath, []byte(skuJSON), 0644); err != nil {
@@ -558,9 +558,9 @@ func TestMultiUnitTUIUpstreamConsumerBadge(t *testing.T) {
 	prodJSON := `{
   "version": "1",
   "units": {
-    "app":      { "root": "//app", "install": false },
-    "orphan":   { "root": "//orphan", "install": false },
-    "firmware": { "root": "//firmware", "install": true }
+    "app":      { "roots": ["//app"], "install": false },
+    "orphan":   { "roots": ["//orphan"], "install": false },
+    "firmware": { "roots": ["//firmware"], "install": true }
   }
 }`
 	if err := os.WriteFile(prodPath, []byte(prodJSON), 0644); err != nil {
@@ -669,9 +669,9 @@ func TestMultiUnitExtendsProvenanceCrossScopeBrowseAndCommitMask(t *testing.T) {
 	if err := os.WriteFile(basePath, []byte(`{
   "version": "1",
   "units": {
-    "boot": { "root": "//boot", "install": false, "entries": { "//common": { "options": { "algo": "ecdsa" } } } },
-    "app":  { "root": "//app", "install": false, "entries": { "//common": { "options": { "algo": "ecdsa" } } } },
-    "fw":   { "root": "//fw", "install": true }
+    "boot": { "roots": ["//boot"], "install": false, "entries": { "//common": { "options": { "algo": "ecdsa" } } } },
+    "app":  { "roots": ["//app"], "install": false, "entries": { "//common": { "options": { "algo": "ecdsa" } } } },
+    "fw":   { "roots": ["//fw"], "install": true }
   }
 }`), 0644); err != nil {
 		t.Fatal(err)
@@ -825,8 +825,8 @@ func TestMultiUnitInactiveBannerAutoSetAndJumpFallback(t *testing.T) {
 		rawJSON := `{
   "version": "1",
   "units": {
-    "firmware": { "root": "//firmware", "install": true },
-    "boot":     { "root": "//boot", "install": false }
+    "firmware": { "roots": ["//firmware"], "install": true },
+    "boot":     { "roots": ["//boot"], "install": false }
   }
 }`
 		if err := os.WriteFile(cfgPath, []byte(rawJSON), 0644); err != nil {

@@ -18,7 +18,7 @@ func TestLoadBuildScript_Simple(t *testing.T) {
 		Remote: false,
 	}
 
-	pkg, err := LoadBuildScript(src)
+	pkg, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatalf("LoadBuildScript failed: %v", err)
 	}
@@ -73,7 +73,7 @@ func Main(p *api.Package) {
 		t.Fatal(err)
 	}
 	src := Source{Name: "chip", Path: path, Dir: dir, Remote: false}
-	pkg, err := LoadBuildScript(src)
+	pkg, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,11 +112,10 @@ func Main(p *api.Package) {
 	src.Repo = "native/sample"
 	src.URL = "https://example.invalid/sample.git"
 	src.Commit = strings.Repeat("0", 40)
-	pkg, err := LoadBuildScriptWithTrust(*src, func(Source) error { return nil })
+	pkg, err := LoadBuildScript(src, func(Source) error { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	api.BindSetPackageIdentity(pkg, "native", "sample", workspace)
 	if _, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: workspace, Facts: testBuildFacts(t, pkg, "native/sample", workspace)}); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +166,7 @@ func getFlags() []string {
 		Remote: false,
 	}
 
-	pkg, err := LoadBuildScript(src)
+	pkg, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatalf("LoadBuildScript failed: %v", err)
 	}
@@ -209,7 +208,7 @@ func TestLoadBuildScript_CompleteAPI(t *testing.T) {
 		Remote: false,
 	}
 
-	pkg, err := LoadBuildScript(src)
+	pkg, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatalf("LoadBuildScript failed: %v", err)
 	}
@@ -250,14 +249,14 @@ func Main(p *api.Package) {}
 		t.Fatal(err)
 	}
 	src := NewSource("remote", path, dir, true)
-	if _, err := LoadBuildScript(*src); err == nil {
+	if _, err := LoadBuildScript(src, nil); err == nil {
 		t.Fatal("remote script without repository identity was loaded")
 	}
 	src.Repo = "native/remote"
-	if _, err := LoadBuildScript(*src); err == nil {
+	if _, err := LoadBuildScript(src, nil); err == nil {
 		t.Fatal("remote script without trust checker was loaded")
 	}
-	if _, err := LoadBuildScriptWithTrust(*src, func(Source) error { return nil }); err != nil {
+	if _, err := LoadBuildScript(src, func(Source) error { return nil }); err != nil {
 		t.Fatalf("trusted remote script failed: %v", err)
 	}
 }

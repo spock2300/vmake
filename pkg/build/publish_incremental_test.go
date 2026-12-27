@@ -44,7 +44,7 @@ func TestPublishedHeadersPreserveMakeIncremental(t *testing.T) {
 				s := nativeTestScheduler(t, dir, target)
 				staging := filepath.Join(dir, "staging")
 				if route == "scheduler" {
-					s.pkgInfo("p").InstallDir = staging
+					s.pkgInfo("p").StagingDir = staging
 				}
 				publish := func() {
 					t.Helper()

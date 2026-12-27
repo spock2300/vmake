@@ -29,7 +29,7 @@ func TestClearRemoteInstallDirs(t *testing.T) {
 	}
 
 	layouts := map[string]*build.PackageLayout{
-		"remote": {Dirs: api.PkgDirs{InstallDir: staging}},
+		"remote": {Dirs: api.PkgDirs{StagingDir: staging}},
 		"local":  {Dirs: api.PkgDirs{BuildDir: localBuild}},
 		"none":   nil,
 	}

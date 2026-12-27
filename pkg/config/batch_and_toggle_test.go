@@ -53,8 +53,8 @@ func TestFullASTActivateUnitAndUndo(t *testing.T) {
 	leaf := newConfigFile()
 	leaf.HasUnitsField = true
 	leaf.Units = map[string]*UnitConfig{
-		"firmware": {Root: "//firmware"},
-		"boot":     {Root: "//boot"},
+		"firmware": {Roots: []string{"//firmware"}},
+		"boot":     {Roots: []string{"//boot"}},
 	}
 
 	evalSnap := func(next *ResolvedProjectConfig, includeActivity bool) (DraftSnapshot, error) {
@@ -259,9 +259,9 @@ func TestActivateUnitUndoRestoresNonExplicitBaselineAndSequentialShowIf(t *testi
 	base := newConfigFile()
 	base.HasUnitsField = true
 	base.Units = map[string]*UnitConfig{
-		"firmware": {Root: "//firmware"},
-		"boot":     {Root: "//boot"},
-		"feat":     {Root: "//feat"},
+		"firmware": {Roots: []string{"//firmware"}},
+		"boot":     {Roots: []string{"//boot"}},
+		"feat":     {Roots: []string{"//feat"}},
 	}
 	fwUnit := &ResolvedUnit{Name: "firmware", Install: true, Roots: []string{"//firmware"}, Config: fwLeaf.Clone(), Leaf: fwLeaf.Clone()}
 	bootUnit := &ResolvedUnit{Name: "boot", Roots: []string{"//boot"}, Config: bootLeaf.Clone(), Leaf: bootLeaf.Clone()}

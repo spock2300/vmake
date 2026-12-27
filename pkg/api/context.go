@@ -150,7 +150,6 @@ type ConfigContext struct {
 	chipProfile             ChipProfile
 	chipProfileSet          bool
 	hostPackage             bool
-	hostPackageSet          bool
 	compilerIndependent     *bool
 	kconfigEntries          []*KConfigEntry
 	rejectRules             []BindRejectRule
@@ -364,7 +363,6 @@ func (ctx *ConfigContext) SetHostPackage(v bool) *ConfigContext {
 		}
 	}
 	ctx.hostPackage = v
-	ctx.hostPackageSet = true
 	return ctx
 }
 
@@ -375,7 +373,7 @@ func (ctx *ConfigContext) KConfig(name string) *KConfigEntry {
 		return nil
 	}
 	if len(ctx.kconfigEntries) > 0 {
-		fatalScript(ctx.PackageName(), "AddKConfig", "only one kconfig entry per package is supported (existing: %q)", ctx.kconfigEntries[0].name)
+		fatalScript(ctx.PackageName(), "KConfig", "only one kconfig entry per package is supported (existing: %q)", ctx.kconfigEntries[0].name)
 	}
 	k := &KConfigEntry{name: name, owner: ctx.PackageName(), recipeDir: ctx.RecipeDir(), scriptScope: ctx.pkg.scriptScope}
 	ctx.kconfigEntries = append(ctx.kconfigEntries, k)
@@ -455,12 +453,12 @@ type DepConfigContext struct {
 	requireUnit    func(unit string) error
 }
 
-func NewDepConfigContext(pkgName, sourceDir string, cfgVals map[string]any, options map[string]*Option) *DepConfigContext {
+func newDepConfigContext(pkgName, recipeDir string, cfgVals map[string]any, options map[string]*Option) *DepConfigContext {
 	ctx := &DepConfigContext{
 		configReader: newLockedConfigReader(pkgName, cfgVals, options),
 		runtimeBase:  newRuntimeBase(pkgName, nil),
 	}
-	ctx.env.dirs = PkgDirs{SourceDir: sourceDir}
+	ctx.env.dirs = PkgDirs{RecipeDir: recipeDir}
 	return ctx
 }
 
@@ -783,16 +781,6 @@ func (ctx *BuildContext) generateFile(op, relPath string, fn func() ([]byte, err
 	return ctx.BuildPath(cleaned)
 }
 
-func (ctx *BuildContext) hostGeneratedFiles() []string {
-	var files []string
-	for _, g := range ctx.generators {
-		if g.relPath != "" {
-			files = append(files, g.relPath)
-		}
-	}
-	return files
-}
-
 func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite func(string)) (err error) {
 	if len(ctx.generators) == 0 {
 		return nil
@@ -807,7 +795,7 @@ func (ctx *BuildContext) hostRunGenerators(sourceDir, buildDir string, onWrite f
 		return fmt.Errorf("package %s: build directory is not set", ctx.PackageName())
 	}
 	if sourceDir == "" {
-		sourceDir = ctx.env.dirs.SourceDir
+		sourceDir = ctx.env.dirs.RecipeDir
 	}
 	prevBuildDir := ctx.env.dirs.BuildDir
 	prevOnWrite := ctx.onGenWrite

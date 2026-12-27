@@ -279,8 +279,8 @@ func Main(p *api.Package) {}
 	env := []string{"VMAKE_TRUST_ALL=0", "VMAKE_CACHE=" + filepath.Join(root, "cache")}
 	writeConfig := func(appToolchain string) {
 		writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","units":{
-			"boot":{"root":"//chip","global":{"toolchain":"host"}},
-			"app":{"root":"//app","global":{"toolchain":"`+appToolchain+`"}}
+			"boot":{"roots":["//chip"],"global":{"toolchain":"host"}},
+			"app":{"roots":["//app"],"global":{"toolchain":"`+appToolchain+`"}}
 		}}`)
 	}
 	writeConfig(missing)
@@ -344,13 +344,13 @@ func TestInspectReadinessFixture15Counterexample(t *testing.T) {
   "version": "1",
   "units": {
     "boot": {
-      "root": "//boot",
+      "roots": ["//boot"],
       "install": false,
       "global": {"options": {"assertions": "off", "debug_info": "on", "optimization": "s"}},
       "entries": {"//sdk": {"options": {"mode": "boot"}}}
     },
     "app": {
-      "root": "//app",
+      "roots": ["//app"],
       "install": true,
       "global": {"options": {"assertions": "off", "debug_info": "on", "optimization": "2"}},
       "entries": {"//sdk": {"options": {"mode": "app", "old_setting": "1"}}}

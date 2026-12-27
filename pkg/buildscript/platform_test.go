@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/spock2300/vmake/internal/gosrc"
 	"github.com/spock2300/vmake/pkg/api"
 )
 
@@ -26,14 +27,14 @@ func Main(p *api.Package) { p.SetDescription(hostName()) }
 	write("other.go", "//go:build !"+runtime.GOOS+"\n\npackage main\nfunc hostName() string { return \"other\" }\n")
 	write("cgo.go", "//go:build cgo\n\npackage main\nfunc hostName() string { return \"cgo\" }\n")
 	src := Source{Name: "script", Dir: dir, Path: filepath.Join(dir, "build.go"), Remote: false}
-	pkg, err := LoadBuildScript(src)
+	pkg, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if api.BindPackageDescription(pkg) != "host" {
 		t.Fatalf("loaded description = %s", api.BindPackageDescription(pkg))
 	}
-	files, err := ListGoFiles(dir)
+	files, err := gosrc.ListGoFiles(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

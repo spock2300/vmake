@@ -16,13 +16,13 @@ func TestScriptDigestCommentAndFormattingStability(t *testing.T) {
 		writeFiles(t, dir, map[string]string{
 			"build.go": buildGo,
 		})
-		pkg, err := LoadBuildScript(Source{
+		pkg, err := LoadBuildScript(&Source{
 			Name:      "//",
 			Path:      filepath.Join(dir, "build.go"),
 			Dir:       dir,
 			Remote:    false,
 			Container: api.LocalContainerID,
-		})
+		}, nil)
 		if err != nil {
 			t.Fatalf("LoadBuildScript: %v", err)
 		}
@@ -147,7 +147,7 @@ func Main(p *api.Package) {
 				},
 			},
 		}
-		pkg, err := LoadBuildScript(src)
+		pkg, err := LoadBuildScript(&src, nil)
 		if err != nil {
 			t.Fatalf("LoadBuildScript: %v", err)
 		}

@@ -13,8 +13,7 @@ import (
 )
 
 func makeAuditTarget(name string, deps ...string) *api.Target {
-	tr := api.NewTargetRegistry()
-	t := tr.Target(name)
+	t := api.BindNewTestTarget(name)
 	t.AddDeps(deps...)
 	return t
 }
@@ -123,7 +122,7 @@ func TestAuditBuildGraphReportsPackageAndTargetCycles(t *testing.T) {
 		switch issue.Kind {
 		case "package-cycle":
 			pkgCycles++
-			if !strings.Contains(issue.Message, "package circular dependency detected:") || !strings.Contains(issue.Message, "(OnRequire") {
+			if !strings.Contains(issue.Message, "package circular dependency detected:") || !strings.Contains(issue.Message, "(AddRequires") {
 				t.Fatalf("message = %q", issue.Message)
 			}
 		case "target-cycle":

@@ -11,7 +11,7 @@ import (
 	"github.com/spock2300/vmake/pkg/resolver"
 )
 
-func TestResolvePackageRefCanonicalizesContainerRelative(t *testing.T) {
+func TestCanonicalPkgRefCanonicalizesContainerRelative(t *testing.T) {
 	ctx := &RuntimeContext{
 		Resolver: resolver.NewResolver(nil, t.TempDir()),
 	}
@@ -31,12 +31,12 @@ func TestResolvePackageRefCanonicalizesContainerRelative(t *testing.T) {
 		{"container-relative ref from native", "hl/sdk/sub_a", "//sub_b", "hl/sdk/sub_b"},
 		{"container root ref from native", "hl/sdk/sub_a", "//", "hl/sdk"},
 	} {
-		if got := ResolvePackageRef(ctx, NeededSet{tc.from: true}, tc.from, tc.ref); got != tc.want {
-			t.Fatalf("%s: ResolvePackageRef = %q, want %q", tc.name, got, tc.want)
+		if got := canonicalPkgRef(ctx, tc.from, tc.ref); got != tc.want {
+			t.Fatalf("%s: canonicalPkgRef = %q, want %q", tc.name, got, tc.want)
 		}
 	}
 
-	if got := ResolvePackageRef(nil, nil, "//from", "//dep"); got != "//dep" {
+	if got := canonicalPkgRef(nil, "//from", "//dep"); got != "//dep" {
 		t.Fatalf("nil context = %q, want //dep", got)
 	}
 }
@@ -51,7 +51,7 @@ func TestBuildUnifiedGraphDeclaresTargetsOnce(t *testing.T) {
 	})
 	inspection := &Inspection{
 		needed:  NeededSet{"//app": true},
-		pkgDirs: map[string]*api.PkgDirs{"//app": {SourceDir: app.Source.Dir}},
+		pkgDirs: map[string]*api.PkgDirs{"//app": {RecipeDir: app.Source.Dir}},
 	}
 
 	g, err := BuildUnifiedGraph(s.ctx, inspection, GraphOptions{IncludeAll: true, DeclareTargets: true})
@@ -61,16 +61,13 @@ func TestBuildUnifiedGraphDeclaresTargetsOnce(t *testing.T) {
 	if declarations != 1 {
 		t.Fatalf("OnBuild ran %d times, want 1", declarations)
 	}
-	targets := g.DeclaredTargets("//app")
+	targets := g.declaredTargets["//app"]
 	if len(targets) != 1 || targets["app"] == nil {
-		t.Fatalf("DeclaredTargets(//app) = %+v", targets)
+		t.Fatalf("declaredTargets[//app] = %+v", targets)
 	}
 	buildCtx, ok := g.BuildContext("//app")
 	if !ok || buildCtx == nil {
 		t.Fatal("BuildContext(//app) missing after a declaration")
-	}
-	if again := g.DeclaredTargets("//app"); len(again) != len(targets) {
-		t.Fatalf("re-reading declarations changed them: %+v", again)
 	}
 
 	quiet, err := BuildUnifiedGraph(s.ctx, inspection, GraphOptions{IncludeAll: true})
@@ -80,7 +77,7 @@ func TestBuildUnifiedGraphDeclaresTargetsOnce(t *testing.T) {
 	if declarations != 1 {
 		t.Fatalf("OnBuild ran %d times with DeclareTargets=false, want 1", declarations)
 	}
-	if got := quiet.DeclaredTargets("//app"); len(got) != 0 {
+	if got := quiet.declaredTargets["//app"]; len(got) != 0 {
 		t.Fatalf("DeclareTargets=false still declared %+v", got)
 	}
 	if _, ok := quiet.BuildContext("//app"); ok {

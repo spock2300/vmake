@@ -105,8 +105,8 @@ func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *Resolved
 	pkgInfo := s.pkgInfo(resolved.Node.PkgName)
 	spec := s.packages[resolved.Node.PkgName]
 	prof := s.profileFor(resolved.Node.PkgName)
-	workDir := pkgInfo.SourceDir
-	object, err := objectPathForPackage(resolved.Node.FullName, src, workDir, spec.SrcCodeDir, pkgInfo.EffectiveBuildDir())
+	workDir := pkgInfo.RecipeDir
+	object, err := objectPathForPackage(resolved.Node.FullName, src, workDir, spec.SourceDir, pkgInfo.EffectiveBuildDir())
 	if err != nil {
 		return "", nil, false, err
 	}

@@ -50,7 +50,7 @@ func TestPackageVisibilityConfigCallbacks(t *testing.T) {
 			}
 			ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
 			_, _, globalHash := aggregateGlobalFlags(ctx, map[string]bool{"//app": true})
-			if err := Configure(ctx); err != nil {
+			if err := ApplyConfigured(ctx); err != nil {
 				t.Fatal(err)
 			}
 			if packageVisibilityHidden(ctx, "//app") != test.value {
@@ -205,7 +205,7 @@ func TestPackageVisibilityBuildAndInspectKeys(t *testing.T) {
 	if err := s.prepareAllPackages(); err != nil {
 		t.Fatal(err)
 	}
-	insp, err := Inspect(ctx)
+	insp, err := InspectWithOptions(ctx, InspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

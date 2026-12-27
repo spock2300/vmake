@@ -89,7 +89,7 @@ func TestCMakeBareMetalUsesConfiguredTools(t *testing.T) {
 			InstallPath: root, Prefix: "arm-none-eabi-",
 			Tools: toolchain.Tools{CC: tool, CXX: tool, AR: tool, LD: tool, RANLIB: tool, MAKE: tool},
 		},
-		Dirs: PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build"), InstallDir: filepath.Join(root, "install")},
+		Dirs: PkgDirs{RecipeDir: root, BuildDir: filepath.Join(root, "build"), StagingDir: filepath.Join(root, "install")},
 	})
 	args, err := cmakeConfigureArgsForHost(&p.env, "windows")
 	if err != nil {
@@ -264,7 +264,7 @@ func TestMakePreservesSpacedToolPaths(t *testing.T) {
 		Prefix: "arm-none-eabi-", InstallPath: installDir,
 		Tools: toolchain.Tools{CC: toolName, MAKE: makePath},
 	}
-	dirs := PkgDirs{SourceDir: dir, BuildDir: dir, InstallDir: filepath.Join(dir, "install")}
+	dirs := PkgDirs{RecipeDir: dir, BuildDir: dir, StagingDir: filepath.Join(dir, "install")}
 	p := NewBuildContext("firmware", nil)
 	testBindBuildRuntime(p, BindPhaseFacts{
 		Toolchain: tc,
@@ -311,7 +311,7 @@ func TestMakeExecutedHelperStageCount(t *testing.T) {
 	p := NewBuildContext("demo", nil)
 	testBindBuildRuntime(p, BindPhaseFacts{
 		Toolchain: &toolchain.Toolchain{Tools: toolchain.Tools{MAKE: makePath}},
-		Dirs:      PkgDirs{SourceDir: dir, BuildDir: dir},
+		Dirs:      PkgDirs{RecipeDir: dir, BuildDir: dir},
 	})
 	act := BindNewActionContext(p, "", "")
 	act.Make()

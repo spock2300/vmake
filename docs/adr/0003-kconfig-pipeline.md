@@ -4,6 +4,8 @@ status: accepted
 
 # Kconfig is a vmake package, not build-script code
 
+> **Refined by [ADR-0017](0017-v2-closed-loop-script-contract-and-positive-allowlist.md):** VMake 2.0 unifies declaration on `ConfigContext.KConfig(name)` and retires the 1.x `AddKConfig` alias and `SetTree`/`OnEval`/`OnLoad` script-callback escape hatch.
+
 ## Context
 
 ADR-0004 (in `liteos-m-vmake`) moved that project's configuration pipeline

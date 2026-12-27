@@ -30,25 +30,25 @@ func (s *sourceStage) preparePackageWorkspace(name string) error {
 	if err != nil {
 		return err
 	}
-	if s.srcCodeDirs == nil {
-		s.srcCodeDirs = make(map[string]string)
+	if s.sourceDirs == nil {
+		s.sourceDirs = make(map[string]string)
 	}
 	if srcDir != "" {
-		s.srcCodeDirs[name] = srcDir
+		s.sourceDirs[name] = srcDir
 	}
 	return nil
 }
 
 func (s *sourceStage) resolveActiveSrcDir(name string, node *resolver.PackageNode, dirs api.PkgDirs, spec repo.SourceSpec) (string, error) {
-	current := s.srcCodeDirs[name]
+	current := s.sourceDirs[name]
 	if !node.HasOwnGit() && !node.IsRegistry() {
 		if node.IsLocal() {
 			return current, nil
 		}
 		if current != "" && node.Source != nil {
-			return rebaseSourcePath(current, node.Source.Dir, dirs.SourceDir, node.RelPath, node.Source.Dir)
+			return rebaseSourcePath(current, node.Source.Dir, dirs.RecipeDir, node.RelPath, node.Source.Dir)
 		}
-		return dirs.SourceDir, nil
+		return dirs.RecipeDir, nil
 	}
 	if spec.Kind == repo.SourceSpecInPlace {
 		return spec.InPlace, nil
@@ -61,11 +61,11 @@ func (s *sourceStage) resolveActiveSrcDir(name string, node *resolver.PackageNod
 
 func (s *sourceStage) effectiveSrcDir(name string) string {
 	if s != nil {
-		if dir := s.srcCodeDirs[name]; dir != "" {
+		if dir := s.sourceDirs[name]; dir != "" {
 			return dir
 		}
-		if dirs := s.pkgDirs[name]; dirs != nil && dirs.SourceDir != "" {
-			return dirs.SourceDir
+		if dirs := s.pkgDirs[name]; dirs != nil && dirs.RecipeDir != "" {
+			return dirs.RecipeDir
 		}
 	}
 	return ""
@@ -195,11 +195,6 @@ func sourceCommitKey(ownerCommit, sourceCommit string) string {
 		return ownerCommit + "\x00" + sourceCommit
 	}
 	return ownerCommit
-}
-
-// remoteTreeDir returns the SourceStore tree root for a remote owner key.
-func remoteTreeDir(ctx *RuntimeContext, owner string) string {
-	return ctx.sourceStore().TreeRoot(owner)
 }
 
 func rebaseSourcePath(path, oldRoot, newRoot, member string, otherRoots ...string) (string, error) {

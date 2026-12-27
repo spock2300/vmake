@@ -123,13 +123,13 @@ func TestInternalOptionVisibilityAcrossContainerSeam(t *testing.T) {
 		t.Fatal("external public option must remain visible in TUI catalog")
 	}
 	ctx.Config.SetOption(extLeaf, "mem_size", 16384)
-	if err := Configure(ctx); err == nil || !strings.Contains(err.Error(), "internal") {
+	if err := ApplyConfigured(ctx); err == nil || !strings.Contains(err.Error(), "internal") {
 		t.Fatalf("Configure should reject external internal option before FilterDeps, got %v", err)
 	}
 	if err := ValidateConfigValues(ctx, nil); err == nil || !strings.Contains(err.Error(), "internal") {
 		t.Fatalf("ValidateConfigValues should reject external internal option, got %v", err)
 	}
-	ctx.Config.UnsetOption(extLeaf, "mem_size")
+	ctx.Config.UnsetUnitOption("", extLeaf, "mem_size", false)
 	needed := NeededSet{localApp: true, localLeaf: true, extFacade: true, extLeaf: true}
 	if err := resolveDerivedOptions(ctx, needed); err != nil {
 		t.Fatalf("same-container OnConfigureDeps failed: %v", err)
@@ -227,12 +227,12 @@ func TestContainerExportsEnforcedAcrossConfigWorkbenchAndBuildGraph(t *testing.T
 	if err := ValidateConfigValues(ctx, NeededSet{localApp: true}); err == nil || !strings.Contains(err.Error(), "not exported") {
 		t.Fatalf("ValidateConfigValues(inactive non-exported) = %v, want not exported error", err)
 	}
-	ctx.Config.UnsetOption(extHidden, "raw_knob")
+	ctx.Config.UnsetUnitOption("", extHidden, "raw_knob", false)
 	ctx.Config.SetOption(extFacade, "secret_knob", true)
 	if err := ValidateConfigValues(ctx, NeededSet{localApp: true}); err == nil || !strings.Contains(err.Error(), "internal") {
 		t.Fatalf("ValidateConfigValues(inactive internal option) = %v, want internal error", err)
 	}
-	ctx.Config.UnsetOption(extFacade, "secret_knob")
+	ctx.Config.UnsetUnitOption("", extFacade, "secret_knob", false)
 
 	bctxFacadeImport := api.NewBuildContext(extFacade, map[string]any{"fps": true, "secret_knob": true})
 	api.BindSetBuildContextOptions(bctxFacadeImport, ctx.facts().options[extFacade])

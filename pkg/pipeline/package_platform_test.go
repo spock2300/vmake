@@ -77,7 +77,7 @@ func TestPackagePlatformBeforeTargetDeclaration(t *testing.T) {
 						t.Errorf("target flags = %v / %v, want %v / %v", target.CFlags(), target.LdFlags(), wantFlags.CFlags, wantFlags.LdFlags)
 					}
 				})
-				dirs := &api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build")}
+				dirs := &api.PkgDirs{RecipeDir: root, BuildDir: filepath.Join(root, "build")}
 				if dryRun {
 					if _, err := DeclareTargets(ctx, "app", dirs, tc, cfg.GlobalValues); err != nil {
 						t.Fatal(err)
@@ -168,7 +168,7 @@ func TestPackagePlatformBuildAndInspectKeys(t *testing.T) {
 		if err := s.prepareAllPackages(); err != nil {
 			t.Fatal(err)
 		}
-		inspection, err := Inspect(ctx)
+		inspection, err := InspectWithOptions(ctx, InspectOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -212,7 +212,7 @@ func TestInspectUsesUnreachablePackagePlatform(t *testing.T) {
 	options.Option(api.TargetOSOptionName).SetType(api.OptionString).SetDefault("none")
 	options.Option(api.TargetTripleOptionName).SetType(api.OptionString).SetDefault("arm-none-eabi")
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: emptyConfig(), staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"//unused": api.BindConfigOptions(options)}}}
-	inspection, err := Inspect(ctx)
+	inspection, err := InspectWithOptions(ctx, InspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

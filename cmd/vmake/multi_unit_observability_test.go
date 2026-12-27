@@ -55,8 +55,8 @@ int main(void) { printf("PASS_UNIT_TEST\n"); return 0; }
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "boot": { "root": "//boot", "install": false },
-    "app":  { "root": "//app" }
+    "boot": { "roots": ["//boot"], "install": false },
+    "app":  { "roots": ["//app"] }
   }
 }
 `,
@@ -68,8 +68,8 @@ int main(void) { printf("PASS_UNIT_TEST\n"); return 0; }
     }
   },
   "units": {
-    "boot": { "root": "//boot" },
-    "app":  { "root": "//app" }
+    "boot": { "roots": ["//boot"] },
+    "app":  { "roots": ["//app"] }
   }
 }
 `,
@@ -188,7 +188,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-		"configs/cycle.json": `{"version":"1","units":{"ua":{"root":"//c_a"},"ub":{"root":"//c_b"}}}`,
+		"configs/cycle.json": `{"version":"1","units":{"ua":{"roots":["//c_a"]},"ub":{"roots":["//c_b"]}}}`,
 	})
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "inspect", "-c", "cycle")
 	if code == 0 || !strings.Contains(stdout+stderr, "circular build unit dependency") {
@@ -271,8 +271,8 @@ func Main(p *api.Package) {
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "boot": { "root": "//boot", "global": { "options": { "chip": "chip_a" } }, "entries": { "//boot": { "options": { "board": "board_unit" } } } },
-    "app":  { "root": "//app",  "global": { "options": { "chip": "chip_a" } }, "entries": { "//app":  { "options": { "board": "board_unit" } } } }
+    "boot": { "roots": ["//boot"], "global": { "options": { "chip": "chip_a" } }, "entries": { "//boot": { "options": { "board": "board_unit" } } } },
+    "app":  { "roots": ["//app"],  "global": { "options": { "chip": "chip_a" } }, "entries": { "//app":  { "options": { "board": "board_unit" } } } }
   }
 }
 `,
@@ -430,7 +430,7 @@ func Main(p *api.Package) {
 `,
 		"configs/app_base.json": `{
   "version": "1",
-  "root": "//zzz_app",
+  "roots": ["//zzz_app"],
   "entries": {
     "//common": { "options": { "algo": "ext-algo" } }
   }
@@ -440,7 +440,7 @@ func Main(p *api.Package) {
   "version": "1",
   "units": {
     "boot": {
-      "root": "//boot",
+      "roots": ["//boot"],
       "install": false,
       "entries": {
         "//common": { "options": { "algo": "shared-algo" } },
@@ -454,7 +454,7 @@ func Main(p *api.Package) {
         "//zzz_app": { "options": { "app_only": true, "diagnostics": true } }
       }
     },
-    "aaa_fw": { "root": "//aaa_fw" }
+    "aaa_fw": { "roots": ["//aaa_fw"] }
   }
 }
 `,
@@ -549,7 +549,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-		"configs/bad_meta.json": `{"version":"1","units":{"zzz_app":{"root":"//zzz_app"},"bad_fw":{"root":"//bad_fw"}}}`,
+		"configs/bad_meta.json": `{"version":"1","units":{"zzz_app":{"roots":["//zzz_app"]},"bad_fw":{"roots":["//bad_fw"]}}}`,
 	})
 	stdout, stderr, code = runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "bad_meta")
 	if code == 0 || !strings.Contains(stdout+stderr, "does_not_exist") {
@@ -583,7 +583,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-		"configs/default.json": `{"version":"1","units":{"prod":{"root":"//prod","install":false},"cons":{"root":"//cons"}}}`,
+		"configs/default.json": `{"version":"1","units":{"prod":{"roots":["//prod"],"install":false},"cons":{"roots":["//cons"]}}}`,
 	})
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "inspect")
@@ -640,9 +640,9 @@ func Main(p *api.Package) {
 
 func TestFilteredOptionalOutputUsesSharedKConfig(t *testing.T) {
 	for name, cfg := range map[string]string{
-		"consumer":        `{"units":{"prod":{"root":"//","entries":{"//":{"options":{"producer":true}}}},"cons":{"root":"//","entries":{"//":{"kconfig":"CONFIG_OUTPUT=y\n"}}}}}`,
-		"producerSibling": `{"units":{"prod":{"roots":["//","//flags"],"entries":{"//":{"options":{"producer":true}},"//flags":{"kconfig":"CONFIG_OUTPUT=y\n"}}},"cons":{"root":"//"}}}`,
-		"patchedSibling":  `{"units":{"prod":{"roots":["//","//flags"],"entries":{"//":{"options":{"producer":true}},"//flags":{"kconfig":"CONFIG_OUTPUT=n\n"}}},"cons":{"root":"//"}}}`,
+		"consumer":        `{"units":{"prod":{"roots":["//"],"entries":{"//":{"options":{"producer":true}}}},"cons":{"roots":["//"],"entries":{"//":{"kconfig":"CONFIG_OUTPUT=y\n"}}}}}`,
+		"producerSibling": `{"units":{"prod":{"roots":["//","//flags"],"entries":{"//":{"options":{"producer":true}},"//flags":{"kconfig":"CONFIG_OUTPUT=y\n"}}},"cons":{"roots":["//"]}}}`,
+		"patchedSibling":  `{"units":{"prod":{"roots":["//","//flags"],"entries":{"//":{"options":{"producer":true}},"//flags":{"kconfig":"CONFIG_OUTPUT=n\n"}}},"cons":{"roots":["//"]}}}`,
 	} {
 		t.Run(name, func(t *testing.T) { verifySharedOutput(t, cfg) })
 	}
@@ -711,7 +711,7 @@ func Main(p *api.Package){
 `
 			writeCLIFiles(t, dir, map[string]string{
 				"vmake.json":           `{"roots":["//prod","//cons"]}`,
-				"configs/default.json": `{"units":{"prod":{"root":"//prod"},"cons":{"root":"//cons"}}}`,
+				"configs/default.json": `{"units":{"prod":{"roots":["//prod"]},"cons":{"roots":["//cons"]}}}`,
 				"prod/build.go":        pre + `p.OnBuild(func(c *api.BuildContext){t:=c.Target("p").SetKind(api.TargetVoid);_ = t;` + tc.producer + `})}`,
 				"cons/build.go": pre + tc.consumer + `
 p.OnBuild(func(c *api.BuildContext){c.Target("c").SetKind(api.TargetVoid).UseOptionalTargetOutput("` + tc.ref + `","missing")})}`,
@@ -762,8 +762,8 @@ func Main(p *api.Package) {
 	})
 }
 `,
-		"configs/host_err.json": `{"version":"1","units":{"target":{"root":"//target_app","install":false},"reader":{"root":"//host_reader"}}}`,
-		"configs/test_err.json": `{"version":"1","units":{"target":{"root":"//target_app","install":false},"reader":{"root":"//test_reader"}}}`,
+		"configs/host_err.json": `{"version":"1","units":{"target":{"roots":["//target_app"],"install":false},"reader":{"roots":["//host_reader"]}}}`,
+		"configs/test_err.json": `{"version":"1","units":{"target":{"roots":["//target_app"],"install":false},"reader":{"roots":["//test_reader"]}}}`,
 	})
 
 	stdout, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "config", "check", "-c", "host_err")
@@ -780,8 +780,8 @@ func TestUnitSelectionWithoutTargetDeclaration(t *testing.T) {
 	project, state := canonicalTempDir(t), t.TempDir()
 	writeCLIFiles(t, project, map[string]string{
 		"configs/default.json": `{"units":{
-			"app":{"root":"//","entries":{"//":{"options":{"other":"firmware"}}}},
-			"firmware":{"root":"//","entries":{"//":{"options":{"other":"app"}}}}
+			"app":{"roots":["//"],"entries":{"//":{"options":{"other":"firmware"}}}},
+			"firmware":{"roots":["//"],"entries":{"//":{"options":{"other":"app"}}}}
 		}}`,
 		"build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
@@ -841,8 +841,8 @@ func Main(p *api.Package) {
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "boot": { "root": "//boot", "entries": { "//boot": { "options": { "baud": 921600 } } } },
-    "app":  { "root": "//app",  "entries": { "//app":  { "options": { "mode": "fast" } } } }
+    "boot": { "roots": ["//boot"], "entries": { "//boot": { "options": { "baud": 921600 } } } },
+    "app":  { "roots": ["//app"],  "entries": { "//app":  { "options": { "mode": "fast" } } } }
   }
 }`,
 	})
@@ -907,8 +907,8 @@ func Main(p *api.Package) {
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "boot": { "root": "//boot" },
-    "app":  { "root": "//app" }
+    "boot": { "roots": ["//boot"] },
+    "app":  { "roots": ["//app"] }
   }
 }`,
 	})

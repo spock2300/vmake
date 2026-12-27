@@ -13,8 +13,7 @@ type configReader struct {
 	owner   string
 	strict  bool
 
-	lookup       func(pkg, name string) (any, *Option, error)
-	lenientCross bool
+	lookup func(pkg, name string) (any, *Option, error)
 }
 
 func newConfigReader(cfgVals map[string]any, options map[string]*Option) configReader {
@@ -57,13 +56,7 @@ func (a *configReader) resolveCross(name, op string, checkAccessor bool) (val an
 		return nil, nil, false, false
 	}
 	if err != nil {
-		if a.lenientCross {
-			return nil, nil, false, true
-		}
 		fatalScript(a.owner, op, "%v", err)
-	}
-	if a.lenientCross {
-		return nil, nil, false, true
 	}
 	if a.lookup == nil {
 		fatalScript(a.owner, op, "cross-package option %q is only available in OnConfigureDeps or OnBuild; declare a GlobalOption or read it in the owning package", name)
@@ -310,13 +303,6 @@ func declareOptionInMap(owner string, options map[string]*Option, name string) *
 	opt := &Option{name: name}
 	options[name] = opt
 	return opt
-}
-
-func (a *configReader) declareOption(name string) *Option {
-	if a.options == nil {
-		a.options = make(map[string]*Option)
-	}
-	return declareOptionInMap(a.owner, a.options, name)
 }
 
 func (a *configReader) setOptions(options map[string]*Option) {

@@ -1,7 +1,6 @@
 package truststore
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,28 +61,11 @@ func TestTrustStoreRejectsLegacyRecordWithoutURL(t *testing.T) {
 	if err := os.WriteFile(path, []byte(legacy), 0644); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := Open(path); err == nil {
+		t.Fatal("Open accepted a record without URL")
 	}
-	if ok, err := store.Verify("repo", "localrepo", "https://example.invalid/repo"); err != nil || ok {
-		t.Fatalf("legacy URL-less record Verify = %v, %v; want rejected", ok, err)
-	}
-	if ok, err := store.Verify("repo", "localrepo", ""); err != nil || ok {
-		t.Fatalf("legacy URL-less record with empty query = %v, %v; want rejected", ok, err)
-	}
-	if ok, err := VerifyExisting(path, "repo", "localrepo", "https://example.invalid/repo"); err != nil || ok {
-		t.Fatalf("legacy VerifyExisting = %v, %v; want rejected", ok, err)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw) != legacy {
-		t.Fatalf("read-only verification rewrote legacy trust store:\n%s", raw)
-	}
-	if err := store.Revoke("repo", "localrepo"); err != nil {
-		t.Fatalf("revoking a legacy record must still work: %v", err)
+	if ok, err := VerifyExisting(path, "repo", "localrepo", "https://example.invalid/repo"); err == nil || ok {
+		t.Fatalf("VerifyExisting URL-less record = %v, %v; want error", ok, err)
 	}
 }
 
@@ -100,65 +82,21 @@ func TestTrustStoreFailsClosedOnCorruption(t *testing.T) {
 	}
 }
 
-func TestTrustStoreIgnoresOldVersion(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "trust.json")
-	old := `{"version":1,"records":{"repo:official@abc":{"kind":"repo","name":"official","commit":"abc","trustedAt":"2026-10-18T00:00:00Z"}}}`
-	if err := os.WriteFile(path, []byte(old), 0644); err != nil {
-		t.Fatal(err)
-	}
-	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := store.Verify("repo", "official", "https://example.invalid/repo"); err != nil || ok {
-		t.Fatalf("old trust record was accepted: %v, %v", ok, err)
-	}
-	if err := store.Trust("repo", "official", "https://example.invalid/repo"); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var data struct {
-		Version int `json:"version"`
-	}
-	if err := json.Unmarshal(raw, &data); err != nil {
-		t.Fatal(err)
-	}
-	if data.Version != Version {
-		t.Fatalf("trust store version = %d, want %d", data.Version, Version)
-	}
-}
-
-func TestTrustStoreTreatsNewerVersionAsEmpty(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "trust.json")
-	newer := `{"version":3,"records":{"repo:official":{"kind":"repo","name":"official","url":"https://example.invalid/repo","trustedAt":"2026-10-18T00:00:00Z"}}}`
-	if err := os.WriteFile(path, []byte(newer), 0644); err != nil {
-		t.Fatal(err)
-	}
-	store, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ok, err := store.Verify("repo", "official", "https://example.invalid/repo"); err != nil || ok {
-		t.Fatalf("newer trust record was accepted: %v, %v", ok, err)
-	}
-	if err := store.Trust("repo", "official", "https://example.invalid/repo"); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var data struct {
-		Version int `json:"version"`
-	}
-	if err := json.Unmarshal(raw, &data); err != nil {
-		t.Fatal(err)
-	}
-	if data.Version != Version {
-		t.Fatalf("trust store version = %d, want %d", data.Version, Version)
+func TestTrustStoreRejectsUnsupportedVersions(t *testing.T) {
+	for _, raw := range []string{
+		`{"version":1,"records":{"repo:official@abc":{"kind":"repo","name":"official","commit":"abc","trustedAt":"2026-10-18T00:00:00Z"}}}`,
+		`{"version":3,"records":{"repo:official":{"kind":"repo","name":"official","url":"https://example.invalid/repo","trustedAt":"2026-10-18T00:00:00Z"}}}`,
+	} {
+		path := filepath.Join(t.TempDir(), "trust.json")
+		if err := os.WriteFile(path, []byte(raw), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(path); err == nil || !strings.Contains(err.Error(), "unsupported version") {
+			t.Fatalf("Open(%s) = %v, want unsupported version error", raw, err)
+		}
+		if ok, err := VerifyExisting(path, "repo", "official", "https://example.invalid/repo"); err == nil || ok {
+			t.Fatalf("VerifyExisting(%s) = %v, %v; want error", raw, ok, err)
+		}
 	}
 }
 

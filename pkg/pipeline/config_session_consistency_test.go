@@ -51,7 +51,7 @@ func TestMutateConfigReopensCommittedUnit(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`{"units":{"app":{"root":"//app","entries":{"//app":{"options":{"flag":false}}}},"other":{"root":"//dep"}}}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"units":{"app":{"roots":["//app"],"entries":{"//app":{"options":{"flag":false}}}},"other":{"roots":["//dep"]}}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	r, _, err := config.LoadResolvedProjectWithOverride(ctx.WorkDir, "")

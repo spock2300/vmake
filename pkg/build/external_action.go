@@ -31,7 +31,7 @@ func (s *Scheduler) finalizeExternalActions(resolved *ResolvedTarget, pkgInfo *P
 	if target.Kind() != api.TargetVoid {
 		return false, fmt.Errorf("target %s: external actions require TargetVoid", resolved.Node.FullName)
 	}
-	if err := ensureOutputParentDirs("output parent dir", target.Outputs(), pkgInfo.ResolvePath); err != nil {
+	if err := ensureOutputParentDirs("output parent dir", api.BindTargetVoidOutputs(target), pkgInfo.ResolvePath); err != nil {
 		return false, err
 	}
 	prof := s.profileFor(resolved.Node.PkgName)
@@ -58,7 +58,7 @@ func (s *Scheduler) finalizeExternalActions(resolved *ResolvedTarget, pkgInfo *P
 	if err != nil {
 		return false, err
 	}
-	extraOutputs := notIn(target.Outputs(), actionOutputs)
+	extraOutputs := notIn(api.BindTargetVoidOutputs(target), actionOutputs)
 	actionRan := false
 	var products []string
 	for i, action := range actions {
@@ -107,7 +107,7 @@ func (s *Scheduler) planExternalAction(
 	action externalplan.Action,
 ) (*plannedAction, *preparedExternalAction, error) {
 	buildDir := pkgInfo.EffectiveBuildDir()
-	sourceDir := pkgInfo.SourceDir
+	sourceDir := pkgInfo.RecipeDir
 	prepared, err := prepareExternalAction(prof, spec, action, buildDir, sourceDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("target %s: external action %s: %w", resolved.Node.FullName, action.Name, err)
@@ -133,7 +133,7 @@ func (s *Scheduler) planExternalAction(
 		Outputs:         prepared.outputs,
 		RecordPath:      resolveWorkPath(sourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(recordKey)+".json"))),
 	}
-	if err := s.populateScriptActionMeta(planned, spec, resolved.Node.Target, pkgInfo.SourceDir); err != nil {
+	if err := s.populateScriptActionMeta(planned, spec, resolved.Node.Target, pkgInfo.RecipeDir); err != nil {
 		return nil, nil, err
 	}
 	if !action.IsCacheable() {

@@ -18,6 +18,10 @@ import (
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
+func remoteTreeDir(ctx *RuntimeContext, owner string) string {
+	return ctx.sourceStore().TreeRoot(owner)
+}
+
 func testGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", gitcmd.Args(args...)...)
@@ -70,7 +74,7 @@ func TestLocalSetGitSingleTreeStableLink(t *testing.T) {
 	}
 
 	want := s.ctx.sourceStore().SourceDir("//app")
-	if got := s.srcCodeDirs["//app"]; got != want {
+	if got := s.sourceDirs["//app"]; got != want {
 		t.Fatalf("SrcDir = %q, want %q", got, want)
 	}
 	if _, err := os.Lstat(filepath.Join(node.Source.Dir, "src")); !os.IsNotExist(err) {
@@ -189,7 +193,7 @@ func TestLocalSetGitDoesNotTouchExistingSrcDirectory(t *testing.T) {
 	if data, err := os.ReadFile(path); err != nil || string(data) != "private source" {
 		t.Fatalf("unmanaged source was changed: %q, %v", data, err)
 	}
-	if got := s.srcCodeDirs["//app"]; got != s.ctx.sourceStore().SourceDir("//app") {
+	if got := s.sourceDirs["//app"]; got != s.ctx.sourceStore().SourceDir("//app") {
 		t.Fatalf("SrcDir = %q, want SourceStore dir %q", got, s.ctx.sourceStore().SourceDir("//app"))
 	}
 }
@@ -265,10 +269,10 @@ func TestNativeRootOwnGitPreservesContainer(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(tree, "src", "build.go")); err != nil {
 		t.Errorf("container recipe lost: %v", err)
 	}
-	if src := s.srcCodeDirs[name]; src == s.pkgDirs[name].SourceDir || src != packageSourceTree(s.ctx, name, s.ctx.DepGraph.Packages[name]) {
+	if src := s.sourceDirs[name]; src == s.pkgDirs[name].RecipeDir || src != packageSourceTree(s.ctx, name, s.ctx.DepGraph.Packages[name]) {
 		t.Errorf("upstream source %q is not independent of the recipe", src)
 	}
-	insp, err := Inspect(s.ctx)
+	insp, err := InspectWithOptions(s.ctx, InspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,8 +328,8 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 				t.Fatal(err)
 			}
 			dirs := s.pkgDirs[name]
-			if want := filepath.Join(tree, "src", "member"); dirs.SourceDir != want {
-				t.Fatalf("member SourceDir = %s, want %s", dirs.SourceDir, want)
+			if want := filepath.Join(tree, "src", "member"); dirs.RecipeDir != want {
+				t.Fatalf("member SourceDir = %s, want %s", dirs.RecipeDir, want)
 			}
 			wantOut := s.ctx.sourceStore().OutputDir(name)
 			if !strings.HasPrefix(dirs.BuildDir, wantOut+string(filepath.Separator)) {
@@ -346,7 +350,7 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 			if got := filepath.Base(filepath.Dir(dirs.BuildDir)); got != build.KeyDir(wantKey) {
 				t.Fatalf("member BuildDir key = %q, want %q", got, wantKey)
 			}
-			insp, err := Inspect(s.ctx)
+			insp, err := InspectWithOptions(s.ctx, InspectOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -355,19 +359,19 @@ func TestNativeMemberSingleTreeAndOwnGit(t *testing.T) {
 			}
 			if setGit {
 				wantSrc := s.ctx.sourceStore().SourceDir(name)
-				if got := s.srcCodeDirs[name]; got != wantSrc {
+				if got := s.sourceDirs[name]; got != wantSrc {
 					t.Fatalf("member SrcDir = %s, want %s", got, wantSrc)
 				}
 				if data, err := os.ReadFile(filepath.Join(wantSrc, "payload.txt")); err != nil || string(data) != "original" {
 					t.Fatalf("own-git member content = %q, %v", data, err)
 				}
 				// Container src/ tree must NOT get polluted with a src symlink.
-				if _, err := os.Lstat(filepath.Join(dirs.SourceDir, "src")); !os.IsNotExist(err) {
+				if _, err := os.Lstat(filepath.Join(dirs.RecipeDir, "src")); !os.IsNotExist(err) {
 					t.Fatalf("own-git member created symlink inside container tree: %v", err)
 				}
 			}
 			// Sibling paths in the container repository stay reachable.
-			if data, err := os.ReadFile(filepath.Join(dirs.SourceDir, "..", "vmake.json")); err != nil || string(data) != "{}\n" {
+			if data, err := os.ReadFile(filepath.Join(dirs.RecipeDir, "..", "vmake.json")); err != nil || string(data) != "{}\n" {
 				t.Fatalf("container root unavailable: %q, %v", data, err)
 			}
 		})
@@ -477,8 +481,7 @@ func TestPrepareAllPackagesBindsDirsBeforePatchApply(t *testing.T) {
 	src := buildscript.NewSource("official/sample", filepath.Join(scriptDir, "build.go"), scriptDir, true)
 	src.Container = "official"
 	src.RelPath = "sample"
-	samplePkg := api.NewPackage()
-	api.BindSetPackageIdentity(samplePkg, "official", "sample", scriptDir)
+	samplePkg := api.BindNewTestPackage("official/sample", scriptDir)
 	samplePkg.AddPatches("change.patch", "followup.patch").SetGit(upstream)
 	node := resolver.NewPackageNode("official/sample", "official", "sample", resolver.SourceKindRegistry, src, samplePkg)
 	s.ctx.DepGraph.Packages["official/sample"] = node
@@ -493,7 +496,7 @@ func TestPrepareAllPackagesBindsDirsBeforePatchApply(t *testing.T) {
 		t.Fatalf("reuse ordered patch series: %v", err)
 	}
 	dirs := s.pkgDirs["official/sample"]
-	if dirs == nil || dirs.SourceDir == "" {
+	if dirs == nil || dirs.RecipeDir == "" {
 		t.Fatalf("source dir missing: %+v", dirs)
 	}
 	data, err := os.ReadFile(filepath.Join(s.effectiveSrcDir("official/sample"), "input.c"))
@@ -516,7 +519,7 @@ func TestApplyPatchesRejectsUserManagedSources(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(appNode.Source.Dir, "local.patch"), []byte(patch), 0644); err != nil {
 		t.Fatal(err)
 	}
-	api.BindSetPackageIdentity(appNode.Pkg, "", "//app", appNode.Source.Dir)
+	appNode.Pkg = api.BindNewTestPackage("//app", appNode.Source.Dir)
 	appNode.Pkg.AddPatches("local.patch")
 
 	if err := s.prepareAllPackages(); err != nil {
@@ -542,7 +545,7 @@ func TestApplyPatchesRejectsUserManagedSources(t *testing.T) {
 		LocalPath: true,
 	}
 	modNode := addNativeMemberNode(s, pathContainer, "", pathDir)
-	api.BindSetPackageIdentity(modNode.Pkg, "", pathContainer, appNode.Source.Dir)
+	modNode.Pkg = api.BindNewTestPackage(pathContainer, appNode.Source.Dir)
 	modNode.Pkg.AddPatches("local.patch")
 	s.needed[pathContainer] = true
 	if err := s.prepareAllPackages(); err != nil {
@@ -568,7 +571,7 @@ func TestContainerTreeIdentityIncludesSharedMemberPatches(t *testing.T) {
 
 	parent := addNativeMemberNode(s, containerID, "", scriptDir)
 	memberNode := addNativeMemberNode(s, containerID, "member", scriptDir)
-	api.BindSetPackageIdentity(memberNode.Pkg, "", member, scriptDir)
+	memberNode.Pkg = api.BindNewTestPackage(member, scriptDir)
 	memberNode.Pkg.AddPatches("change.patch")
 	s.needed = map[string]bool{containerID: true, member: true}
 
@@ -598,7 +601,7 @@ func TestContainerTreeIdentityIncludesSharedMemberPatches(t *testing.T) {
 	memberNode.Pkg.SetGit()
 	api.BindSetPackagePatches(memberNode.Pkg, nil)
 
-	api.BindSetPackageIdentity(parent.Pkg, "", containerID, scriptDir)
+	parent.Pkg = api.BindNewTestPackage(containerID, scriptDir)
 	parent.Pkg.AddPatches("change.patch")
 	own, _, err := s.containerTreeIdentity(containerID)
 	if err != nil || own == "" {
@@ -639,7 +642,7 @@ func TestPrepareContainersUsesSharedTreePatchIdentity(t *testing.T) {
 		Version:  "1.0.0",
 	}
 	memberNode := addNativeMemberNode(s, containerID, "member", filepath.Join(upstream, "member"))
-	api.BindSetPackageIdentity(memberNode.Pkg, "", member, scriptDir)
+	memberNode.Pkg = api.BindNewTestPackage(member, scriptDir)
 	memberNode.Pkg.AddPatches("change.patch")
 	s.needed = map[string]bool{member: true}
 

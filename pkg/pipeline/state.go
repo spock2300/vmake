@@ -26,7 +26,7 @@ type sourceStage struct {
 	rc                *runContext
 	conf              *configStage
 	pkgDirs           map[string]*api.PkgDirs
-	srcCodeDirs       map[string]string
+	sourceDirs        map[string]string
 	layouts           map[string]*build.PackageLayout
 	patchHashes       map[string]string
 	sourceSeeds       map[string]string

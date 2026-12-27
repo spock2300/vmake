@@ -17,7 +17,7 @@ func TestSourceTreeProjections(t *testing.T) {
 	if got := workspacePackageDirs(s.ctx)["//app"]; got != linkTarget {
 		t.Fatalf("workspace dir = %q, want %q", got, linkTarget)
 	}
-	if got := packageSourceDirs(s.ctx)["//app"]; got == nil || got.SourceDir != appNode.Source.Dir {
+	if got := packageSourceDirs(s.ctx)["//app"]; got == nil || got.RecipeDir != appNode.Source.Dir {
 		t.Fatalf("source dirs = %+v, want the package root %q", got, appNode.Source.Dir)
 	}
 	depNode := s.ctx.DepGraph.Packages["//dep"]

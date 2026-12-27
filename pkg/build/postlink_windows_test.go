@@ -24,7 +24,7 @@ func TestPostLinkPrefixedWindowsOutput(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	target := api.NewTargetRegistry().Target("firmware").SetKind(api.TargetBinary).SetDefault(true).
+	target := api.BindNewTestTarget("firmware").SetKind(api.TargetBinary).SetDefault(true).
 		AddPostLink("objcopy", "-O", "binary", "{output}", "./{output}.bin").
 		AddOutputs("./{output}.bin", "./{output}")
 	args := expandPostLinkArgs(api.BindTargetPostLinkSteps(target)[0].Args, dir, output)

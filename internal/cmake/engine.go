@@ -75,7 +75,7 @@ func (e Engine) PlanInstall(extra []string) (Plan, error) {
 	}
 	args := []string{
 		"--install", filepath.ToSlash(e.settings.BuildDir),
-		"--prefix", filepath.ToSlash(e.settings.InstallDir),
+		"--prefix", filepath.ToSlash(e.settings.StagingDir),
 	}
 	args = e.appendManagedConfig(args, extra)
 	args = append(args, extra...)

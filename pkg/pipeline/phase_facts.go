@@ -15,7 +15,7 @@ type packagePhaseFactsInput struct {
 	Name         string
 	Node         *resolver.PackageNode
 	Dirs         api.PkgDirs
-	SrcCodeDir   string
+	SourceDir    string
 	Toolchain    *toolchain.Toolchain
 	Platform     api.Platform
 	PlatformBase map[string]any
@@ -51,7 +51,7 @@ func (ctx *RuntimeContext) packagePhaseFacts(in packagePhaseFactsInput) (api.Bin
 		Name:                in.Name,
 		Package:             pkg,
 		Dirs:                in.Dirs,
-		SrcCodeDir:          in.SrcCodeDir,
+		SourceDir:           in.SourceDir,
 		Platform:            platform,
 		Toolchain:           in.Toolchain,
 		GlobalFlags:         in.GlobalFlags,

@@ -37,7 +37,7 @@ func newIncrementalSettings(t *testing.T) Settings {
 		SourceDir:   filepath.Join(root, "source"),
 		BuildRoot:   filepath.Join(root, "build", "key"),
 		BuildDir:    filepath.Join(root, "build", "key", "cmake"),
-		InstallDir:  filepath.Join(root, "install"),
+		StagingDir:  filepath.Join(root, "install"),
 		BuildType:   "Release",
 		HostOS:      runtime.GOOS,
 		TargetOS:    runtime.GOOS,
@@ -171,7 +171,7 @@ func TestFingerprintTracksArgumentsAndSettings(t *testing.T) {
 		t.Fatal("argument change did not invalidate the configure stamp")
 	}
 	other := s
-	other.InstallDir = filepath.Join(t.TempDir(), "stage")
+	other.StagingDir = filepath.Join(t.TempDir(), "stage")
 	otherArgs, err := ConfigureArgs(other, "-G", "Ninja")
 	if err != nil {
 		t.Fatal(err)

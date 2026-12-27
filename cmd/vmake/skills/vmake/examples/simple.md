@@ -5,7 +5,7 @@ The most minimal VMake build script - builds a single C binary from source files
 ## Prerequisites
 
 - `vmake` is installed. The built-in `host` toolchain uses `gcc`/`g++` on Linux and `cc`/`c++` on macOS; run `vmake doctor` to check it. Do not add compiler paths to `PATH`; select a `toolchain.json` for any other compiler.
-- VMake searches upward from the current directory for `vmake.json` or `build.go` (a directory carrying `.vmake/` only counts when it is the starting directory), and the starting directory may also be recognized by a `*/build.go` child. The output commands below assume you are at the project root; from elsewhere use `vmake -C <project> build` and absolute output paths.
+- VMake searches upward from the current directory for `vmake.json` or `build.go` (a directory carrying `.vmake/` only counts when it is the starting directory). The output commands below assume you are at the project root; from elsewhere use `vmake -C <project> build` and absolute output paths.
 
 ## build.go
 

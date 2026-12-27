@@ -122,7 +122,7 @@ func ResolveTargetOutputPath(target *api.Target, outputName, sourceDir, buildDir
 		if buildDir != api.BindBuildDirToken() && !filepath.IsAbs(buildDir) {
 			return "", fmt.Errorf("target %s: build directory %q is not absolute", target.Name(), buildDir)
 		}
-		info := PkgInfo{PkgDirs: api.PkgDirs{SourceDir: sourceDir, BuildDir: buildDir}}
+		info := PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: sourceDir, BuildDir: buildDir}}
 		_, primary := primaryPlacement(target, &info, targetOS)
 		if outputName == "" {
 			return primary, nil

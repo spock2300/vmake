@@ -124,7 +124,7 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
   "version": "1",
   "units": {
     "boot": {
-      "root": "//boot",
+      "roots": ["//boot"],
       "install": false,
       "global": {
         "options": {
@@ -141,7 +141,7 @@ int main(void) { printf("app=%d\n", sdk_mode()); return 0; }
       }
     },
     "app": {
-      "root": "//app",
+      "roots": ["//app"],
       "global": {
         "options": {
           "debug_info": "on",
@@ -287,7 +287,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+			"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
 		if code == 0 || !strings.Contains(stderr, "circular build unit dependency") {
@@ -316,7 +316,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+			"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
 		if code == 0 || !strings.Contains(stderr, "not allowed in AddDeps") {
@@ -354,7 +354,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+			"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
 		if code == 0 || !strings.Contains(stderr, "internal") {
@@ -387,7 +387,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-			"configs/default.json": `{"version":"1","units":{"app":{"root":"//app/host"},"tools":{"root":"//tools/tool"}}}`,
+			"configs/default.json": `{"version":"1","units":{"app":{"roots":["//app/host"]},"tools":{"roots":["//tools/tool"]}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
 		if code == 0 || !strings.Contains(stderr, "cannot depend on non-host target") {
@@ -416,7 +416,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-			"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+			"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`,
 		})
 		_, stderr, code := runCLI(t, dir, state, []string{"HOME=" + state}, "build")
 		if code == 0 || !strings.Contains(stderr, "cannot reference test target") {

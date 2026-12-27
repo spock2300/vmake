@@ -37,8 +37,12 @@ func TestUpdateUsesFakeGoAndListsVersions(t *testing.T) {
 	}
 
 	stdout, stderr, code = runCLI(t, dir, state, env, "update")
-	if code != 0 || !strings.Contains(stdout, "Selected latest: v1.1.0") {
+	if code != 0 || !strings.Contains(stdout, "Selected latest: v2.0.0") {
 		t.Fatalf("latest update exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	data, err = os.ReadFile(log)
+	if err != nil || !strings.Contains(string(data), "go install github.com/spock2300/vmake/v2/cmd/vmake@v2.0.0") {
+		t.Fatalf("fake go SIV v2 calls = %q, %v", data, err)
 	}
 
 	writeUpdateFakeTool(t, bin, "go", "#!/bin/sh\necho fake-go-failure >&2\nexit 1\n")
@@ -47,9 +51,9 @@ func TestUpdateUsesFakeGoAndListsVersions(t *testing.T) {
 		t.Fatalf("failing update exit=%d stderr=%q", code, stderr)
 	}
 
-	_, stderr, code = runCLI(t, dir, state, env, "update", "v2.0.0")
-	if code == 0 || !strings.Contains(stderr, "major version 1") {
-		t.Fatalf("incompatible update exit=%d stderr=%q", code, stderr)
+	_, stderr, code = runCLI(t, dir, state, env, "update", "   ")
+	if code == 0 || !strings.Contains(stderr, "version argument must not be empty") {
+		t.Fatalf("empty version update exit=%d stderr=%q", code, stderr)
 	}
 
 	writeUpdateFakeTool(t, bin, "git", "#!/bin/sh\nexit 1\n")

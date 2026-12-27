@@ -18,7 +18,7 @@ const (
 	rootSoft
 )
 
-var errNotInProject = errors.New("not inside a vmake project (no vmake.json, .vmake/, build.go or */build.go found in the current directory or any parent directory)")
+var errNotInProject = errors.New("not inside a vmake project (no vmake.json, .vmake/ or build.go found in the current directory or any parent directory)")
 
 func (app *cliApp) resolveRoot(mode rootResolveMode) (string, error) {
 	if app != nil && app.projectOverride != "" {
@@ -130,8 +130,8 @@ func validateProjectDirErr(override string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !hasProjectConfig(dir) && !hasManifest(dir) && !hasBuildGo(dir) && !hasChildBuildGo(dir) {
-		return "", &usageError{fmt.Errorf("--project %q is not a vmake project (no vmake.json, .vmake/, build.go or */build.go found)", dir)}
+	if !hasProjectConfig(dir) && !hasManifest(dir) && !hasBuildGo(dir) {
+		return "", &usageError{fmt.Errorf("--project %q is not a vmake project (no vmake.json, .vmake/ or build.go found)", dir)}
 	}
 	if !hasProjectConfig(dir) && !hasManifest(dir) {
 		if enclosing, ok := findEnclosingProjectRoot(dir); ok && filepath.Clean(enclosing) != filepath.Clean(dir) {
@@ -143,22 +143,18 @@ func validateProjectDirErr(override string) (string, error) {
 
 // searchProjectDir locates the enclosing project root. A start directory that
 // contains .vmake is itself a project. Otherwise the nearest ancestor that has
-// both .vmake and build.go wins over a nested package build.go; an ancestor
-// .vmake without its own build.go is only a container (for example a shared
-// config directory above several standalone projects) and is ignored. Then a
-// git root with its own build.go wins over the nearest package build.go: a
-// fresh clone whose root build.go has no .vmake yet must not turn a package
-// subdirectory into a nested project. Only after those searches does the
-// nearest build.go win. Finally the start directory may still be a project
-// root whose packages are child directories containing build.go.
+// .vmake together with vmake.json or build.go wins over a nested package
+// build.go; an ancestor .vmake without vmake.json or build.go is only a
+// container (for example a shared config directory above several standalone
+// projects) and is ignored. Next the nearest vmake.json wins, then a git root
+// with its own build.go, and finally the nearest build.go.
 func searchProjectDir(dir string) (string, bool) {
 	return searchProjectDirFrom(dir, false)
 }
 
 // searchProjectDirFrom implements the upward project search. In enclosing mode
-// the start directory's own .vmake marker is not enough and a directory whose
-// only buildscripts are children is not an enclosing project; the search looks
-// for a real project root above the start directory instead.
+// the start directory's own .vmake marker is not enough; the search looks for
+// a real project root above the start directory instead.
 func searchProjectDirFrom(start string, enclosing bool) (string, bool) {
 	walkUp := func(match func(string) bool) (string, bool) {
 		for current := start; ; {
@@ -184,9 +180,6 @@ func searchProjectDirFrom(start string, enclosing bool) (string, bool) {
 		if dir, ok := walkUp(match); ok {
 			return dir, true
 		}
-	}
-	if !enclosing && hasChildBuildGo(start) {
-		return start, true
 	}
 	return "", false
 }
@@ -228,19 +221,6 @@ func hasManifest(dir string) bool {
 
 func hasBuildGo(dir string) bool {
 	return fs.FileExists(filepath.Join(dir, "build.go"))
-}
-
-func hasChildBuildGo(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, e := range entries {
-		if e.IsDir() && hasBuildGo(filepath.Join(dir, e.Name())) {
-			return true
-		}
-	}
-	return false
 }
 
 func getDepsDirAt(root string) string {

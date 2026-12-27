@@ -9,14 +9,6 @@ type targetRegistry struct {
 	defaultLdFlags  []string
 }
 
-type TargetRegistry struct {
-	targetRegistry
-}
-
-func NewTargetRegistry() *TargetRegistry {
-	return &TargetRegistry{targetRegistry: *newOwnedTargetRegistry("")}
-}
-
 func newOwnedTargetRegistry(pkgName string) *targetRegistry {
 	return &targetRegistry{
 		targets:  make(map[string]*Target),
@@ -31,11 +23,6 @@ func (r *targetRegistry) SetDefaultFlags(cflags, cxxflags, ldflags []string) {
 	r.defaultCFlags = append([]string{}, cflags...)
 	r.defaultCxxFlags = append([]string{}, cxxflags...)
 	r.defaultLdFlags = append([]string{}, ldflags...)
-}
-
-func (r *TargetRegistry) SetDefaultFlags(cflags, cxxflags, ldflags []string) *TargetRegistry {
-	r.targetRegistry.SetDefaultFlags(cflags, cxxflags, ldflags)
-	return r
 }
 
 func (r *targetRegistry) Target(name string) *Target {
@@ -61,8 +48,4 @@ func (r *targetRegistry) Target(name string) *Target {
 
 func (r *targetRegistry) getTargets() map[string]*Target {
 	return r.targets
-}
-
-func (r *TargetRegistry) GetTargets() map[string]*Target {
-	return r.getTargets()
 }

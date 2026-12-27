@@ -471,14 +471,14 @@ func TestReadinessHostIfCompilerRequired(t *testing.T) {
 		}
 	})
 	t.Run("declared void targets omit conditional", func(t *testing.T) {
-		voidTarget := TargetFacts{Target: api.NewTargetRegistry().Target("noop").SetKind(api.TargetVoid)}
+		voidTarget := TargetFacts{Target: api.BindNewTestTarget("noop").SetKind(api.TargetVoid)}
 		pkg := makeInspection(missingTC, true, map[string][]TargetFacts{"//host": {voidTarget}}).readinessPackage("//host", runtime.GOOS, "")
 		if pkg.Demand.Kind != "definition" || pkg.Status != "available" || pkg.IfCompilerRequired != nil {
 			t.Fatalf("void host package = %+v", pkg)
 		}
 	})
 	t.Run("declared compile target omits conditional and reports executables", func(t *testing.T) {
-		binTarget := TargetFacts{Target: api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary)}
+		binTarget := TargetFacts{Target: api.BindNewTestTarget("app").SetKind(api.TargetBinary)}
 		pkg := makeInspection(missingTC, true, map[string][]TargetFacts{"//host": {binTarget}}).readinessPackage("//host", runtime.GOOS, "")
 		if pkg.Demand.Kind != "executables" || pkg.Status != "missing" || pkg.IfCompilerRequired != nil {
 			t.Fatalf("compile host package = %+v", pkg)
@@ -533,8 +533,8 @@ func TestReadinessHostTargetGraphGates(t *testing.T) {
 	missingOptional := registerPipelineToolchain(t, "rt-gate-missing-objcopy", toolchain.Tools{
 		CC: exe, CXX: exe, AR: exe, LD: exe, OBJCOPY: missingObjcopy,
 	})
-	binaryTarget := TargetFacts{Target: api.NewTargetRegistry().Target("h").SetKind(api.TargetBinary)}
-	voidTarget := TargetFacts{Target: api.NewTargetRegistry().Target("idle").SetKind(api.TargetVoid)}
+	binaryTarget := TargetFacts{Target: api.BindNewTestTarget("h").SetKind(api.TargetBinary)}
+	voidTarget := TargetFacts{Target: api.BindNewTestTarget("idle").SetKind(api.TargetVoid)}
 
 	makeInspection := func(tcName string, targetsDeclared bool, targets []TargetFacts) *Inspection {
 		return &Inspection{

@@ -19,7 +19,7 @@ func testBuildFacts(t *testing.T, pkg *api.Package, name, srcDir string) api.Bin
 		Phase:     api.BindPhaseBuild,
 		Name:      name,
 		Package:   pkg,
-		Dirs:      api.PkgDirs{SourceDir: srcDir, BuildDir: buildDir, InstallDir: filepath.Join(buildDir, "install")},
+		Dirs:      api.PkgDirs{RecipeDir: srcDir, BuildDir: buildDir, StagingDir: filepath.Join(buildDir, "install")},
 		Platform:  api.Platform{OS: "none"},
 		Toolchain: &toolchain.Toolchain{Name: "test"},
 	}
@@ -31,7 +31,7 @@ func TestHostFactsCaptureImmutableOptionSourceSnapshot(t *testing.T) {
 	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.Option("flavor").SetDefault("plain") })
 	ctx.Config = emptyConfig()
 	config.SetEntry(ctx.Config, "//app", &config.EntryConfig{Options: map[string]any{"flavor": "explicit"}})
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 	facts := hostFactsFor(ctx, "//app")
@@ -60,7 +60,7 @@ func TestPackagePhaseFactsIncludesHostFactsForAllPhases(t *testing.T) {
 			Phase:    phase,
 			Name:     "//app",
 			Node:     app,
-			Dirs:     api.PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()},
+			Dirs:     api.PkgDirs{RecipeDir: t.TempDir(), BuildDir: t.TempDir()},
 			Platform: api.Platform{OS: "none"},
 		})
 		if err != nil {

@@ -80,7 +80,7 @@ func TestGuidanceUndoABA(t *testing.T) {
 
 func TestGuidanceWorkbenchDoesNotExecuteCommands(t *testing.T) {
 	ctx := sessionFixture(t).ctx
-	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Root: "//app", Global: &config.GlobalConfig{Toolchain: "host"}}}}
+	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Roots: []string{"//app"}, Global: &config.GlobalConfig{Toolchain: "host"}}}}
 	ran := false
 	ctx.DepGraph.Packages["//app"].Pkg.OnBuild(func(c *api.BuildContext) {
 		act := api.BindNewActionContext(c, "", "")
@@ -177,7 +177,7 @@ func TestGuidanceInvalidOptionImpact(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"version":"1","entries":{"//dep":{"options":{"log":[]}}}}`), ctx.Config); err != nil {
 		t.Fatal(err)
 	}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	u := ctx.Workspace().InteractiveSession().Active()
@@ -195,7 +195,7 @@ func TestGuidanceChipMulti(t *testing.T) {
 	app.Pkg.OnConfig(func(c *api.ConfigContext) { c.GlobalOption("chip").SetValues("a").SetDefault("") }).AddRequiresIf(api.Eq("chip", "b"), "//dep")
 	app.Deps = []string{"//dep"}
 	dep.Pkg.OnConfig(func(c *api.ConfigContext) { c.SetChipProfile(api.ChipProfile{Name: "b"}) })
-	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Root: "//app"}, "two": {Root: "//app"}}}
+	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Roots: []string{"//app"}}, "two": {Roots: []string{"//app"}}}}
 	s := guidanceSession(t, ctx)
 	u := s.Scope("one")
 	r, err := u.Analyze(t.Context(), "//dep", true)

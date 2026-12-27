@@ -42,7 +42,7 @@ const (
 )
 
 const (
-	GlobalPkgName        = "__global__"
+	GlobalPkgName        = config.GlobalScope
 	LocalGroupPkgName    = "__local__"
 	RemoteGroupPkgName   = "__remote__"
 	containerGroupPrefix = "__container__:"

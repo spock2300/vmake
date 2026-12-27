@@ -97,7 +97,7 @@ func TestExternalCompileSourceDepfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := api.PkgDirs{SourceDir: work, BuildDir: filepath.Join(work, "build")}
+	dirs := api.PkgDirs{RecipeDir: work, BuildDir: filepath.Join(work, "build")}
 	tc := &toolchain.Toolchain{Name: "test", Tools: toolchain.Tools{CC: tool, AR: ar}}
 	s := makeTestScheduler(testSchedulerSpec{
 		Graph: graph, Toolchain: tc, Tools: &ResolvedTools{CC: tool, AR: ar, env: tc.CommandEnv()},

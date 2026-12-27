@@ -76,7 +76,7 @@ func auditPackageSpecs(ctx *RuntimeContext, layouts map[string]*build.PackageLay
 	for name, node := range ctx.DepGraph.Packages {
 		spec := build.PackageSpec{
 			Layout:       layouts[name],
-			SrcCodeDir:   wsDirs[name],
+			SourceDir:    wsDirs[name],
 			WorkspaceDir: wsDirs[name],
 			Host:         isHostPackage(ctx, name),
 		}
@@ -89,7 +89,7 @@ func auditPackageSpecs(ctx *RuntimeContext, layouts map[string]*build.PackageLay
 		if _, ok := specs[name]; !ok {
 			specs[name] = build.PackageSpec{
 				Layout:       layout,
-				SrcCodeDir:   wsDirs[name],
+				SourceDir:    wsDirs[name],
 				WorkspaceDir: wsDirs[name],
 			}
 		}

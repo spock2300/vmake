@@ -43,7 +43,7 @@ func Main(p *api.Package) {
 	if err := Require(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	return ctx

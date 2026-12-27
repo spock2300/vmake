@@ -103,7 +103,7 @@ func TestTargetUseTargetOutputWithoutResolverPanics(t *testing.T) {
 			t.Fatalf("expected *BuildScriptError, got %T (%v)", r, r)
 		}
 	}()
-	tgt := NewTargetRegistry().Target("pack")
+	tgt := newOwnedTargetRegistry("").Target("pack")
 	tgt.UseTargetOutput(":app")
 	t.Fatal("expected *BuildScriptError")
 }

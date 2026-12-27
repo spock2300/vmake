@@ -114,7 +114,7 @@ func WriteManifest(ctx *RuntimeContext, result *BuildResult, effectivePrefix str
 			if dirs == nil {
 				continue
 			}
-			sourceDir := dirs.SourceDir
+			sourceDir := dirs.RecipeDir
 			relPath, err := filepath.Rel(base, sourceDir)
 			if err != nil {
 				return fmt.Errorf("manifest path for %s: %w", name, err)
@@ -693,7 +693,7 @@ func detectLocalManagedGit(projectDir, name, sourceDir, scriptPath string) ([]st
 	}
 	src := *buildscript.NewSource(name, scriptPath, sourceDir, false)
 	src.Script = opts
-	pkg, err := buildscript.LoadBuildScript(src)
+	pkg, err := buildscript.LoadBuildScript(&src, nil)
 	if err != nil {
 		if errors.Is(err, buildscript.ErrNoEntryPoint) {
 			return nil, false, nil

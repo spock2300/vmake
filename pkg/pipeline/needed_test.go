@@ -50,7 +50,7 @@ func TestComputeNeededRootSelection(t *testing.T) {
 		app := neededNode("//app", "//lib")
 		lib := neededNode("//lib")
 		ctx := neededContext([]string{"//app"}, app, lib)
-		ctx.Config = &config.ConfigFile{Root: "//lib"}
+		ctx.Config = &config.ConfigFile{Roots: []string{"//lib"}}
 		needed, err := ComputeNeeded(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -83,7 +83,7 @@ func TestComputeNeededRootSelection(t *testing.T) {
 		remote := resolver.NewPackageNode("hl/sdk/sub", "hl/sdk", "sub", resolver.SourceKindNative,
 			buildscript.NewSource("hl/sdk/sub", "/r/build.go", "/r", true), api.NewPackage())
 		ctx := neededContext([]string{"//app"}, app, remote)
-		ctx.Config = &config.ConfigFile{Root: "hl/sdk/sub"}
+		ctx.Config = &config.ConfigFile{Roots: []string{"hl/sdk/sub"}}
 		if _, err := ComputeNeeded(ctx); err == nil {
 			t.Fatal("remote config root was accepted")
 		}

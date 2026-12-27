@@ -207,8 +207,8 @@ func TestSharedSourcePreparationDoesNotBindHostPackageDefault(t *testing.T) {
 	root := canonicalTempDir(t)
 	writeCLIFiles(t, root, map[string]string{
 		"configs/default.json": `{"units":{
-			"a":{"root":"//","entries":{"//":{"options":{"toolchain":"host"}}}},
-			"b":{"root":"//","entries":{"//":{"options":{"toolchain":"host"}}}}
+			"a":{"roots":["//"],"entries":{"//":{"options":{"toolchain":"host"}}}},
+			"b":{"roots":["//"],"entries":{"//":{"options":{"toolchain":"host"}}}}
 		}}`,
 		"build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"

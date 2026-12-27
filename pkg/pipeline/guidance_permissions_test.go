@@ -38,7 +38,7 @@ func guidanceSessionSpec(t *testing.T, ctx *RuntimeContext) config.SessionSpec {
 	if !ctx.ResolvedConfig.MultiUnit {
 		ctx.Config = ctx.ResolvedConfig.Units[0].Config
 	}
-	if err = Configure(ctx); err != nil {
+	if err = ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	return ctx.Workspace().SessionSpec(true)
@@ -183,7 +183,7 @@ func TestGuidanceToolBinding(t *testing.T) {
 			})
 			if multi {
 				ctx.Config.HasUnitsField = true
-				ctx.Config.Units = map[string]*config.UnitConfig{"main": {Root: "//app", Global: &config.GlobalConfig{Toolchain: "host"}}}
+				ctx.Config.Units = map[string]*config.UnitConfig{"main": {Roots: []string{"//app"}, Global: &config.GlobalConfig{Toolchain: "host"}}}
 			}
 			s := guidanceSession(t, ctx)
 			u := s.Active()

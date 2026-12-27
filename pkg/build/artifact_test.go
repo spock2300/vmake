@@ -10,11 +10,11 @@ import (
 func placementTestInfo(t *testing.T) *PkgInfo {
 	t.Helper()
 	root := t.TempDir()
-	return NewPkgInfo(api.PkgDirs{SourceDir: root, BuildDir: filepath.Join(root, "build"), InstallDir: filepath.Join(root, "stage")}, "")
+	return NewPkgInfo(api.PkgDirs{RecipeDir: root, BuildDir: filepath.Join(root, "build"), StagingDir: filepath.Join(root, "stage")}, "")
 }
 
 func TestArtifactPlacementForSharedTarget(t *testing.T) {
-	target := api.NewTargetRegistry().Target("app").SetKind(api.TargetShared).SetInstallDir("custom")
+	target := api.BindNewTestTarget("app").SetKind(api.TargetShared).SetInstallDir("custom")
 	info := placementTestInfo(t)
 	s := &Scheduler{packages: map[string]PackageSpec{"app": {Platform: api.Platform{OS: "windows"}, Info: info}}}
 	placement, err := s.placementFor(&BuildNode{PkgName: "app", Target: target}, info)
@@ -24,7 +24,7 @@ func TestArtifactPlacementForSharedTarget(t *testing.T) {
 	if want := filepath.Join(info.BuildDir, "libapp.dll"); placement.OutputPath != want {
 		t.Fatalf("output = %q, want %q", placement.OutputPath, want)
 	}
-	if placement.StageLibDir != filepath.Join(info.InstallDir, "lib") || placement.StageIncludeDir != filepath.Join(info.InstallDir, "include") {
+	if placement.StageLibDir != filepath.Join(info.StagingDir, "lib") || placement.StageIncludeDir != filepath.Join(info.StagingDir, "include") {
 		t.Fatalf("stage dirs = %q %q", placement.StageLibDir, placement.StageIncludeDir)
 	}
 	if placement.InstallSubdir != "custom" || placement.InstallName != "libapp.dll" {
@@ -39,7 +39,7 @@ func TestArtifactPlacementForSharedTarget(t *testing.T) {
 }
 
 func TestArtifactPlacementForObjectUsesKindDir(t *testing.T) {
-	target := api.NewTargetRegistry().Target("obj").SetKind(api.TargetObject)
+	target := api.BindNewTestTarget("obj").SetKind(api.TargetObject)
 	p, err := PlacementFor(target, placementTestInfo(t), "linux")
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestArtifactPlacementForObjectUsesKindDir(t *testing.T) {
 
 func TestArtifactPlacementPrebuiltSharedHasNoImportLibrary(t *testing.T) {
 	info := placementTestInfo(t)
-	target := api.NewTargetRegistry().Target("app").SetKind(api.TargetShared)
+	target := api.BindNewTestTarget("app").SetKind(api.TargetShared)
 	built, err := PlacementFor(target, info, "windows")
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +69,7 @@ func TestArtifactPlacementPrebuiltSharedHasNoImportLibrary(t *testing.T) {
 }
 
 func TestArtifactPlacementRequiresAnAbsoluteBuildDirectory(t *testing.T) {
-	target := api.NewTargetRegistry().Target("app").SetKind(api.TargetStatic)
+	target := api.BindNewTestTarget("app").SetKind(api.TargetStatic)
 	info := placementTestInfo(t)
 	placement, err := PlacementFor(target, info, "linux")
 	if err != nil {
@@ -85,7 +85,7 @@ func TestArtifactPlacementRequiresAnAbsoluteBuildDirectory(t *testing.T) {
 }
 
 func TestArtifactPlacementWithoutBuildDirReportsTheLayoutPlaceholder(t *testing.T) {
-	placement, err := PlacementFor(api.NewTargetRegistry().Target("app").SetKind(api.TargetStatic), NewPkgInfo(api.PkgDirs{SourceDir: t.TempDir()}, "k"), "linux")
+	placement, err := PlacementFor(api.BindNewTestTarget("app").SetKind(api.TargetStatic), NewPkgInfo(api.PkgDirs{RecipeDir: t.TempDir()}, "k"), "linux")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,17 +96,17 @@ func TestArtifactPlacementWithoutBuildDirReportsTheLayoutPlaceholder(t *testing.
 
 func TestArtifactPlacementStagedPathsDeriveFromInstallName(t *testing.T) {
 	info := placementTestInfo(t)
-	placement, err := PlacementFor(api.NewTargetRegistry().Target("app").SetKind(api.TargetShared), info, "windows")
+	placement, err := PlacementFor(api.BindNewTestTarget("app").SetKind(api.TargetShared), info, "windows")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(info.InstallDir, "lib", "libapp.dll"); placement.StagedLibPath() != want {
+	if want := filepath.Join(info.StagingDir, "lib", "libapp.dll"); placement.StagedLibPath() != want {
 		t.Fatalf("StagedLibPath = %q, want %q", placement.StagedLibPath(), want)
 	}
-	if want := filepath.Join(info.InstallDir, "lib", "libapp.dll.a"); placement.StagedImportLibPath() != want {
+	if want := filepath.Join(info.StagingDir, "lib", "libapp.dll.a"); placement.StagedImportLibPath() != want {
 		t.Fatalf("StagedImportLibPath = %q, want %q", placement.StagedImportLibPath(), want)
 	}
-	if want := filepath.Join(info.InstallDir, "include"); placement.StagedIncludeDir() != want {
+	if want := filepath.Join(info.StagingDir, "include"); placement.StagedIncludeDir() != want {
 		t.Fatalf("StagedIncludeDir = %q, want %q", placement.StagedIncludeDir(), want)
 	}
 	prefix := t.TempDir()

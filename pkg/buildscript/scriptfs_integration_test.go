@@ -50,7 +50,7 @@ func runBuildCallbackFromForeignCwd(t *testing.T, dir string) bool {
 	buildCallbackMu.Lock()
 	defer buildCallbackMu.Unlock()
 	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false}
-	pkg, err := LoadBuildScript(src)
+	pkg, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Errorf("LoadBuildScript %s: %v", dir, err)
 		return false
@@ -133,7 +133,7 @@ func Main(p *api.Package) {
 	}
 
 	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false}
-	if _, err := LoadBuildScript(src); err != nil {
+	if _, err := LoadBuildScript(&src, nil); err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
 	}
 }
@@ -150,7 +150,7 @@ func Main(p *api.Package){ opts:=Options{Chdir:"sub"}; c:=Custom{}; if opts.Chdi
 	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadBuildScript(Source{Name: "p", Path: path, Dir: dir, Remote: false}); err != nil {
+	if _, err := LoadBuildScript(&Source{Name: "p", Path: path, Dir: dir, Remote: false}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -177,7 +177,7 @@ func Main(p *api.Package) {
 		t.Fatal(err)
 	}
 	src := Source{Name: "p", Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false}
-	pkg, err := LoadBuildScript(src)
+	pkg, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
 	}
@@ -193,7 +193,7 @@ func TestScriptRelativeFileIONestedPackages(t *testing.T) {
 	dirA := writeScriptPackage(t, "pkgA")
 	dirB := writeScriptPackage(t, "pkgB")
 	load := func(name, dir string) *api.Package {
-		pkg, err := LoadBuildScript(Source{Name: name, Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false})
+		pkg, err := LoadBuildScript(&Source{Name: name, Path: filepath.Join(dir, "build.go"), Dir: dir, Remote: false}, nil)
 		if err != nil {
 			t.Fatalf("LoadBuildScript %s: %v", dir, err)
 		}

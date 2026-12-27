@@ -36,11 +36,12 @@ func TestCleanPackagesRemovesOnlyActiveBuildDirectory(t *testing.T) {
 	r.Graph().Order = []string{"//"}
 	r.Graph().Roots = []string{"//"}
 	ctx := &RuntimeContext{
+		WorkDir:  root,
 		Resolver: r, DepGraph: r.Graph(),
 		Config: &config.ConfigFile{Global: &config.GlobalConfig{Toolchain: "host"}},
 		Paths:  &pipeline.Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 	}
-	insp, err := pipeline.Inspect(ctx)
+	insp, err := pipeline.InspectWithOptions(ctx, pipeline.InspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func TestCleanPackagesRemovesOnlyActiveBuildDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := pipeline.CleanPackages([]pkgCleanEntry{{Dir: root, Name: "//"}}, ctx, false); err != nil {
+	if err := pipeline.RunCleanUnits(ctx, pipeline.CleanOptions{ProjectOpened: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(active); !os.IsNotExist(err) {
@@ -88,6 +89,7 @@ func TestCleanPackagesKeepsOtherConfigurationsWhenActiveMissing(t *testing.T) {
 	r.Graph().Order = []string{"//"}
 	r.Graph().Roots = []string{"//"}
 	ctx := &RuntimeContext{
+		WorkDir:  root,
 		Resolver: r, DepGraph: r.Graph(),
 		Config: &config.ConfigFile{Global: &config.GlobalConfig{Toolchain: "host"}},
 		Paths:  &pipeline.Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
@@ -99,7 +101,7 @@ func TestCleanPackagesKeepsOtherConfigurationsWhenActiveMissing(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(decoy, "artifact.o"), []byte("data"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := pipeline.CleanPackages([]pkgCleanEntry{{Dir: root, Name: "//"}}, ctx, false); err != nil {
+	if err := pipeline.RunCleanUnits(ctx, pipeline.CleanOptions{ProjectOpened: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(decoy); err != nil {
@@ -136,12 +138,13 @@ func TestCleanPackagesSkipsUnresolvedPackageToolchain(t *testing.T) {
 	r.Graph().Order = []string{"//", "//other"}
 	r.Graph().Roots = []string{"//"}
 	ctx := &RuntimeContext{
+		WorkDir:  root,
 		Resolver: r, DepGraph: r.Graph(),
 		Config: &config.ConfigFile{Global: &config.GlobalConfig{Toolchain: "host"}},
 		Paths:  &pipeline.Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 	}
 	config.SetEntry(ctx.Config, "//other", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: "clean-missing-toolchain"}})
-	if _, err := pipeline.Inspect(ctx); err == nil {
+	if _, err := pipeline.InspectWithOptions(ctx, pipeline.InspectOptions{}); err == nil {
 		t.Fatal("strict inspection accepted an unresolved package toolchain")
 	}
 	insp, err := pipeline.InspectWithOptions(ctx, pipeline.InspectOptions{SkipUnresolvedPackages: true})
@@ -162,7 +165,7 @@ func TestCleanPackagesSkipsUnresolvedPackageToolchain(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := pipeline.CleanPackages([]pkgCleanEntry{{Dir: root, Name: "//"}, {Dir: otherDir, Name: "//other"}}, ctx, false); err != nil {
+	if err := pipeline.RunCleanUnits(ctx, pipeline.CleanOptions{ProjectOpened: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(active); !os.IsNotExist(err) {
@@ -344,7 +347,7 @@ func TestRemainingBuildDirectoriesCountsOtherConfigurations(t *testing.T) {
 	r.Graph().Order = []string{"//app", "//extra"}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph()}
 	dirs := map[string]*api.PkgDirs{
-		"//app": {SourceDir: appDir, BuildDir: filepath.Join(appDir, "build", "0123456789abcdef")},
+		"//app": {RecipeDir: appDir, BuildDir: filepath.Join(appDir, "build", "0123456789abcdef")},
 	}
 	for _, dir := range []string{
 		filepath.Join(appDir, "build", "0123456789abcdef"),

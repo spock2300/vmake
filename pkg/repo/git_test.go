@@ -24,9 +24,6 @@ func TestManagedGitDoesNotReadEnclosingWorktree(t *testing.T) {
 	if tag, _ := DescribeTagContext(t.Context(), dir); tag != "" {
 		t.Errorf("missing worktree inherited tag %q", tag)
 	}
-	if got := GitRevParse(dir); got != "unknown" {
-		t.Errorf("missing worktree ref = %q", got)
-	}
 
 	other := writePatchableSource(t)
 	want := commitFile(t, other, "extra", "independent", "independent")

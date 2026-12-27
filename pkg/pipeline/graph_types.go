@@ -88,14 +88,6 @@ type DepsCheckReport struct {
 	Issues           []GraphIssue `json:"issues"`
 }
 
-// DeclaredTargets returns the targets declared for a package, if any.
-func (g *UnifiedGraph) DeclaredTargets(name string) map[string]*api.Target {
-	if g == nil {
-		return nil
-	}
-	return g.declaredTargets[name]
-}
-
 // BuildContext returns the declaration context of a package, which carries the
 // install items and sub-graph registrations that targets alone do not.
 func (g *UnifiedGraph) BuildContext(name string) (*api.BuildContext, bool) {
@@ -160,11 +152,6 @@ func (g *UnifiedGraph) Facts() GraphFacts {
 		TargetDeps:   g.TargetDeps,
 		Issues:       g.Issues,
 	}.clone()
-}
-
-// ResolvePackageRef canonicalizes a package reference made from fromPkg.
-func ResolvePackageRef(ctx *RuntimeContext, _ NeededSet, fromPkg, ref string) string {
-	return canonicalPkgRef(ctx, fromPkg, ref)
 }
 
 // GraphOptions selects what the unified graph computes. DeclareTargets runs the

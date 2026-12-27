@@ -30,7 +30,7 @@ func TestDependencyDispatchImplicitPlatform(t *testing.T) {
 				}
 			})
 			app.Pkg.AddRequiresBy(name, api.Case("other"), api.Default("//dep"))
-			if err := Configure(s.ctx); err != nil {
+			if err := ApplyConfigured(s.ctx); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := evalTopologicalConfig(s.ctx, []string{"//app"}, false); err != nil {
@@ -63,7 +63,7 @@ func TestFilterDependenciesSeesPackageGlobalOption(t *testing.T) {
 					SetDefault("chip-a").SetValues("chip-a", "chip-b")
 			})
 			app.Pkg.AddRequiresIf(api.Eq(api.ChipOptionName, "chip-b"), "//dep")
-			if err := Configure(s.ctx); err != nil {
+			if err := ApplyConfigured(s.ctx); err != nil {
 				t.Fatal(err)
 			}
 			if test.global != "" {
@@ -102,7 +102,7 @@ func TestFilterDependenciesSeesSharedDeclaredGlobalOption(t *testing.T) {
 	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
-	if err := Configure(s.ctx); err != nil {
+	if err := ApplyConfigured(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := evalTopologicalConfig(s.ctx, []string{"//app"}, false); err != nil {
@@ -133,7 +133,7 @@ func TestFilterDependenciesSeesSharedDeclaredGlobalOption(t *testing.T) {
 		t.Fatal(err)
 	}
 	s2.ctx.Config.Global.Options["sdcard"] = true
-	if err := Configure(s2.ctx); err != nil {
+	if err := ApplyConfigured(s2.ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := evalTopologicalConfig(s2.ctx, []string{"//app"}, false); err != nil {

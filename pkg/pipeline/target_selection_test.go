@@ -48,7 +48,7 @@ func selectionCrossUnitGraphs(t *testing.T) ([]string, map[string]*build.BuildGr
 			Phase:    api.BindPhaseBuild,
 			Name:     "//app",
 			Package:  appPkg,
-			Dirs:     api.PkgDirs{SourceDir: t.TempDir()},
+			Dirs:     api.PkgDirs{RecipeDir: t.TempDir()},
 			Platform: api.Platform{OS: "linux"},
 		},
 		Callbacks: api.BindBuildCallbacks{

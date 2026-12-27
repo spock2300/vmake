@@ -423,8 +423,8 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(project, "configs", "multi.json"), `{
   "version": "1",
   "units": {
-    "app": {"root": "//app", "global": {"toolchain": "host"}, "entries": {}},
-    "assets": {"root": "//assets", "global": {"toolchain": "host"}, "entries": {}}
+    "app": {"roots": ["//app"], "global": {"toolchain": "host"}, "entries": {}},
+    "assets": {"roots": ["//assets"], "global": {"toolchain": "host"}, "entries": {}}
   }
 }`)
 	writeReadinessExtension(t, state, "readyext2", map[string]toolchain.ToolchainDef{

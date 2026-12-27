@@ -94,7 +94,7 @@ func TestWhenSeesResolvedValues(t *testing.T) {
 		DepGraph: r.Graph(),
 		Config:   cfg,
 	}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	gotFlags := ctx.ruleGlobalFlags["//app"].CFlags

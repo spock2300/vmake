@@ -13,6 +13,7 @@ vmake_deps/
 /vmake
 /vmake-extensions/
 .opencode/
+.zcode/
 
 test_data/**/.gitignore
 test_data/*/go.mod

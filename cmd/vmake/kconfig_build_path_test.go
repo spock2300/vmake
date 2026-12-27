@@ -12,9 +12,9 @@ func TestSharedPackageBuildConfigIdentity(t *testing.T) {
 	writeCLIFiles(t, root, map[string]string{
 		"vmake.json": `{"roots":["//"]}`,
 		"configs/default.json": `{"version":"1","units":{
-			"alpha":{"root":"//","entries":{"//":{"kconfig":"CONFIG_MODE=\"a\"\n"}}},
-			"beta":{"root":"//","entries":{"//":{"kconfig":"CONFIG_MODE=\"b\"\n"}}},
-			"gamma":{"root":"//","entries":{"//":{"kconfig":"CONFIG_MODE=\"a\"\n"}}}
+			"alpha":{"roots":["//"],"entries":{"//":{"kconfig":"CONFIG_MODE=\"a\"\n"}}},
+			"beta":{"roots":["//"],"entries":{"//":{"kconfig":"CONFIG_MODE=\"b\"\n"}}},
+			"gamma":{"roots":["//"],"entries":{"//":{"kconfig":"CONFIG_MODE=\"a\"\n"}}}
 		}}`,
 		"Kconfig": "config MODE\n    string \"Mode\"\n",
 		"build.go": `package main
@@ -64,9 +64,9 @@ func TestKConfigDependencySeparatesConsumers(t *testing.T) {
 	writeCLIFiles(t, root, map[string]string{
 		"vmake.json": `{"roots":["//"]}`,
 		"configs/default.json": `{"version":"1","units":{
-			"alpha":{"root":"//","entries":{"//lib":{"kconfig":"CONFIG_MODE=1\n"}}},
-			"beta":{"root":"//","entries":{"//lib":{"kconfig":"CONFIG_MODE=2\n"}}},
-			"gamma":{"root":"//","entries":{"//lib":{"kconfig":"CONFIG_MODE=1\n"}}}
+			"alpha":{"roots":["//"],"entries":{"//lib":{"kconfig":"CONFIG_MODE=1\n"}}},
+			"beta":{"roots":["//"],"entries":{"//lib":{"kconfig":"CONFIG_MODE=2\n"}}},
+			"gamma":{"roots":["//"],"entries":{"//lib":{"kconfig":"CONFIG_MODE=1\n"}}}
 		}}`,
 		"lib/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"

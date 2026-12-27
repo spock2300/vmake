@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -31,12 +32,27 @@ func (app *cliApp) newManifestShowCmd() *cobra.Command {
 			fatalErr(err)
 
 			app.printf("VMake:     %s\n", mf.VMake)
-			app.printf("Toolchain: %s\n", mf.Toolchain)
-			app.printf("Optimization: %s\n", mf.Optimization)
-			app.printf("Debug info:   %v\n", mf.DebugInfo)
-			app.printf("Assertions:   %v\n", mf.Assertions)
+			if len(mf.Units) == 0 {
+				app.printf("Toolchain: %s\n", mf.Toolchain)
+				app.printf("Optimization: %s\n", mf.Optimization)
+				app.printf("Debug info:   %v\n", mf.DebugInfo)
+				app.printf("Assertions:   %v\n", mf.Assertions)
+			}
 			app.printf("Generated: %s\n", mf.Generated)
 			app.println()
+
+			if len(mf.Units) > 0 {
+				uw := tabwriter.NewWriter(app.stdout, 0, 0, 2, ' ', 0)
+				fmt.Fprintln(uw, "UNIT\tINSTALL\tTOOLCHAIN\tOPT\tDEBUG\tASSERT\tROOTS\tDEPENDS_ON")
+				for _, u := range mf.Units {
+					roots := cmp.Or(strings.Join(u.Roots, ","), "-")
+					deps := cmp.Or(strings.Join(u.DependsOn, ","), "-")
+					fmt.Fprintf(uw, "%s\t%v\t%s\t%s\t%v\t%v\t%s\t%s\n",
+						u.Name, u.Install, u.Toolchain, u.Optimization, u.DebugInfo, u.Assertions, roots, deps)
+				}
+				uw.Flush()
+				app.println()
+			}
 
 			if len(mf.Packages) == 0 {
 				app.println("No packages recorded.")
@@ -44,14 +60,23 @@ func (app *cliApp) newManifestShowCmd() *cobra.Command {
 			}
 
 			w := tabwriter.NewWriter(app.stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "NAME\tVERSION\tSOURCE\tREF\tURL/PATH")
+			if len(mf.Units) > 0 {
+				fmt.Fprintln(w, "NAME\tVERSION\tSOURCE\tUNITS\tREF\tURL/PATH")
+			} else {
+				fmt.Fprintln(w, "NAME\tVERSION\tSOURCE\tREF\tURL/PATH")
+			}
 			for _, p := range mf.Packages {
 				ref := p.Ref
 				urlOrPath := cmp.Or(p.LinkPath, p.Path, repo.RedactURL(p.URL))
 				if len(ref) > 12 {
 					ref = ref[:12] + "..."
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Version, p.Source, ref, urlOrPath)
+				if len(mf.Units) > 0 {
+					units := cmp.Or(strings.Join(p.Units, ","), "-")
+					fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", p.Name, p.Version, p.Source, units, ref, urlOrPath)
+				} else {
+					fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", p.Name, p.Version, p.Source, ref, urlOrPath)
+				}
 			}
 			w.Flush()
 		},

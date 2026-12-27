@@ -142,26 +142,26 @@ func Main(p *api.Package) {
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "boot":     { "root": "//boot", "install": false, "entries": { "//boot": { "options": { "rescue": true } } } },
-    "app":      { "root": "//app", "install": false, "entries": { "//shared_cfg": { "options": { "mode": "direct" } } } },
-    "firmware": { "root": "//firmware", "install": true }
+    "boot":     { "roots": ["//boot"], "install": false, "entries": { "//boot": { "options": { "rescue": true } } } },
+    "app":      { "roots": ["//app"], "install": false, "entries": { "//shared_cfg": { "options": { "mode": "direct" } } } },
+    "firmware": { "roots": ["//firmware"], "install": true }
   }
 }
 `,
 		"configs/bad_inactive_opt.json": `{
   "version": "1",
   "units": {
-    "boot":     { "root": "//boot", "install": false, "entries": { "//boot": { "options": { "typo_opt": true } } } },
-    "app":      { "root": "//app", "install": false, "entries": { "//shared_cfg": { "options": { "mode": "direct" } } } },
-    "firmware": { "root": "//firmware", "install": true }
+    "boot":     { "roots": ["//boot"], "install": false, "entries": { "//boot": { "options": { "typo_opt": true } } } },
+    "app":      { "roots": ["//app"], "install": false, "entries": { "//shared_cfg": { "options": { "mode": "direct" } } } },
+    "firmware": { "roots": ["//firmware"], "install": true }
   }
 }
 `,
 		"configs/no_delivery.json": `{
   "version": "1",
   "units": {
-    "boot": { "root": "//boot", "install": false },
-    "app":  { "root": "//app", "install": false }
+    "boot": { "roots": ["//boot"], "install": false },
+    "app":  { "roots": ["//app"], "install": false }
   }
 }
 `,
@@ -431,17 +431,17 @@ func Main(p *api.Package) {
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "boot":     { "root": "//boot", "install": false },
-    "app":      { "root": "//app", "install": false },
-    "firmware": { "root": "//firmware", "install": true }
+    "boot":     { "roots": ["//boot"], "install": false },
+    "app":      { "roots": ["//app"], "install": false },
+    "firmware": { "roots": ["//firmware"], "install": true }
   }
 }
 `,
 		"configs/two_unit.json": `{
   "version": "1",
   "units": {
-    "app":      { "root": "//app", "install": false },
-    "firmware": { "root": "//firmware", "install": true }
+    "app":      { "roots": ["//app"], "install": false },
+    "firmware": { "roots": ["//firmware"], "install": true }
   }
 }
 `,
@@ -659,8 +659,8 @@ func Main(p *api.Package) {
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "boot":     { "root": "//boot", "install": false },
-    "firmware": { "root": "//firmware", "install": true }
+    "boot":     { "roots": ["//boot"], "install": false },
+    "firmware": { "roots": ["//firmware"], "install": true }
   }
 }
 `,

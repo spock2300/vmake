@@ -99,14 +99,17 @@ func TestSearchProjectDirNearestBuildGoWins(t *testing.T) {
 	}
 }
 
-func TestSearchProjectDirChildBuildGoFallback(t *testing.T) {
+func TestSearchProjectDirChildBuildGoAloneIsNotProjectRoot(t *testing.T) {
 	setPathsTestVmakeDir(t)
 	dir := canonicalTempDir(t)
 	writePathsTestFile(t, filepath.Join(dir, "system", "build.go"), "package main\n")
 
-	got, ok := searchProjectDir(dir)
-	if !ok || got != dir {
-		t.Fatalf("searchProjectDir(root with child build.go) = %q, %v; want %q, true", got, ok, dir)
+	if got, ok := searchProjectDir(dir); ok {
+		t.Fatalf("searchProjectDir(dir with only child build.go) = %q, true; want false without vmake.json or .vmake", got)
+	}
+	writePathsTestFile(t, filepath.Join(dir, "vmake.json"), `{"roots":["//system"]}`)
+	if got, ok := searchProjectDir(dir); !ok || got != dir {
+		t.Fatalf("searchProjectDir(dir with vmake.json) = %q, %v; want %q, true", got, ok, dir)
 	}
 }
 

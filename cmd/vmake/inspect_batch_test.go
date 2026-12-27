@@ -94,8 +94,8 @@ func TestInspectBatchSingleEquivalenceAndOrdering(t *testing.T) {
 	writeExtensionFile(t, filepath.Join(project, "configs", "multi.json"), `{
   "version": "1",
   "units": {
-    "u1": {"root": "//", "entries": {"//": {"options": {"with_dep": true, "label": "u1"}}}},
-    "u2": {"root": "//dep", "entries": {"//dep": {"options": {"dep_mode": "slow"}}}}
+    "u1": {"roots": ["//"], "entries": {"//": {"options": {"with_dep": true, "label": "u1"}}}},
+    "u2": {"roots": ["//dep"], "entries": {"//dep": {"options": {"dep_mode": "slow"}}}}
   }
 }`)
 
@@ -663,8 +663,8 @@ func Main(ctx *plugin.Context) {
 	if want := filepath.Join(app.BuildDir, "manifest.json"); appTarget.NamedOutputs["manifest"] != want {
 		t.Fatalf("single inspect named output = %q, want %q", appTarget.NamedOutputs["manifest"], want)
 	}
-	if len(appTarget.Installs) != 1 || appTarget.Installs[0].Source != filepath.Join(app.BuildDir, "licenses", "NOTICE.txt") {
-		t.Fatalf("single inspect installs = %+v", appTarget.Installs)
+	if len(app.Installs) != 1 || app.Installs[0].Source != filepath.Join(app.BuildDir, "licenses", "NOTICE.txt") {
+		t.Fatalf("single inspect installs = %+v", app.Installs)
 	}
 	toolPkg := inspectPackageNamed(t, single.Data, "//tool")
 	if toolPkg.BuildDir == "" || toolPkg.BuildKey == "" {

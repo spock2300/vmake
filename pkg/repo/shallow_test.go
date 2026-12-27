@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -117,7 +118,7 @@ func TestListRemoteTags(t *testing.T) {
 	runGit(t, src, "tag", "v1.0.0")
 	runGit(t, src, "tag", "-a", "v2.0.0", "-m", "annotated")
 
-	tags, err := ListRemoteTags([]string{fileURL(t, src)})
+	tags, err := ListRemoteTagsContext(context.Background(), []string{fileURL(t, src)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestListRemoteTags(t *testing.T) {
 
 	// The first URL failing must fall back to the next one.
 	missing := filepath.Join(t.TempDir(), "missing.git")
-	tags, err = ListRemoteTags([]string{missing, fileURL(t, src)})
+	tags, err = ListRemoteTagsContext(context.Background(), []string{missing, fileURL(t, src)})
 	if err != nil {
 		t.Fatal(err)
 	}

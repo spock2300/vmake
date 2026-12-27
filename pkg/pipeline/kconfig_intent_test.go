@@ -28,7 +28,7 @@ func testKConfigClaim(t *testing.T, unit, pkg string, k *api.KConfigEntry, entry
 func TestKConfigConflictBlocksPublicationWithoutLosingEitherEdit(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	ctx.Config.HasUnitsField = true
-	ctx.Config.Units = map[string]*config.UnitConfig{"a": {Root: "//app"}, "b": {Root: "//app"}}
+	ctx.Config.Units = map[string]*config.UnitConfig{"a": {Roots: []string{"//app"}}, "b": {Roots: []string{"//app"}}}
 	r, err := config.ResolveProjectConfig(ctx.Paths.ProjectDir, "", ctx.Config)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestKConfigConflictBlocksPublicationWithoutLosingEitherEdit(t *testing.T) {
 func TestInactiveUnitKConfigDoesNotBlockSave(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	ctx.Config.HasUnitsField = true
-	ctx.Config.Units = map[string]*config.UnitConfig{"a": {Root: "//app"}, "b": {Root: "//dep"}}
+	ctx.Config.Units = map[string]*config.UnitConfig{"a": {Roots: []string{"//app"}}, "b": {Roots: []string{"//dep"}}}
 	r, err := config.ResolveProjectConfig(ctx.Paths.ProjectDir, "", ctx.Config)
 	if err != nil {
 		t.Fatal(err)
@@ -136,7 +136,7 @@ func TestLocalGitPresetRunsInMaterializedSource(t *testing.T) {
 	config.SetEntry(ctx.Config, "//app", &config.EntryConfig{SelectedPreset: "board"})
 	dir := t.TempDir()
 	plan := kconfig.NewPlan()
-	if err := addUnitKConfigClaims(plan, "app", ctx, map[string]*api.PkgDirs{"//app": {SourceDir: dir}}, NeededSet{"//app": true}); err != nil {
+	if err := addUnitKConfigClaims(plan, "app", ctx, map[string]*api.PkgDirs{"//app": {RecipeDir: dir}}, NeededSet{"//app": true}); err != nil {
 		t.Fatal(err)
 	}
 	var claim *kconfig.Claim

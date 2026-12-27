@@ -16,7 +16,7 @@ type PackageSpec struct {
 	Layout                  *PackageLayout
 	Info                    *PkgInfo
 	BuildCtx                *api.BuildContext
-	SrcCodeDir              string
+	SourceDir               string
 	WorkspaceDir            string
 	Toolchain               *toolchain.Toolchain
 	Platform                api.Platform
@@ -25,23 +25,23 @@ type PackageSpec struct {
 	DefaultVisibilityHidden bool
 }
 
-func (p PackageSpec) sourceDir() string {
+func (p PackageSpec) recipeDir() string {
 	if p.Info != nil {
-		return p.Info.SourceDir
+		return p.Info.RecipeDir
 	}
 	return ""
 }
 
 func (p PackageSpec) publishSourceDir() string {
-	if p.SrcCodeDir != "" {
-		return p.SrcCodeDir
+	if p.SourceDir != "" {
+		return p.SourceDir
 	}
-	return p.sourceDir()
+	return p.recipeDir()
 }
 
 func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defaultPlatform api.Platform) PackageSpec {
 	if spec.Info == nil {
-		if spec.Layout != nil && (spec.Layout.Dirs.SourceDir != "" || spec.Layout.Ready || spec.Layout.BuildKey != "") {
+		if spec.Layout != nil && (spec.Layout.Dirs.RecipeDir != "" || spec.Layout.Ready || spec.Layout.BuildKey != "") {
 			spec.Info = spec.Layout.PkgInfo()
 		} else {
 			var ctxRecipe, ctxSource, pkgRecipe string
@@ -52,18 +52,18 @@ func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defa
 				pkgRecipe = spec.Pkg.RecipeDir()
 			}
 			if dir := cmp.Or(spec.WorkspaceDir, ctxRecipe, ctxSource, pkgRecipe); dir != "" {
-				spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir}}
+				spec.Info = &PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: dir}}
 			}
 		}
 	}
-	if spec.SrcCodeDir == "" && spec.BuildCtx != nil {
+	if spec.SourceDir == "" && spec.BuildCtx != nil {
 		if srcDir := spec.BuildCtx.SourceDir(); srcDir != "" && srcDir != spec.BuildCtx.RecipeDir() {
-			spec.SrcCodeDir = srcDir
+			spec.SourceDir = srcDir
 		}
 	}
 	if spec.Info != nil && spec.BuildCtx != nil && api.BindBuildContextHasExplicitStagingDir(spec.BuildCtx) {
 		if stagingDir := spec.BuildCtx.StagingDir(); stagingDir != "" {
-			spec.Info.InstallDir = stagingDir
+			spec.Info.StagingDir = stagingDir
 		}
 	}
 	if spec.Platform.OS == "" && spec.Platform.Triple == "" {

@@ -27,8 +27,6 @@ them too.`,
 	return cmd
 }
 
-type pkgCleanEntry = pipeline.PkgCleanEntry
-
 func (app *cliApp) runClean(cleanAll bool) {
 	app.commandStorageLocks()
 	ctx, ok := app.openCleanProject(cleanAll)
@@ -38,5 +36,9 @@ func (app *cliApp) runClean(cleanAll bool) {
 	if ok || cleanAll {
 		fatalErr(buildreport.InvalidateReports(app.findProjectDir()))
 	}
-	fatalErr(pipeline.RunCleanUnits(ctx, ok, cleanAll, append([]string(nil), app.currentCommandSession().units...)))
+	fatalErr(pipeline.RunCleanUnits(ctx, pipeline.CleanOptions{
+		ProjectOpened: ok,
+		CleanAll:      cleanAll,
+		Units:         append([]string(nil), app.currentCommandSession().units...),
+	}))
 }

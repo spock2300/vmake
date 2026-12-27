@@ -166,7 +166,7 @@ int main(void) { return calc_val() == 27 ? 0 : 1; }
 		if err := Require(ctx); err != nil {
 			t.Fatalf("Require: %v", err)
 		}
-		if err := Configure(ctx); err != nil {
+		if err := ApplyConfigured(ctx); err != nil {
 			t.Fatalf("Configure: %v", err)
 		}
 		return ctx
@@ -205,8 +205,8 @@ int main(void) { return calc_val() == 27 ? 0 : 1; }
 	if !ok {
 		t.Fatal("missing facts for selforg/sdk/internal/calc")
 	}
-	if !strings.HasSuffix(calcFacts.SrcDir, "src") || calcFacts.PackageDir == "" {
-		t.Fatalf("calc facts = %+v, want PackageDir and materialized SrcDir", calcFacts)
+	if !strings.HasSuffix(calcFacts.SourceDir, "src") || calcFacts.RecipeDir == "" {
+		t.Fatalf("calc facts = %+v, want RecipeDir and materialized SourceDir", calcFacts)
 	}
 	ctx.Resolver.Close()
 

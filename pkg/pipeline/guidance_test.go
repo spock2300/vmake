@@ -22,7 +22,7 @@ func guidanceFixture(t *testing.T, declare func(*api.Package, *api.Package)) *co
 	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
-	if err := Configure(s.ctx); err != nil {
+	if err := ApplyConfigured(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 	return s.ctx.Workspace().InteractiveSession()
@@ -89,7 +89,7 @@ func TestGuidanceUndoPerUnit(t *testing.T) {
 	app := ctx.DepGraph.Packages["//app"]
 	app.Deps = []string{"//dep"}
 	alternatives(app.Pkg, ctx.DepGraph.Packages["//dep"].Pkg)
-	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Root: "//app"}, "two": {Root: "//app"}}}
+	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"one": {Roots: []string{"//app"}}, "two": {Roots: []string{"//app"}}}}
 	s := guidanceSession(t, ctx)
 	for _, u := range s.Scopes() {
 		a, err := u.Analyze(t.Context(), "//dep", true)
@@ -155,7 +155,7 @@ func TestGuidanceAcrossInactiveAncestor(t *testing.T) {
 	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
-	if err := Configure(s.ctx); err != nil {
+	if err := ApplyConfigured(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 	u := s.ctx.Workspace().InteractiveSession().Active()

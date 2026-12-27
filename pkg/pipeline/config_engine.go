@@ -129,10 +129,6 @@ func evalDisplayEffectiveConfig(ctx *RuntimeContext) *config.EffectiveConfig {
 	return ctx.Values()
 }
 
-func (ctx *RuntimeContext) EffectiveConfig() *config.EffectiveConfig {
-	return ctx.Values()
-}
-
 func isExplicitInUnitContext(targetCtx *RuntimeContext, pkgName, option string) bool {
 	if targetCtx == nil {
 		return false
@@ -173,7 +169,7 @@ func collectNodeConfigureDeps(
 	opts := mergedPackageAndGlobalOptions(pkgOpts, ec.VisibleGlobalOptions(name))
 	srcDir := ""
 	if d := pkgDirs[name]; d != nil {
-		srcDir = d.SourceDir
+		srcDir = d.RecipeDir
 	}
 
 	var reqUnits []string
@@ -278,12 +274,12 @@ func collectNodeConfigureDeps(
 	}
 	platform, _ := ec.PackagePlatformWithBase(name, globalValues)
 	phaseFacts, err := ctx.packagePhaseFacts(packagePhaseFactsInput{
-		Phase:      api.BindPhaseConfigureDeps,
-		Name:       name,
-		Node:       node,
-		Dirs:       api.PkgDirs{SourceDir: srcDir},
-		SrcCodeDir: packageSourceTree(ctx, name, node),
-		Platform:   platform,
+		Phase:     api.BindPhaseConfigureDeps,
+		Name:      name,
+		Node:      node,
+		Dirs:      api.PkgDirs{RecipeDir: srcDir},
+		SourceDir: packageSourceTree(ctx, name, node),
+		Platform:  platform,
 	})
 	if err != nil {
 		return nil, nil, nil, err

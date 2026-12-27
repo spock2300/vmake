@@ -161,7 +161,7 @@ func TestStagesHandoff(t *testing.T) {
 			t.Fatalf("%s: layout = %+v, want a ready build key", name, layout)
 		}
 		dirs := src.pkgDirs[name]
-		if dirs == nil || dirs.SourceDir != layout.Dirs.SourceDir {
+		if dirs == nil || dirs.RecipeDir != layout.Dirs.RecipeDir {
 			t.Fatalf("%s: pkgDirs = %+v, layout dirs = %+v", name, dirs, layout.Dirs)
 		}
 	}

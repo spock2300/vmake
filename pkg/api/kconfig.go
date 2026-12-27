@@ -14,7 +14,6 @@ import (
 const defaultShellTimeout = 30 * time.Second
 
 type Diagnostic struct {
-	NodeID  string
 	Message string
 }
 

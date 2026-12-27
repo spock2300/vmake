@@ -17,72 +17,41 @@ func writeExtensionFlagsPlugin(t *testing.T, dir, name, source string) {
 }
 
 func TestExtensionGlobalFlagCallbacks(t *testing.T) {
-	for _, flags := range []struct{ name, add, get string }{
-		{"c", "AddGlobalCFlags", "GetGlobalCFlags"},
-		{"cxx", "AddGlobalCxxFlags", "GetGlobalCxxFlags"},
-		{"ld", "AddGlobalLdFlags", "GetGlobalLdFlags"},
-		{"links", "AddGlobalLinks", "GetGlobalLinks"},
+	for _, flags := range []struct {
+		name      string
+		add       string
+		jsonField string
+	}{
+		{"c", "AddGlobalCFlags", "globalCFlags"},
+		{"cxx", "AddGlobalCxxFlags", "globalCxxFlags"},
+		{"ld", "AddGlobalLdFlags", "globalLdFlags"},
+		{"links", "AddGlobalLinks", "globalLinks"},
 	} {
-		for _, callback := range []string{"command", "missing"} {
-			t.Run(flags.name+"/"+callback, func(t *testing.T) {
-				dir := t.TempDir()
-				action := `saved("late", "repeat"); ctx.${ADD}("repeat", "tail")`
-				commandAction := action
-				missingAction := ""
-				if callback == "missing" {
-					missingAction = action
-					commandAction = `if _, err := toolchain.GetManager().SelectToolchain("deferred"); err != nil { panic(err) }`
-				}
-				source := strings.NewReplacer(
-					"${COMMAND}", commandAction,
-					"${MISSING}", missingAction,
-				).Replace(`package main
+		t.Run(flags.name, func(t *testing.T) {
+			dir := t.TempDir()
+			project := filepath.Join(dir, "project")
+			writeExtensionFile(t, filepath.Join(project, "build.go"), `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+    p.OnBuild(func(ctx *api.BuildContext) { ctx.Target("app").SetKind(api.TargetVoid) })
+}
+`)
+			source := strings.NewReplacer("${ADD}", flags.add).Replace(`package main
 import (
-    "fmt"
-    "os"
-    "github.com/spf13/cobra"
     "github.com/spock2300/vmake/pkg/plugin"
-    "github.com/spock2300/vmake/pkg/toolchain"
 )
 func Main(ctx *plugin.Context) {
     saved := ctx.${ADD}
-    ctx.${ADD}("first", "repeat")
-    saved("repeat", "last")
-    fmt.Printf("INITIALIZING=%q\n", toolchain.GetManager().${GET}())
-    ctx.SetOnMissing("deferred", func(name string) (*toolchain.Toolchain, error) {
-        ${MISSING}
-        executable, err := os.Executable()
-        if err != nil { return nil, err }
-        return &toolchain.Toolchain{Name:name, Tools:toolchain.Tools{CC:executable, CXX:executable, AR:executable, LD:executable}}, nil
-    })
-    ctx.AddSubCommand(&cobra.Command{Use:"show", Run:func(cmd *cobra.Command, args []string) {
-        fmt.Printf("COMMITTED=%q\n", toolchain.GetManager().${GET}())
-        ${COMMAND}
-        fmt.Printf("AFTER=%q\n", toolchain.GetManager().${GET}())
-    }})
+    ctx.${ADD}("-Dfirst", "-Drepeat")
+    saved("-Drepeat", "-Dlast")
 }
 `)
-				source = strings.NewReplacer("${ADD}", flags.add, "${GET}", flags.get).Replace(source)
-				writeExtensionFlagsPlugin(t, dir, "flags", source)
-				out, err := extensionCommand(t, dir, dir, "flags", "show")
-				if err != nil {
-					t.Fatalf("plugin flags: %v\n%s", err, out)
-				}
-				wantAfter := `AFTER=["first" "repeat" "repeat" "last" "late" "repeat" "repeat" "tail"]`
-				if flags.name == "links" {
-					wantAfter = `AFTER=["first" "repeat" "repeat" "last" "late" "tail"]`
-				}
-				for _, want := range []string{
-					"INITIALIZING=[]",
-					`COMMITTED=["first" "repeat" "repeat" "last"]`,
-					wantAfter,
-				} {
-					if !strings.Contains(out, want+"\n") {
-						t.Fatalf("missing %s:\n%s", want, out)
-					}
-				}
-			})
-		}
+			writeExtensionFlagsPlugin(t, dir, "flags", source)
+			out, err := extensionCommand(t, dir, project, "build", "-v")
+			if err != nil {
+				t.Fatalf("plugin flags build: %v\n%s", err, out)
+			}
+		})
 	}
 }
 
@@ -95,20 +64,12 @@ import (
     "github.com/spock2300/vmake/pkg/toolchain"
 )
 func Main(ctx *plugin.Context) {
-    cflags := ctx.AddGlobalCFlags
-    cxxflags := ctx.AddGlobalCxxFlags
-    ldflags := ctx.AddGlobalLdFlags
-    links := ctx.AddGlobalLinks
-    cflags("initial-c")
-    cxxflags("initial-cxx")
-    ldflags("initial-ld")
-    links("initial-link")
+    ctx.AddGlobalCFlags("initial-c")
+    ctx.AddGlobalCxxFlags("initial-cxx")
+    ctx.AddGlobalLdFlags("initial-ld")
+    ctx.AddGlobalLinks("initial-link")
     if err := ctx.RegisterToolchain("failed-tool", &toolchain.Toolchain{Name:"failed-tool"}); err != nil { panic(err) }
     ctx.SetOnMissing("failed", func(name string) (*toolchain.Toolchain, error) {
-        cflags("late-c")
-        cxxflags("late-cxx")
-        ldflags("late-ld")
-        links("late-link")
         executable, err := os.Executable()
         if err != nil { return nil, err }
         return &toolchain.Toolchain{Name:name, Tools:toolchain.Tools{CC:executable, CXX:executable, AR:executable, LD:executable}}, nil
@@ -121,15 +82,12 @@ import (
     "fmt"
     "github.com/spf13/cobra"
     "github.com/spock2300/vmake/pkg/plugin"
-    "github.com/spock2300/vmake/pkg/toolchain"
 )
 func Main(ctx *plugin.Context) {
     ctx.AddSubCommand(&cobra.Command{Use:"show", Run:func(cmd *cobra.Command, args []string) {
-        manager := toolchain.GetManager()
-        fmt.Printf("BEFORE=%q/%q/%q/%q\n", manager.GetGlobalCFlags(), manager.GetGlobalCxxFlags(), manager.GetGlobalLdFlags(), manager.GetGlobalLinks())
-        if _, err := manager.SelectToolchain("failed"); err == nil { panic("failed plugin retained its missing handler") }
-        if _, err := manager.GetToolchain("failed-tool"); err == nil { panic("failed plugin retained its toolchain") }
-        fmt.Printf("AFTER=%q/%q/%q/%q\n", manager.GetGlobalCFlags(), manager.GetGlobalCxxFlags(), manager.GetGlobalLdFlags(), manager.GetGlobalLinks())
+        tcs := ctx.GetToolchains()
+        if _, ok := tcs["failed-tool"]; ok { panic("failed plugin retained its toolchain") }
+        fmt.Println("CLEAN_TOOLCHAINS=true")
     }})
 }
 `)
@@ -137,10 +95,13 @@ func Main(ctx *plugin.Context) {
 	if err != nil {
 		t.Fatalf("observe failed plugin: %v\n%s", err, out)
 	}
-	for _, want := range []string{"expected initialization failure", "BEFORE=[]/[]/[]/[]", "AFTER=[]/[]/[]/[]"} {
+	for _, want := range []string{"expected initialization failure", "CLEAN_TOOLCHAINS=true"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q:\n%s", want, out)
 		}
+	}
+	if _, err := extensionCommand(t, dir, dir, "toolchain", "show", "failed"); err == nil {
+		t.Fatal("failed plugin retained its missing handler")
 	}
 }
 

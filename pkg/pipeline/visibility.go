@@ -109,11 +109,6 @@ func sortVisibilityViolations(vs []VisibilityViolation) {
 	})
 }
 
-func evaluateUnitVisibility(ctx *RuntimeContext, unitName string, needed NeededSet, targets map[string]map[string]*api.Target, includeTargets bool) []VisibilityViolation {
-	v, _ := evaluateUnitVisibilityE(ctx, unitName, needed, targets, includeTargets)
-	return v
-}
-
 func evaluateUnitVisibilityE(ctx *RuntimeContext, unitName string, needed NeededSet, targets map[string]map[string]*api.Target, includeTargets bool) ([]VisibilityViolation, error) {
 	policy := rootVisibilityPolicy(ctx)
 	if policy == nil || ctx == nil || ctx.DepGraph == nil {

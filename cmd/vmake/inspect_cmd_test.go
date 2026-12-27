@@ -392,8 +392,8 @@ func TestInspectProjectModel(t *testing.T) {
 	if app.InstallPath != "bin/app" {
 		t.Errorf("app installPath = %q, want bin/app", app.InstallPath)
 	}
-	if app.Installs != nil {
-		t.Errorf("app installs = %+v, want none", app.Installs)
+	if proj.Installs != nil {
+		t.Errorf("root package installs = %+v, want none", proj.Installs)
 	}
 	if !slices.Equal(app.Files, []string{"src/*.c"}) || !slices.Equal(app.Includes, []string{"include"}) ||
 		!slices.Equal(app.PublicIncludes, []string{"include"}) || !slices.Equal(app.Defines, []string{"APP_DEFINE=1"}) ||
@@ -873,6 +873,9 @@ func Main(p *api.Package) {
 		{Source: "config/app.conf", Dest: "etc/app.conf"},
 		{Source: "docs/readme.txt", Dest: "share/doc/readme.txt"},
 	}
+	if !slices.Equal(proj.Installs, wantInstalls) {
+		t.Errorf("package installs = %+v, want %+v", proj.Installs, wantInstalls)
+	}
 	for _, test := range []struct {
 		target      string
 		installPath string
@@ -888,9 +891,6 @@ func Main(p *api.Package) {
 		target := inspectTargetNamed(t, proj, test.target)
 		if target.InstallPath != test.installPath {
 			t.Errorf("%s installPath = %q, want %q", test.target, target.InstallPath, test.installPath)
-		}
-		if !slices.Equal(target.Installs, wantInstalls) {
-			t.Errorf("%s installs = %+v, want the package-level entries", test.target, target.Installs)
 		}
 	}
 	fw := inspectTargetNamed(t, proj, "fw")
@@ -1421,8 +1421,8 @@ func Main(p *api.Package) {
 		t.Fatalf("remote package = %+v", demo)
 	}
 	wantWrapperDir := filepath.Join(repoDir, "packages", "d", "demo")
-	if filepath.Clean(demo.PackageDir) != filepath.Clean(wantWrapperDir) {
-		t.Fatalf("registry packageDir = %q, want recipe dir %q", demo.PackageDir, wantWrapperDir)
+	if filepath.Clean(demo.RecipeDir) != filepath.Clean(wantWrapperDir) {
+		t.Fatalf("registry recipeDir = %q, want recipe dir %q", demo.RecipeDir, wantWrapperDir)
 	}
 	if _, err := os.Stat(filepath.Join(project, ".vmake_deps")); !os.IsNotExist(err) {
 		t.Fatalf("inspect materialized the remote source tree: %v", err)
@@ -1557,7 +1557,7 @@ func TestInspectFixtures(t *testing.T) {
 				t.Fatalf("inspect exit = %d, stderr = %q", code, stderr)
 			}
 			envelope := decodeInspectEnvelope(t, stdout)
-			if envelope.SchemaVersion != 1 || envelope.Command != "inspect" || envelope.Status != "ok" || envelope.Data == nil {
+			if envelope.SchemaVersion != inspectSchemaVersion || envelope.Command != "inspect" || envelope.Status != "ok" || envelope.Data == nil {
 				t.Fatalf("envelope = %+v", envelope)
 			}
 			checkInspectWarnings(t, envelope, stderr)
@@ -1802,7 +1802,7 @@ func Main(p *api.Package) {
 	}
 }
 
-func TestInspectExposesPackageDirSrcDirAndInternalOption(t *testing.T) {
+func TestInspectExposesRecipeDirSourceDirAndInternalOption(t *testing.T) {
 	project := filepath.Join(canonicalTempDir(t), "proj")
 	writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{"roots": ["//"]}`)
 	writeExtensionFile(t, filepath.Join(project, "sub", "v.c"), "int v(void) { return 1; }\n")
@@ -1838,11 +1838,11 @@ func Main(p *api.Package) {
 	}
 	vp := inspectPackageNamed(t, data, "//sub")
 	wantDir := filepath.Join(project, "sub")
-	if filepath.Clean(vp.PackageDir) != filepath.Clean(wantDir) {
-		t.Errorf("packageDir = %q, want %q", vp.PackageDir, wantDir)
+	if filepath.Clean(vp.RecipeDir) != filepath.Clean(wantDir) {
+		t.Errorf("recipeDir = %q, want %q", vp.RecipeDir, wantDir)
 	}
-	if filepath.Clean(vp.SrcDir) != filepath.Clean(wantDir) {
-		t.Errorf("srcDir = %q, want %q", vp.SrcDir, wantDir)
+	if filepath.Clean(vp.SourceDir) != filepath.Clean(wantDir) {
+		t.Errorf("sourceDir = %q, want %q", vp.SourceDir, wantDir)
 	}
 	secretDef, ok := vp.OptionDefs["secret"]
 	if !ok || !secretDef.Internal {
@@ -1958,8 +1958,8 @@ func Main(p *api.Package) {
 		t.Fatalf("inspect failed (code=%d) stderr=%q\n%s", code, stderr, stdout)
 	}
 	env := decodeInspectEnvelope(t, stdout)
-	if env.SchemaVersion != 1 {
-		t.Fatalf("schemaVersion = %d, want 1", env.SchemaVersion)
+	if env.SchemaVersion != inspectSchemaVersion {
+		t.Fatalf("schemaVersion = %d, want %d", env.SchemaVersion, inspectSchemaVersion)
 	}
 	data := env.Data
 	if data == nil {
@@ -2108,7 +2108,7 @@ func Main(p *api.Package) {
   "version": "1",
   "units": {
     "app": {
-      "root": "//app",
+      "roots": ["//app"],
       "entries": {
         "//app": { "options": { "http": true } },
         "//policy": { "options": { "slot": "b" } }
@@ -2175,7 +2175,7 @@ func Main(p *api.Package) {
 	}
 
 	writeCLIFiles(t, project, map[string]string{
-		"configs/base.json": `{"version":"1","root":"//app","entries":{"//policy":{"options":{"slot":"a"}}}}`,
+		"configs/base.json": `{"version":"1","roots":["//app"],"entries":{"//policy":{"options":{"slot":"a"}}}}`,
 		"configs/default.json": `{
   "version": "1",
   "units": {

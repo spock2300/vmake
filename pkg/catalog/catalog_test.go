@@ -15,18 +15,19 @@ import (
 func TestBuildPackageSourceUsesCachedNativeSrcDirAsModuleRoot(t *testing.T) {
 	depsDir := t.TempDir()
 	srcDir := filepath.Join(depsDir, "native", "libfoo", "src")
-	if err := os.MkdirAll(srcDir, 0755); err != nil {
+	memberDir := filepath.Join(srcDir, "sub")
+	if err := os.MkdirAll(memberDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(srcDir, "go.mod"), []byte("module example.com/libfoo\n\ngo 1.26\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(srcDir, "vmake.json"), []byte(`{"script":{"module":"example.com/libfoo"}}`+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	buildGo := filepath.Join(srcDir, "build.go")
+	buildGo := filepath.Join(memberDir, "build.go")
 	if err := os.WriteFile(buildGo, []byte("package main\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	src, err := BuildPackageSource(nil, "native", "libfoo", buildGo, "deadbeef", true, false)
+	src, err := BuildPackageSource(nil, "native", "libfoo/sub", buildGo, srcDir, "deadbeef", true, false)
 	if err != nil {
 		t.Fatalf("BuildPackageSource: %v", err)
 	}
@@ -47,15 +48,6 @@ func TestEnvLoadScriptPrefersInjectedLoader(t *testing.T) {
 	}
 	if !called || pkg == nil {
 		t.Fatalf("injected loader was not used: called=%v pkg=%v", called, pkg)
-	}
-}
-
-func TestCatalogScriptUsesTheInjectedLoader(t *testing.T) {
-	c := Open(Env{LoadScript: func(buildscript.Source) (*api.Package, error) {
-		return nil, errors.New("interpretation failed")
-	}})
-	if _, err := c.Script(buildscript.Source{}); err == nil {
-		t.Fatal("Catalog.Script swallowed the loader error")
 	}
 }
 
@@ -239,9 +231,40 @@ func TestSortedPackageVersions(t *testing.T) {
 }
 
 func TestAddRequiresSnippet(t *testing.T) {
-	for _, version := range []string{"1.3.1", "v2.0.0", "latest", ""} {
-		if got := AddRequiresSnippet("official", "zlib", version); got != `p.AddRequires("official/zlib")` {
-			t.Errorf("version %q: %q, want %q", version, got, `p.AddRequires("official/zlib")`)
-		}
+	if got := AddRequiresSnippet("official", "zlib"); got != `p.AddRequires("official/zlib")` {
+		t.Errorf("got %q, want %q", got, `p.AddRequires("official/zlib")`)
+	}
+}
+
+func TestNativeManifestOnlyContainerSearchAndShow(t *testing.T) {
+	project := t.TempDir()
+	treeRoot := filepath.Join(project, ".vmake_deps", "src", "native", "sdk")
+	srcDir := filepath.Join(treeRoot, "src")
+	if err := os.MkdirAll(srcDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(srcDir, "vmake.json"), []byte(`{"roots":["//hal"],"modules":{"official/zlib":">=1.2.0"}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(treeRoot, "state.json"), []byte(`{"version":"2.1.0","commit":"0123456789abcdef0123456789abcdef01234567"}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	repo := newFakeRegistry(t, true)
+	repo.exists["native"] = true
+	repo.native["native"] = true
+	cat := Open(fakeEnv(repo, project))
+	entries, warnings := cat.Search("native", SearchOptions{Details: true}, nil)
+	if len(warnings) != 0 {
+		t.Fatalf("warnings = %v", warnings)
+	}
+	if len(entries) != 1 || entries[0].Name != "sdk" || entries[0].Latest != "2.1.0" {
+		t.Fatalf("entries = %+v", entries)
+	}
+	res, isUsage, err := cat.Show("native", "sdk", "")
+	if err != nil || isUsage {
+		t.Fatalf("Show: err=%v usage=%v", err, isUsage)
+	}
+	if res.Latest != "2.1.0" || !strings.HasSuffix(res.Path, "vmake.json") || len(res.Requires) != 1 || res.Requires[0] != "official/zlib" {
+		t.Fatalf("Show result = %+v", res)
 	}
 }

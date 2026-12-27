@@ -105,7 +105,7 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		if err != nil {
 			return "", err
 		}
-		if depPkg.InstallDir != "" && depPkg.BuildDir == "" {
+		if depPkg.StagingDir != "" && depPkg.BuildDir == "" {
 			if depPlacement.ImportLib != "" {
 				return depPlacement.StagedImportLibPath(), nil
 			}
@@ -131,13 +131,13 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 			return nil, err
 		}
 		if depNode.Target.Kind() == api.TargetVoid {
-			if depPkg.InstallDir != "" {
+			if depPkg.StagingDir != "" {
 				if libs := depNode.Target.ProvidedLibs(); len(libs) > 0 {
 					for _, lib := range libs {
-						addProvidedLib(depPkg.InstallDir, lib, true)
+						addProvidedLib(depPkg.StagingDir, lib, true)
 					}
 				} else {
-					addProvidedLib(depPkg.InstallDir, depNode.Target.Name(), false)
+					addProvidedLib(depPkg.StagingDir, depNode.Target.Name(), false)
 				}
 			}
 			continue
@@ -151,7 +151,7 @@ func (s *Scheduler) collectDepArtifacts(node *BuildNode) (*depResolveResult, err
 		appendUnique(&result.artifacts, seenArtifacts, depOutput)
 		for _, lib := range depNode.Target.ProvidedLibs() {
 			if lib != depNode.Target.Name() {
-				addProvidedLib(depPkg.InstallDir, lib, true)
+				addProvidedLib(depPkg.StagingDir, lib, true)
 			}
 		}
 	}
@@ -233,7 +233,7 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 	resolved.DepArtifacts = deps.artifacts
 	resolved.ObjectInputs = deps.objectInputs
 	s.auditorFor().populateHeaderBoundaries(node, resolved)
-	if err := s.auditorFor().checkTargetDeclaredPaths(resolved, pkgInfo.SourceDir, buildDir); err != nil {
+	if err := s.auditorFor().checkTargetDeclaredPaths(resolved, pkgInfo.RecipeDir, buildDir); err != nil {
 		return nil, err
 	}
 
@@ -338,7 +338,7 @@ func matchTargetSourceFiles(target *api.Target, sourceDir, buildDir string, igno
 }
 
 func targetSourceFiles(target *api.Target, info *PkgInfo) ([]string, error) {
-	return matchTargetSourceFiles(target, info.SourceDir, info.EffectiveBuildDir(), false)
+	return matchTargetSourceFiles(target, info.RecipeDir, info.EffectiveBuildDir(), false)
 }
 
 func targetFilename(kind api.TargetKind, name, targetOS string) string {

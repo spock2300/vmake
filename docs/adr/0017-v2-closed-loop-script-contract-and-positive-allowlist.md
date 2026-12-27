@@ -1,7 +1,7 @@
 # ADR-0017: VMake 2.0 五阶段闭环脚本契约与正向符号白名单
 
 - **Status:** Accepted
-- **Refines:** [ADR-0007](0007-phase-scoped-script-contexts.md), [ADR-0008](0008-orthogonal-recipe-and-source-store.md), [ADR-0009](0009-pure-target-declaration-and-infallible-audit-graph.md), [ADR-0012](0012-artifact-consistency-and-declaration-purity.md)
+- **Refines:** [ADR-0007](0007-immutable-package-def-and-context-methods.md), [ADR-0008](0008-orthogonal-recipe-and-source-store.md), [ADR-0009](0009-pure-declarative-onbuild.md), [ADR-0012](0012-artifact-consistency-and-declaration-purity.md)
 - **Supersedes:** DD-34（1.x 脚本 API 只增不改冻结）
 
 ## 背景
@@ -23,7 +23,7 @@
 3. **正向 Yaegi 符号白名单与工具链包卸载**：
    - `pkg/api/yaegi_symbols.go` 收敛为 59 项正向导出符号白名单，配合 `pkg/api/script_methods.go` 的 `scriptMethodAllowlist` 锁死全部可见方法；宿主专用接线与测试构造统一收归不进入 Yaegi 的 `api.Bind*`，并退役 `KConfigTree`/`SetTree`/`OnEval`/`OnLoad` 脚本回调模式、`api.SourceOrigin`（由 `Remote bool` 替代）与 `api.InstalledPackage`（由 `InstalledVersions` 替代）。
    - 构建脚本与 `script.module` 辅助包彻底卸载 `github.com/spock2300/vmake/pkg/toolchain`（导入即在静态扫描阶段拒绝）；`pkg/toolchain` 仅对扩展插件通过 `toolchain.PluginYaegiSymbols()` 开放，并在 `plugin.Context` 新增 `AddGlobalLinks`。
-   - `vmake doctor` 静态扫描工程 `build.go` 与 `vmake.json` `script.exports` Go 辅助包目录，精确报告残留的 1.x 选择器与 `pkg/toolchain` 导入。
+   - `vmake doctor` 在 2.0 迁移窗口期曾提供 1.x AST 迁移扫描，并在全量收敛完成后退役，仅保留当前宿主环境、清单与规范声明诊断。
 
 ## 备选方案与后果
 

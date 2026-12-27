@@ -22,27 +22,34 @@ type PkgCleanEntry struct {
 	Name string
 }
 
+type CleanOptions struct {
+	ProjectOpened       bool
+	CleanAll            bool
+	Units               []string
+	KeepCompileDatabase bool
+}
+
 // RunCleanUnits runs clean with optional --unit filtering (non-expanding: cleans
 // only the explicitly named units without expanding upstream DAG dependencies).
-func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []string) error {
+func RunCleanUnits(ctx *RuntimeContext, opts CleanOptions) error {
 	if ctx != nil {
 		if err := kconfig.CheckRecovery(ctx.WorkDir); err != nil {
 			return err
 		}
 	}
-	if !projectOpened && !cleanAll {
+	if !opts.ProjectOpened && !opts.CleanAll {
 		return fmt.Errorf("project configuration is unavailable; run 'vmake clean --all' or 'vmake distclean' to remove every build directory")
 	}
-	if len(units) > 0 && cleanAll {
+	if len(opts.Units) > 0 && opts.CleanAll {
 		return fmt.Errorf("--unit cannot be combined with --all")
 	}
 	isMulti := ctx != nil && ctx.ResolvedConfig != nil && ctx.ResolvedConfig.MultiUnit
-	if !isMulti && len(units) > 0 {
+	if !isMulti && len(opts.Units) > 0 {
 		return ErrUnitFilterSingleUnit
 	}
 
-	if cleanAll {
-		if projectOpened {
+	if opts.CleanAll {
+		if opts.ProjectOpened {
 			vlog.Info("")
 			vlog.Info("Executing OnClean...")
 			if err := ExecuteCleanHooks(ctx, false, true, false); err != nil {
@@ -52,7 +59,9 @@ func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []st
 		if err := CleanAllPackages(ctx); err != nil {
 			return err
 		}
-		RemoveStaleCompileDatabase(ctx)
+		if !opts.KeepCompileDatabase {
+			RemoveStaleCompileDatabase(ctx)
+		}
 		return nil
 	}
 
@@ -66,13 +75,13 @@ func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []st
 	} else {
 		resolved := ctx.ResolvedConfig
 		targetNames := resolved.UnitOrder
-		if len(units) > 0 {
-			for _, u := range units {
+		if len(opts.Units) > 0 {
+			for _, u := range opts.Units {
 				if _, ok := resolved.UnitMap[u]; !ok {
 					return fmt.Errorf("unknown build unit %q (available: %s)", u, strings.Join(resolved.UnitOrder, ", "))
 				}
 			}
-			targetNames = dedupeStrings(units)
+			targetNames = dedupeStrings(opts.Units)
 		}
 		_, unitsByName, _, err := ctx.Workspace().prepareUnitContexts(EvaluateOptions{
 			Resolved:       resolved,
@@ -84,7 +93,7 @@ func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []st
 		targets = make([]cleanUnit, 0, len(targetNames))
 		for _, uName := range targetNames {
 			uCtx := unitsByName[uName]
-			if err := Configure(uCtx); err != nil {
+			if err := ApplyConfigured(uCtx); err != nil {
 				return fmt.Errorf("unit %q: %w", uName, err)
 			}
 			targets = append(targets, cleanUnit{name: uName, ctx: uCtx})
@@ -136,20 +145,18 @@ func RunCleanUnits(ctx *RuntimeContext, projectOpened, cleanAll bool, units []st
 		}
 	}
 
-	RemoveStaleCompileDatabase(ctx)
-	dirFn := func(name string) *api.PkgDirs { return pkgDirsAll[name] }
-	if !isMulti && singleInsp != nil {
-		dirFn = PackageDirsOf(singleInsp)
-	}
-	if remaining := RemainingBuildDirectories(ctx, dirFn); remaining > 0 {
-		vlog.Info("Note: %d build director(ies) for other configurations remain; use 'vmake clean --all' or 'vmake distclean' to remove them.", remaining)
+	if !opts.KeepCompileDatabase {
+		RemoveStaleCompileDatabase(ctx)
+		dirFn := func(name string) *api.PkgDirs { return pkgDirsAll[name] }
+		if !isMulti && singleInsp != nil {
+			dirFn = PackageDirsOf(singleInsp)
+		}
+		if remaining := RemainingBuildDirectories(ctx, dirFn); remaining > 0 {
+			vlog.Info("Note: %d build director(ies) for other configurations remain; use 'vmake clean --all' or 'vmake distclean' to remove them.", remaining)
+		}
 	}
 	vlog.Info("Clean completed!")
 	return nil
-}
-
-func RunClean(ctx *RuntimeContext, projectOpened, cleanAll bool) error {
-	return RunCleanUnits(ctx, projectOpened, cleanAll, nil)
 }
 
 func CleanAllPackages(ctx *RuntimeContext) error {
@@ -216,45 +223,14 @@ func CleanAllPackages(ctx *RuntimeContext) error {
 			entries = append(entries, PkgCleanEntry{Dir: path, Name: entry.Name})
 		}
 	}
-	return CleanPackages(entries, ctx, true)
-}
-
-func CleanPackages(entries []PkgCleanEntry, ctx *RuntimeContext, cleanAll bool) error {
-	_, err := CleanPackagesInspection(entries, ctx, cleanAll)
-	return err
-}
-
-func CleanPackagesInspection(entries []PkgCleanEntry, ctx *RuntimeContext, cleanAll bool) (*Inspection, error) {
-	if cleanAll {
-		for _, pkg := range entries {
-			CleanAllBuildDirs(pkg.Dir, pkg.Name)
-		}
-		if store := ctx.sourceStore(); store != nil {
-			_ = store.ReleaseOutputsAll()
-		}
-		vlog.Info("Clean completed!")
-		return nil, nil
+	for _, pkg := range entries {
+		CleanAllBuildDirs(pkg.Dir, pkg.Name)
 	}
-
-	insp, err := InspectWithOptions(ctx, InspectOptions{SkipUnresolvedPackages: true, FilterDeps: true, FreezeDeps: true})
-	if err != nil {
-		return nil, err
+	if store := ctx.sourceStore(); store != nil {
+		_ = store.ReleaseOutputsAll()
 	}
-
-	for _, name := range ctx.Resolver.GetOrder() {
-		node := ctx.DepGraph.Packages[name]
-		if node == nil || node.Source == nil {
-			continue
-		}
-		view, ok := insp.Package(name)
-		if !ok || view.Skipped || (insp.Needed() != nil && !view.Needed) || view.Dirs.BuildDir == "" {
-			continue
-		}
-		cleanPackageBuildDir(node, name, view.Dirs.BuildDir)
-	}
-
 	vlog.Info("Clean completed!")
-	return insp, nil
+	return nil
 }
 
 func cleanPackageBuildDir(node *resolver.PackageNode, name, buildDir string) {
@@ -345,10 +321,6 @@ var cleanScanSkipDirs = map[string]bool{
 	"build": true, "install": true, "out": true, "node_modules": true,
 }
 
-func ScanPackages(workDir string) ([]PkgCleanEntry, error) {
-	return scanPackages(workDir, false)
-}
-
 func scanPackages(workDir string, skipNestedProjects bool) ([]PkgCleanEntry, error) {
 	root, err := filepath.Abs(workDir)
 	if err != nil {
@@ -426,7 +398,7 @@ func evalPackageCleanHook(ctx *RuntimeContext, name string, node *resolver.Packa
 		Name:         name,
 		Node:         node,
 		Dirs:         *view.Dirs,
-		SrcCodeDir:   srcDir,
+		SourceDir:    srcDir,
 		Toolchain:    view.Toolchain,
 		Platform:     platform,
 		PlatformBase: globalValues,
@@ -436,7 +408,7 @@ func evalPackageCleanHook(ctx *RuntimeContext, name string, node *resolver.Packa
 		return err
 	}
 	return api.BindEvalClean(api.BindLifecycleInput{
-		WorkDir:        view.Dirs.SourceDir,
+		WorkDir:        view.Dirs.RecipeDir,
 		Options:        pkgOpts,
 		VisibleGlobals: visibleGlobalOptionsFor(ctx, node, pkgOpts, ctx.facts().globalOptions),
 		Values:         values,
@@ -534,28 +506,5 @@ func CleanAllBuildDirs(dir, pkgName string) {
 		}
 
 		CleanDir(filepath.Join(buildBase, name), pkgName, name)
-	}
-}
-
-func CleanOutputDirs(outDir, pkgName string) {
-	owners, err := os.ReadDir(outDir)
-	if err != nil {
-		return
-	}
-	for _, owner := range owners {
-		if !owner.IsDir() || strings.HasPrefix(owner.Name(), ".") {
-			continue
-		}
-		ownerDir := filepath.Join(outDir, owner.Name())
-		builds, err := os.ReadDir(ownerDir)
-		if err != nil {
-			continue
-		}
-		for _, build := range builds {
-			if !build.IsDir() || strings.HasPrefix(build.Name(), ".") {
-				continue
-			}
-			CleanDir(filepath.Join(ownerDir, build.Name()), pkgName, build.Name())
-		}
 	}
 }

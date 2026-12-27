@@ -62,11 +62,11 @@ func (r *runtimeEnv) targetTriple() string {
 }
 
 func (r *runtimeEnv) sourceDir(pkg *Package) string {
-	if r.srcCodeDir != "" {
-		return r.srcCodeDir
+	if r.explicitSourceDir != "" {
+		return r.explicitSourceDir
 	}
-	if r.dirs.SourceDir != "" {
-		return r.dirs.SourceDir
+	if r.dirs.RecipeDir != "" {
+		return r.dirs.RecipeDir
 	}
 	if pkg != nil {
 		return pkg.RecipeDir()
@@ -75,12 +75,13 @@ func (r *runtimeEnv) sourceDir(pkg *Package) string {
 }
 
 func (r *runtimeEnv) recipeDir(pkg *Package) string {
-	if pkg != nil {
-		if dir := pkg.RecipeDir(); dir != "" {
-			return dir
-		}
+	if r.dirs.RecipeDir != "" {
+		return r.dirs.RecipeDir
 	}
-	return r.dirs.SourceDir
+	if pkg != nil {
+		return pkg.RecipeDir()
+	}
+	return ""
 }
 
 func (r *runtimeEnv) buildPath(elem ...string) string {
@@ -357,8 +358,8 @@ func (r *runtimeEnv) stagingDirPath() string {
 	if r.stagingDir != "" {
 		return r.cmakeDir(r.stagingDir)
 	}
-	if r.dirs.InstallDir != "" {
-		return r.dirs.InstallDir
+	if r.dirs.StagingDir != "" {
+		return r.dirs.StagingDir
 	}
 	return r.buildPath("staging")
 }
@@ -397,7 +398,7 @@ func (r *runtimeEnv) cmakeSettingsForHost(pkg *Package, hostOS string) cmake.Set
 		SourceDir:    r.sourceDir(pkg),
 		BuildRoot:    r.dirs.BuildDir,
 		BuildDir:     r.cmakeBuildDirPath(),
-		InstallDir:   r.stagingDirPath(),
+		StagingDir:   r.stagingDirPath(),
 		BuildType:    r.cmakeBuildType(),
 		HostOS:       hostOS,
 		TargetOS:     r.targetOS(),

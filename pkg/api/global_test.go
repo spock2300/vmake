@@ -291,8 +291,8 @@ func TestCleanContextPackageDelegation(t *testing.T) {
 	pkg := NewPackage()
 	ctx := NewCleanContext("app", nil).setPackage(pkg)
 	testBindCleanRuntime(ctx, BindPhaseFacts{
-		Dirs:       PkgDirs{SourceDir: "/src", BuildDir: "/build"},
-		SrcCodeDir: "/src/actual",
+		Dirs:      PkgDirs{RecipeDir: "/src", BuildDir: "/build"},
+		SourceDir: "/src/actual",
 	})
 
 	if got := ctx.RecipeDir(); got != "/src" {
@@ -558,7 +558,7 @@ func TestPackageSubmodules(t *testing.T) {
 
 func TestPackageScriptDir(t *testing.T) {
 	p := NewPackage()
-	BindSetPackageIdentity(p, "", "", "/script")
+	p.setScriptDir("/script")
 	if p.RecipeDir() != "/script" {
 		t.Errorf("RecipeDir = %q", p.RecipeDir())
 	}

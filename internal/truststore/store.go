@@ -14,14 +14,13 @@ import (
 	"github.com/spock2300/vmake/internal/jsonio"
 )
 
-// Version 2 records trust per repository identity (kind + name), not per commit.
-// Files written by older versions are treated as an empty store.
+// Version 2 records trust per repository identity (kind + name + origin URL).
 const Version = 2
 
 type Record struct {
 	Kind      string    `json:"kind"`
 	Name      string    `json:"name"`
-	URL       string    `json:"url,omitempty"`
+	URL       string    `json:"url"`
 	TrustedAt time.Time `json:"trustedAt"`
 }
 
@@ -132,7 +131,7 @@ func (s *Store) load() (*file, error) {
 		return nil, fmt.Errorf("trust store %s is corrupt: %w", s.path, err)
 	}
 	if header.Version != Version {
-		return data, nil
+		return nil, fmt.Errorf("trust store %s has unsupported version %d (expected %d)", s.path, header.Version, Version)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -147,7 +146,7 @@ func (s *Store) load() (*file, error) {
 		data.Records = map[string]Record{}
 	}
 	for key, record := range data.Records {
-		if record.Kind == "" || record.Name == "" {
+		if record.Kind == "" || record.Name == "" || validateURL(record.URL) != nil {
 			return nil, fmt.Errorf("trust store %s has an incomplete record %q", s.path, key)
 		}
 		if key != keyOf(record.Kind, record.Name) {

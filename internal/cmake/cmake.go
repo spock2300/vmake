@@ -13,7 +13,7 @@ type Settings struct {
 	SourceDir    string
 	BuildRoot    string
 	BuildDir     string
-	InstallDir   string
+	StagingDir   string
 	BuildType    string
 	HostOS       string
 	TargetOS     string
@@ -32,7 +32,7 @@ func ConfigureArgs(s Settings, extra ...string) ([]string, error) {
 	args := []string{
 		"-S", filepath.ToSlash(s.SourceDir),
 		"-B", filepath.ToSlash(s.BuildDir),
-		"-DCMAKE_INSTALL_PREFIX=" + filepath.ToSlash(s.InstallDir),
+		"-DCMAKE_INSTALL_PREFIX=" + filepath.ToSlash(s.StagingDir),
 	}
 	languages, languageList := projectLanguages(s.SourceDir)
 	// Compiler and compiler-target arguments follow the project's declared

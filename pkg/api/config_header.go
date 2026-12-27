@@ -380,14 +380,6 @@ func collectConfigEntriesWithError(opts map[string]*Option, cfgVals map[string]a
 	return entries, nil
 }
 
-func collectConfigEntries(opts map[string]*Option, cfgVals map[string]any) []configEntry {
-	entries, err := collectConfigEntriesWithError(opts, cfgVals)
-	if err != nil {
-		fatalScript("", "ConfigToDefines", "%v", err)
-	}
-	return entries
-}
-
 func formatDefine(e configEntry) (string, bool) {
 	if !validMacroName(e.macro) {
 		return "", false
@@ -471,7 +463,7 @@ func BindConfigHeader(opts map[string]*Option, cfgVals map[string]any) (string, 
 	return configHeaderWithError(opts, cfgVals)
 }
 
-func ConfigToDefines(opts map[string]*Option, cfgVals map[string]any) []string {
+func configToDefines(opts map[string]*Option, cfgVals map[string]any) []string {
 	defines, err := configDefinesWithError(opts, cfgVals)
 	if err != nil {
 		fatalScript("", "ConfigToDefines", "%v", err)
@@ -479,7 +471,7 @@ func ConfigToDefines(opts map[string]*Option, cfgVals map[string]any) []string {
 	return defines
 }
 
-func ConfigToHeader(opts map[string]*Option, cfgVals map[string]any) string {
+func configToHeader(opts map[string]*Option, cfgVals map[string]any) string {
 	content, err := configHeaderWithError(opts, cfgVals)
 	if err != nil {
 		fatalScript("", "ConfigToHeader", "%v", err)

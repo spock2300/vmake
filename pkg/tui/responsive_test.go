@@ -35,7 +35,7 @@ func TestRenderedUnitSelectionSavesOnlyClickedScope(t *testing.T) {
 			}
 			var units []string
 			for i := 1; i <= 12; i++ {
-				units = append(units, fmt.Sprintf(`"processor_controller_%02d":{"root":"//"}`, i))
+				units = append(units, fmt.Sprintf(`"processor_controller_%02d":{"roots":["//"]}`, i))
 			}
 			if err := os.WriteFile(filepath.Join(dir, "default.json"), []byte(`{"units":{`+strings.Join(units, ",")+`}}`), 0644); err != nil {
 				t.Fatal(err)

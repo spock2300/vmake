@@ -24,7 +24,7 @@ func newCMakeStampFixture(t *testing.T) (*ActionContext, string, string) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	bctx := NewBuildContext("demo", nil)
 	testBindBuildRuntime(bctx, BindPhaseFacts{
-		Dirs:      PkgDirs{SourceDir: source, BuildDir: filepath.Join(source, "build", "key")},
+		Dirs:      PkgDirs{RecipeDir: source, BuildDir: filepath.Join(source, "build", "key")},
 		Toolchain: &toolchain.Toolchain{},
 	})
 	act := BindNewActionContext(bctx, "", "")

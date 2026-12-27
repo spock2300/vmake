@@ -40,7 +40,6 @@ func ValidateUnitName(name string) error {
 
 type UnitConfig struct {
 	Extends       string                  `json:"extends,omitempty"`
-	Root          string                  `json:"root,omitempty"`
 	Roots         []string                `json:"roots,omitempty"`
 	Install       *bool                   `json:"install,omitempty"`
 	Global        *GlobalConfig           `json:"global,omitempty"`
@@ -52,7 +51,7 @@ func (u *UnitConfig) RootOverrides() []string {
 	if u == nil {
 		return nil
 	}
-	return collectRootOverrides(u.Root, u.Roots)
+	return collectRootOverrides(u.Roots)
 }
 
 func (u *UnitConfig) Clone() *UnitConfig {
@@ -77,15 +76,12 @@ func (u *UnitConfig) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	if err := rejectUnknownFields(rawMap, "unknown field %q in unit configuration",
-		"extends", "root", "roots", "install", "global", "entries"); err != nil {
+		"extends", "roots", "install", "global", "entries"); err != nil {
 		return err
 	}
 
 	*u = UnitConfig{Entries: make(map[string]*EntryConfig)}
 	if err := unmarshalClearable(rawMap, &u.ClearedFields, "extends", "unit extends", &u.Extends); err != nil {
-		return err
-	}
-	if err := unmarshalClearable(rawMap, &u.ClearedFields, "root", "unit root", &u.Root); err != nil {
 		return err
 	}
 	if err := unmarshalClearable(rawMap, &u.ClearedFields, "roots", "unit roots", &u.Roots); err != nil {
@@ -103,7 +99,6 @@ func (u *UnitConfig) UnmarshalJSON(data []byte) error {
 func (u *UnitConfig) MarshalJSON() ([]byte, error) {
 	m := make(map[string]any)
 	putClearable(m, u.ClearedFields, "extends", u.Extends != "", u.Extends)
-	putClearable(m, u.ClearedFields, "root", u.Root != "", u.Root)
 	putClearable(m, u.ClearedFields, "roots", len(u.Roots) > 0, u.Roots)
 	var installVal bool
 	if u.Install != nil {
@@ -290,8 +285,8 @@ func selectorFromPath(projectDir, configPath string) string {
 }
 
 func validateMultiUnitTopLevel(sel string, cfg *ConfigFile) error {
-	if cfg.Root != "" || len(cfg.Roots) > 0 || cfg.ClearedFields["root"] || cfg.ClearedFields["roots"] {
-		return fmt.Errorf("config %s: multi-unit configuration must not declare top-level root or roots", sel)
+	if len(cfg.Roots) > 0 || cfg.ClearedFields["roots"] {
+		return fmt.Errorf("config %s: multi-unit configuration must not declare top-level roots", sel)
 	}
 	if (cfg.Global != nil && !cfg.Global.IsEmpty()) || cfg.ClearedFields["global"] {
 		return fmt.Errorf("config %s: multi-unit configuration must not declare top-level global; declare it inside each unit or use extends", sel)
@@ -415,7 +410,6 @@ func unitToConfigFile(u *UnitConfig) *ConfigFile {
 		return nil
 	}
 	cf := newConfigFile()
-	cf.Root = u.Root
 	cf.Roots = slices.Clone(u.Roots)
 	if u.Global != nil {
 		cf.Global = u.Global.Clone()
@@ -509,7 +503,7 @@ func (b *configBasis) resolveOneUnit(chain *multiChain, unitName string) (*Resol
 	roots := eff.RootOverrides()
 	if len(roots) == 0 {
 		leafSel := chain.files[leafIdx].selector
-		return nil, fmt.Errorf("config %s: unit %q has no root or roots configured", leafSel, unitName)
+		return nil, fmt.Errorf("config %s: unit %q has no roots configured", leafSel, unitName)
 	}
 
 	return &ResolvedUnit{
@@ -525,7 +519,6 @@ func (b *configBasis) resolveOneUnit(chain *multiChain, unitName string) (*Resol
 }
 
 type layerFields struct {
-	root    string
 	roots   []string
 	global  *GlobalConfig
 	entries map[string]*EntryConfig
@@ -537,7 +530,6 @@ func configLayerData(c *ConfigFile) layerFields {
 		return layerFields{}
 	}
 	return layerFields{
-		root:    c.Root,
 		roots:   c.Roots,
 		global:  c.Global,
 		entries: c.Entries,
@@ -546,19 +538,10 @@ func configLayerData(c *ConfigFile) layerFields {
 }
 
 func applyLayerData(dst *ConfigFile, layer layerFields, src Provenance, prov *tierSourceMap) {
-	if layer.cleared["root"] {
-		dst.Root = ""
-	}
 	if layer.cleared["roots"] {
 		dst.Roots = nil
-	}
-	if layer.root != "" {
-		dst.Root = layer.root
-		dst.Roots = nil
-	}
-	if len(layer.roots) > 0 {
+	} else if len(layer.roots) > 0 {
 		dst.Roots = append([]string(nil), layer.roots...)
-		dst.Root = ""
 	}
 	if layer.cleared["global"] {
 		dst.Global = &GlobalConfig{Options: make(map[string]any)}
@@ -668,8 +651,8 @@ func parseUnitQualifiedKey(keyPart, flagKind, fullFlag, expected string) (unitNa
 		if !hasColon || uName == "" || remainder == "" {
 			return "", "", "", fmt.Errorf("invalid unit-qualified %s flag %q (expected %s)", flagKind, fullFlag, expected)
 		}
-		if uName == "shared" {
-			return "", "", "", fmt.Errorf("@shared: has been retired; set options on @<unit>: (or propagate defaults top-down via root-unit OnConfigureDeps)")
+		if err := ValidateUnitName(uName); err != nil {
+			return "", "", "", fmt.Errorf("invalid unit in %s flag %q: %w", flagKind, fullFlag, err)
 		}
 		unitName = uName
 		keyPart = remainder

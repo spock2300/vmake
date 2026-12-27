@@ -652,7 +652,7 @@ func TestGuidanceConsumerDiscoveryUsesDefinitions(t *testing.T) {
 	ctx.DepGraph.Roots = []string{"//app", "//dep"}
 	ctx.DepGraph.Packages["//app"].Pkg.OnBuild(func(c *api.BuildContext) { c.Target("bundle").SetKind(api.TargetVoid).UseTargetOutput("@up://dep:lib") })
 	ctx.DepGraph.Packages["//dep"].Pkg.OnConfig(func(c *api.ConfigContext) { c.ToolchainOption().SetDefault(bad) }).OnBuild(func(c *api.BuildContext) { c.Target("lib").SetKind(api.TargetStatic) })
-	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"up": {Root: "//dep", Global: &config.GlobalConfig{Toolchain: "host"}}, "down": {Root: "//app", Global: &config.GlobalConfig{Toolchain: "host"}}}}
+	ctx.Config = &config.ConfigFile{Version: config.ConfigVersion, HasUnitsField: true, Units: map[string]*config.UnitConfig{"up": {Roots: []string{"//dep"}, Global: &config.GlobalConfig{Toolchain: "host"}}, "down": {Roots: []string{"//app"}, Global: &config.GlobalConfig{Toolchain: "host"}}}}
 	s := guidanceSession(t, ctx)
 	if got := s.Scope("up").Consumers(); !slices.Equal(got, []string{"down"}) {
 		t.Fatalf("consumers=%v", got)

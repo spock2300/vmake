@@ -81,12 +81,12 @@ func TestBuildKeyDiffersOnExtra(t *testing.T) {
 func TestSchedulerUsesPackageLayoutKeys(t *testing.T) {
 	layouts := map[string]*PackageLayout{
 		"p": {
-			Dirs:     api.PkgDirs{SourceDir: "/src/p", BuildDir: "/stable/output"},
+			Dirs:     api.PkgDirs{RecipeDir: "/src/p", BuildDir: "/stable/output"},
 			BuildKey: "revision-and-flags",
 			Ready:    true,
 		},
 		"q": {
-			Dirs:     api.PkgDirs{SourceDir: "/src/q", BuildDir: "/stable/q"},
+			Dirs:     api.PkgDirs{RecipeDir: "/src/q", BuildDir: "/stable/q"},
 			BuildKey: "q-key",
 			Ready:    true,
 		},
@@ -236,7 +236,7 @@ func TestHashGlobalFlagsStableDigest(t *testing.T) {
 
 func TestPackageLayoutPkgInfoDropsUnreadyBuildState(t *testing.T) {
 	ready := PackageLayout{
-		Dirs:     api.PkgDirs{SourceDir: "/src/app", BuildDir: "/src/app/build/key", InstallDir: "/stage"},
+		Dirs:     api.PkgDirs{RecipeDir: "/src/app", BuildDir: "/src/app/build/key", StagingDir: "/stage"},
 		BuildKey: "key",
 		Ready:    true,
 	}
@@ -250,7 +250,7 @@ func TestPackageLayoutPkgInfoDropsUnreadyBuildState(t *testing.T) {
 	if info.BuildKey != "" || info.BuildDir != "" {
 		t.Fatalf("unready PkgInfo = %+v, want no build directory or key", info)
 	}
-	if info.SourceDir != "/src/app" {
+	if info.RecipeDir != "/src/app" {
 		t.Fatalf("unready PkgInfo lost the source dir: %+v", info)
 	}
 }

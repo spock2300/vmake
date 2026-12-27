@@ -33,7 +33,7 @@ func newTestScheduler(t *testing.T, targets map[string]map[string]*api.Target) (
 		}
 		specs[pkgName] = PackageSpec{
 			Pkg:  api.BindNewTestPackage(pkgName, ""),
-			Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}},
+			Info: &PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")}},
 		}
 	}
 	s := &Scheduler{
@@ -115,8 +115,8 @@ func TestVoidBuildIgnoresOldStampsAndPartialInstall(t *testing.T) {
 	})
 	s, _ := newTestScheduler(t, makeTargets("p", target))
 	dirs := s.pkgInfo("p").PkgDirs
-	dirs.InstallDir = filepath.Join(dirs.BuildDir, "install")
-	for _, path := range []string{filepath.Join(dirs.BuildDir, ".vmake_stamp"), filepath.Join(dirs.InstallDir, "partial")} {
+	dirs.StagingDir = filepath.Join(dirs.BuildDir, "install")
+	for _, path := range []string{filepath.Join(dirs.BuildDir, ".vmake_stamp"), filepath.Join(dirs.StagingDir, "partial")} {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +151,7 @@ func saveTestLinkRecord(t *testing.T, scheduler *Scheduler, resolved *ResolvedTa
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saveActionRecord(nil, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgInfo(resolved.Node.PkgName).SourceDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}); err != nil {
+	if err := saveActionRecord(nil, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgInfo(resolved.Node.PkgName).RecipeDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -166,5 +166,5 @@ func testNeedRelink(t *testing.T, scheduler *Scheduler, resolved *ResolvedTarget
 	if err != nil {
 		return true
 	}
-	return !checkAction(scheduler.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgInfo(resolved.Node.PkgName).SourceDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}).UpToDate
+	return !checkAction(scheduler.hashes, action.RecordPath, signature, action.ScriptDigest, action.ActionInputsDigest, scheduler.pkgInfo(resolved.Node.PkgName).RecipeDir, actionFiles{Inputs: action.Inputs, StatInputs: action.StatInputs, Outputs: action.Outputs}).UpToDate
 }

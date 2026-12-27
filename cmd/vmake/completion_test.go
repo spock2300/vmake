@@ -177,15 +177,23 @@ func TestCompletionHelpersAndCandidates(t *testing.T) {
 	}
 
 	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "native", "pkg", "src", "build.go"), "package main\n")
-	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "owner", "dep", "marker"), "x")
+	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "owner", "dep", "src", "vmake.json"), "{}\n")
+	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "out", "cached", "lib__member-0123456789abcdef", "0123456789abcdef", "build", "x.o"), "x")
+	writeExtensionFile(t, filepath.Join(project, ".vmake", "local.json"), `{"links":{"native/linked":"/tmp/linked-mod"}}`)
 	t.Chdir(project)
 	catalogRefs, _ := app.completeCatalogPkgRef(nil, nil, "")
 	if !strings.Contains(strings.Join(catalogRefs, ","), "official/foo") || !strings.Contains(strings.Join(catalogRefs, ","), "native/pkg") {
 		t.Fatalf("completeCatalogPkgRef = %v", catalogRefs)
 	}
 	pkgRefs, _ := app.completePkgRef(nil, nil, "")
-	if !strings.Contains(strings.Join(pkgRefs, ","), "owner/dep") {
-		t.Fatalf("completePkgRef = %v", pkgRefs)
+	for _, want := range []string{"native/pkg", "owner/dep", "cached/lib"} {
+		if !strings.Contains(strings.Join(pkgRefs, ","), want) {
+			t.Fatalf("completePkgRef = %v, missing %q", pkgRefs, want)
+		}
+	}
+	linkedRefs, _ := app.completeLinkedPkgRef(nil, nil, "")
+	if strings.Join(linkedRefs, ",") != "native/linked" {
+		t.Fatalf("completeLinkedPkgRef = %v, want [native/linked]", linkedRefs)
 	}
 	var buf bytes.Buffer
 	app.generateCompletion("fish", &buf)

@@ -185,26 +185,26 @@ func (a *headerAuditor) buildHeaderOwnerIndex() *headerOwnerIndex {
 			addEntry(name, spec.WorkspaceDir, false)
 		}
 		if info := spec.Info; info != nil {
-			addEntry(name, info.SourceDir, false)
+			addEntry(name, info.RecipeDir, false)
 			if info.BuildDir != "" || info.BuildKey != "" {
-				addEntry(name, resolveWorkPath(info.SourceDir, info.EffectiveBuildDir()), false)
+				addEntry(name, resolveWorkPath(info.RecipeDir, info.EffectiveBuildDir()), false)
 			}
-			if info.InstallDir != "" {
-				addEntry(name, resolveWorkPath(info.SourceDir, info.InstallDir), false)
+			if info.StagingDir != "" {
+				addEntry(name, resolveWorkPath(info.RecipeDir, info.StagingDir), false)
 			}
 		}
 		if spec.Pkg != nil {
 			addEntry(name, spec.Pkg.RecipeDir(), false)
 		}
-		if spec.SrcCodeDir != "" {
-			addEntry(name, spec.SrcCodeDir, false)
+		if spec.SourceDir != "" {
+			addEntry(name, spec.SourceDir, false)
 		}
 		if bctx := spec.BuildCtx; bctx != nil {
 			bdirs := api.BindBuildContextDirs(bctx)
 			addEntry(name, bctx.RecipeDir(), false)
 			addEntry(name, bctx.SourceDir(), false)
 			addEntry(name, bdirs.BuildDir, false)
-			addEntry(name, bdirs.InstallDir, false)
+			addEntry(name, bdirs.StagingDir, false)
 		}
 	}
 
@@ -313,15 +313,15 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 
 	for _, depPkgName := range surf.DeclaredPkgs {
 		resolved.DeclaredDepPkgs[depPkgName] = true
-		if depPkg := a.env.Packages[depPkgName].Info; depPkg != nil && depPkg.InstallDir != "" {
-			appendAllowed(filepath.Join(depPkg.InstallDir, "include"), nil)
+		if depPkg := a.env.Packages[depPkgName].Info; depPkg != nil && depPkg.StagingDir != "" {
+			appendAllowed(filepath.Join(depPkg.StagingDir, "include"), nil)
 		}
 	}
 	for _, depPkgName := range surf.DirectPkgs {
 		resolved.DirectDepPkgs[depPkgName] = true
 		if a.env.Graph.PkgMeta != nil && a.env.Graph.PkgMeta[depPkgName].Unmaterialized {
-			if depPkg := a.env.Packages[depPkgName].Info; depPkg != nil && depPkg.InstallDir != "" {
-				appendDirectAllowed(filepath.Join(depPkg.InstallDir, "include"), nil)
+			if depPkg := a.env.Packages[depPkgName].Info; depPkg != nil && depPkg.StagingDir != "" {
+				appendDirectAllowed(filepath.Join(depPkg.StagingDir, "include"), nil)
 			}
 		}
 	}
@@ -333,7 +333,7 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 			resolved.DirectDepPkgs[srcDepPkg] = true
 		}
 		if pkgInfo := a.env.Packages[node.PkgName].Info; pkgInfo != nil && node.Target != nil {
-			sourceDir := pkgInfo.SourceDir
+			sourceDir := pkgInfo.RecipeDir
 			buildDir := pkgInfo.EffectiveBuildDir()
 			addOwnCrossInclude := func(raw string, rules []string) {
 				if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) || isParentRelative(raw) {
@@ -374,7 +374,7 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 			if resolvedInc != "" {
 				emit(resolvedInc, rules)
 			}
-			if srcDir := depSpec.SrcCodeDir; srcDir != "" {
+			if srcDir := depSpec.SourceDir; srcDir != "" {
 				if !filepath.IsAbs(pubInc) && !strings.HasPrefix(pubInc, api.BindBuildDirToken()) {
 					srcAlt := filepath.Join(srcDir, pubInc)
 					if cleanAbs(srcAlt) != cleanAbs(resolvedInc) {
@@ -383,8 +383,8 @@ func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *Reso
 				}
 			}
 		}
-		if depPkg := depSpec.Info; depPkg != nil && depPkg.InstallDir != "" {
-			emit(filepath.Join(depPkg.InstallDir, "include"), nil)
+		if depPkg := depSpec.Info; depPkg != nil && depPkg.StagingDir != "" {
+			emit(filepath.Join(depPkg.StagingDir, "include"), nil)
 		}
 	}
 
@@ -596,7 +596,7 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 		}
 		if _, owner := crossOwner(raw); owner != "" {
 			return fmt.Errorf(
-				"cross-package relative input: target %s AddInputs(%q) escapes into package %q (use DepOutput, DepSrcDir, or DepPackageDir instead of ../)",
+				"cross-package relative input: target %s AddInputs(%q) escapes into package %q (use UseTargetOutput or DepSourceDir instead of ../)",
 				node.FullName, raw, owner,
 			)
 		}
@@ -744,11 +744,11 @@ func (a *headerAuditor) isUpstreamGitSource(pkgName, absSrc string) bool {
 			return false
 		}
 		spec := a.env.Packages[p]
-		upstream := cleanAbs(spec.SrcCodeDir)
+		upstream := cleanAbs(spec.SourceDir)
 		if upstream == "" {
 			return false
 		}
-		srcDir := cleanAbs(spec.sourceDir())
+		srcDir := cleanAbs(spec.recipeDir())
 		if upstream == srcDir {
 			return false
 		}
@@ -802,7 +802,7 @@ func (a *headerAuditor) checkHeaderBoundaries(resolved *ResolvedTarget, src stri
 	if pkgInfo == nil {
 		return nil
 	}
-	workDir := pkgInfo.SourceDir
+	workDir := pkgInfo.RecipeDir
 	absSrc := cleanAbs(resolveWorkPath(workDir, src))
 	owners := a.getHeaderOwners()
 	srcOwner := a.crossPkgOwner(owners, resolved.Node.PkgName, absSrc)
@@ -1014,8 +1014,8 @@ func (a *headerAuditor) isTargetlessAncestor(ownerPkg, childPkg string) bool {
 			return false
 		}
 	}
-	ownerDir := cleanAbs(a.env.Packages[ownerPkg].sourceDir())
-	childDir := cleanAbs(a.env.Packages[childPkg].sourceDir())
+	ownerDir := cleanAbs(a.env.Packages[ownerPkg].recipeDir())
+	childDir := cleanAbs(a.env.Packages[childPkg].recipeDir())
 	if ownerDir == "" || childDir == "" {
 		return false
 	}
@@ -1133,7 +1133,7 @@ func CheckExistingBuildBoundaries(
 			continue
 		}
 		pkgInfo := a.env.Packages[node.PkgName].Info
-		if pkgInfo == nil || pkgInfo.SourceDir == "" {
+		if pkgInfo == nil || pkgInfo.RecipeDir == "" {
 			continue
 		}
 		hasBuildKey := pkgInfo.BuildDir != "" || pkgInfo.BuildKey != ""
@@ -1141,7 +1141,7 @@ func CheckExistingBuildBoundaries(
 		buildDirExists := false
 		if hasBuildKey {
 			effBuildDir = pkgInfo.EffectiveBuildDir()
-			buildDir := resolveWorkPath(pkgInfo.SourceDir, effBuildDir)
+			buildDir := resolveWorkPath(pkgInfo.RecipeDir, effBuildDir)
 			if info, err := os.Stat(buildDir); err == nil && info.IsDir() {
 				buildDirExists = true
 			}
@@ -1152,20 +1152,20 @@ func CheckExistingBuildBoundaries(
 		}
 		a.populateHeaderBoundaries(node, resolved)
 
-		if perr := a.checkTargetDeclaredPaths(resolved, pkgInfo.SourceDir, effBuildDir); perr != nil {
+		if perr := a.checkTargetDeclaredPaths(resolved, pkgInfo.RecipeDir, effBuildDir); perr != nil {
 			record("path-boundary", node, perr)
 			continue
 		}
 
-		resolved.SourceFiles, _ = matchTargetSourceFiles(node.Target, pkgInfo.SourceDir, effBuildDir, true)
+		resolved.SourceFiles, _ = matchTargetSourceFiles(node.Target, pkgInfo.RecipeDir, effBuildDir, true)
 
 		for _, src := range resolved.SourceFiles {
 			checkedDepFile := false
 			if buildDirExists {
 				spec := a.env.Packages[node.PkgName]
-				if objSub, err := objectPathForPackage(node.FullName, src, pkgInfo.SourceDir, spec.SrcCodeDir, effBuildDir); err == nil {
+				if objSub, err := objectPathForPackage(node.FullName, src, pkgInfo.RecipeDir, spec.SourceDir, effBuildDir); err == nil {
 					objRel := pkgInfo.OutputPath(objSub)
-					absDep := resolveWorkPath(pkgInfo.SourceDir, objRel+".d")
+					absDep := resolveWorkPath(pkgInfo.RecipeDir, objRel+".d")
 					if deps, err := ParseDepFile(absDep); err == nil {
 						checkedDepFile = true
 						if herr := a.checkHeaderBoundaries(resolved, src, deps); herr != nil {
@@ -1175,7 +1175,7 @@ func CheckExistingBuildBoundaries(
 				}
 			}
 			if !checkedDepFile {
-				if herr := a.checkStaticSourceIncludes(resolved, src, pkgInfo.SourceDir); herr != nil {
+				if herr := a.checkStaticSourceIncludes(resolved, src, pkgInfo.RecipeDir); herr != nil {
 					record("header-boundary", node, herr)
 				}
 			}

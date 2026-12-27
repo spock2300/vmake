@@ -37,21 +37,40 @@ func addNativeMemberNode(s *buildPhaseState, containerID, rel, dir string) *reso
 	return node
 }
 
+func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.BuildContext, callerTarget *api.Target, rawRef, outputName string) (string, error) {
+	in := s.targetResolverInput(targetRefStrict, targetRefOpOutput, currentPkg, currentCtx, callerTarget, rawRef)
+	in.OutputName = outputName
+	res, err := resolveTargetReference(in)
+	if err != nil {
+		return "", err
+	}
+	return res.OutputPath, nil
+}
+
+func (s *declareStage) computeDepSourceDir(currentPkg, depRef string) string {
+	return resolveDepSourceDir(s.rc.ctx, currentPkg, depRef, func(pkgName string, _ *resolver.PackageNode) string {
+		if s.source.pkgDirs[pkgName] == nil {
+			return ""
+		}
+		return s.source.effectiveSrcDir(pkgName)
+	})
+}
+
 func TestTargetOutputBuildAndDryRun(t *testing.T) {
 	s := sessionFixture(t)
 	s.allTargets = make(map[string]map[string]*api.Target)
 	depBuild := filepath.Join(canonicalTempDir(t), "dep-out")
 	appBuild := filepath.Join(canonicalTempDir(t), "app-out")
-	s.pkgDirs["//dep"] = &api.PkgDirs{SourceDir: canonicalTempDir(t), BuildDir: depBuild}
-	s.pkgDirs["//app"] = &api.PkgDirs{SourceDir: canonicalTempDir(t), BuildDir: appBuild}
+	s.pkgDirs["//dep"] = &api.PkgDirs{RecipeDir: canonicalTempDir(t), BuildDir: depBuild}
+	s.pkgDirs["//app"] = &api.PkgDirs{RecipeDir: canonicalTempDir(t), BuildDir: appBuild}
 	s.ctx.DepGraph.Packages["//app"].Deps = []string{"//dep"}
 
-	depBin := api.NewTargetRegistry().Target("fw").SetKind(api.TargetBinary).AddPostLinkBin().AddPostLinkHex()
-	depVoid := api.NewTargetRegistry().Target("tool").SetKind(api.TargetVoid).AddNamedOutput("exe", filepath.Join(depBuild, "tool.bin"))
-	depMulti := api.NewTargetRegistry().Target("multi").SetKind(api.TargetVoid).
+	depBin := api.BindNewTestTarget("fw").SetKind(api.TargetBinary).AddPostLinkBin().AddPostLinkHex()
+	depVoid := api.BindNewTestTarget("tool").SetKind(api.TargetVoid).AddNamedOutput("exe", filepath.Join(depBuild, "tool.bin"))
+	depMulti := api.BindNewTestTarget("multi").SetKind(api.TargetVoid).
 		AddNamedOutput("a", filepath.Join(depBuild, "a.out")).
 		AddNamedOutput("b", filepath.Join(depBuild, "b.out"))
-	depZero := api.NewTargetRegistry().Target("zero").SetKind(api.TargetVoid)
+	depZero := api.BindNewTestTarget("zero").SetKind(api.TargetVoid)
 	s.allTargets["//dep"] = map[string]*api.Target{
 		"fw":    depBin,
 		"tool":  depVoid,
@@ -103,10 +122,10 @@ func TestTargetOutputBuildAndDryRun(t *testing.T) {
 	addNativeMemberNode(s, containerID, "lib", filepath.Join(canonicalTempDir(t), "lib"))
 	toolNode.Deps = []string{lib}
 	libBuild := filepath.Join(canonicalTempDir(t), "lib-out")
-	s.pkgDirs[tool] = &api.PkgDirs{SourceDir: toolNode.Source.Dir, BuildDir: filepath.Join(canonicalTempDir(t), "tool-out")}
-	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: canonicalTempDir(t), BuildDir: libBuild}
+	s.pkgDirs[tool] = &api.PkgDirs{RecipeDir: toolNode.Source.Dir, BuildDir: filepath.Join(canonicalTempDir(t), "tool-out")}
+	s.pkgDirs[lib] = &api.PkgDirs{RecipeDir: canonicalTempDir(t), BuildDir: libBuild}
 	s.allTargets[lib] = map[string]*api.Target{
-		"utils": api.NewTargetRegistry().Target("utils").SetKind(api.TargetStatic),
+		"utils": api.BindNewTestTarget("utils").SetKind(api.TargetStatic),
 	}
 	toolCtx := api.NewBuildContext(tool, nil)
 	wantUtils := filepath.Join(libBuild, api.TargetFilename(api.TargetStatic, "utils", s.cfg.Platform.OSOrHost()))
@@ -141,16 +160,16 @@ func TestComputeDepSourceDirResolvesPackageSourceAndValidatesDirectDeps(t *testi
 	app := s.ctx.DepGraph.Packages["//app"]
 	s.ctx.activeDeps = nil
 	localDir := filepath.Join(s.ctx.Paths.ProjectDir, "dep")
-	if got := s.pkgDirs["//dep"].SourceDir; got != localDir {
+	if got := s.pkgDirs["//dep"].RecipeDir; got != localDir {
 		t.Fatalf("local fixture package dir = %q, want %q", got, localDir)
 	}
-	s.srcCodeDirs["//dep"] = filepath.Join(canonicalTempDir(t), "local-upstream")
+	s.sourceDirs["//dep"] = filepath.Join(canonicalTempDir(t), "local-upstream")
 	app.Deps = []string{"//dep"}
-	if got := s.computeDepSourceDir("//app", "//dep"); got != s.srcCodeDirs["//dep"] {
-		t.Fatalf("local dependency source dir = %q, want %q", got, s.srcCodeDirs["//dep"])
+	if got := s.computeDepSourceDir("//app", "//dep"); got != s.sourceDirs["//dep"] {
+		t.Fatalf("local dependency source dir = %q, want %q", got, s.sourceDirs["//dep"])
 	}
-	if got := s.computeDepSourceDir("//app", "//dep:lib"); got != s.srcCodeDirs["//dep"] {
-		t.Fatalf("local dependency target ref source dir = %q, want %q", got, s.srcCodeDirs["//dep"])
+	if got := s.computeDepSourceDir("//app", "//dep:lib"); got != s.sourceDirs["//dep"] {
+		t.Fatalf("local dependency target ref source dir = %q, want %q", got, s.sourceDirs["//dep"])
 	}
 
 	containerID := "native/root"
@@ -162,9 +181,9 @@ func TestComputeDepSourceDirResolvesPackageSourceAndValidatesDirectDeps(t *testi
 	toolNode := addNativeMemberNode(s, containerID, "tool", toolDir)
 	addNativeMemberNode(s, containerID, "lib", recipeDir)
 	toolNode.Deps = []string{lib}
-	s.pkgDirs[tool] = &api.PkgDirs{SourceDir: toolDir, BuildDir: canonicalTempDir(t)}
-	s.pkgDirs[lib] = &api.PkgDirs{SourceDir: recipeDir, BuildDir: canonicalTempDir(t)}
-	s.srcCodeDirs[lib] = upstreamDir
+	s.pkgDirs[tool] = &api.PkgDirs{RecipeDir: toolDir, BuildDir: canonicalTempDir(t)}
+	s.pkgDirs[lib] = &api.PkgDirs{RecipeDir: recipeDir, BuildDir: canonicalTempDir(t)}
+	s.sourceDirs[lib] = upstreamDir
 	app.Deps = append(app.Deps, lib)
 	if got := s.computeDepSourceDir("//app", lib); got != upstreamDir {
 		t.Fatalf("native dependency source dir = %q, want upstream dir %q", got, upstreamDir)
@@ -181,8 +200,8 @@ func TestComputeDepSourceDirResolvesPackageSourceAndValidatesDirectDeps(t *testi
 	registryUpstream := filepath.Join(canonicalTempDir(t), "zlib-src")
 	registrySrc := buildscript.NewSource(registry, filepath.Join(registryDir, "build.go"), registryDir, true)
 	s.ctx.DepGraph.Packages[registry] = resolver.NewPackageNode(registry, "official", "zlib", resolver.SourceKindRegistry, registrySrc, api.BindNewTestPackage(registry, ""))
-	s.pkgDirs[registry] = &api.PkgDirs{SourceDir: registryDir, BuildDir: canonicalTempDir(t)}
-	s.srcCodeDirs[registry] = registryUpstream
+	s.pkgDirs[registry] = &api.PkgDirs{RecipeDir: registryDir, BuildDir: canonicalTempDir(t)}
+	s.sourceDirs[registry] = registryUpstream
 	app.Deps = append(app.Deps, registry)
 	if got := s.computeDepSourceDir("//app", registry); got != registryUpstream {
 		t.Fatalf("registry dependency source dir = %q, want %q", got, registryUpstream)
@@ -337,7 +356,7 @@ func TestPreparePackagesNestedNativeMember(t *testing.T) {
 		t.Fatalf("container tree = %q, want %q", got, filepath.Join(tree, "src"))
 	}
 	dirs := s.pkgDirs[memberID]
-	if dirs == nil || dirs.SourceDir != packageRoot {
+	if dirs == nil || dirs.RecipeDir != packageRoot {
 		t.Fatalf("member dirs = %+v, want source %s", dirs, packageRoot)
 	}
 	wantOut := s.ctx.sourceStore().OutputDir(memberID)

@@ -107,7 +107,7 @@ func TestInstallRejectsSymlinksAndRestoresPreviousDelivery(t *testing.T) {
 			}
 			writeCLIFiles(t, prefix, previous)
 			if tc.multi {
-				writeCLIFiles(t, project, map[string]string{"configs/default.json": `{"version":"1","units":{"app":{"root":"//"}}}`})
+				writeCLIFiles(t, project, map[string]string{"configs/default.json": `{"version":"1","units":{"app":{"roots":["//"]}}}`})
 			}
 			if err := os.Mkdir(outside, 0755); err != nil {
 				t.Fatal(err)
@@ -189,7 +189,7 @@ func TestInstallRejectsReservedMetadataPaths(t *testing.T) {
 					override = prefix
 					writeCLIFiles(t, project, map[string]string{
 						"vmake.json":           `{"roots":["//a","//b"]}`,
-						"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+						"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`,
 						"a/build.go":           installScript("a.txt"),
 						"a/data.txt":           "A",
 					})
@@ -351,7 +351,7 @@ func TestInstallCLIOverrideProtectsEffectiveMarker(t *testing.T) {
 			if multi {
 				writeCLIFiles(t, project, map[string]string{
 					"vmake.json":           `{"roots":["//a","//b"]}`,
-					"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+					"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`,
 					"a/build.go":           installScript("other"),
 					"a/data.txt":           "other",
 				})
@@ -388,36 +388,41 @@ func Main(p *api.Package) {
 }
 
 func TestInstallReusesBuildDeclaration(t *testing.T) {
-	root := t.TempDir()
+	root := canonicalTempDir(t)
 	input := filepath.Join(root, "data.txt")
 	if err := os.WriteFile(input, []byte("declared once"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	var declarations int
-	pkg := api.BindNewTestPackage("app", root)
+	pkg := api.BindNewTestPackage("//", root)
 	pkg.OnBuild(func(ctx *api.BuildContext) {
 		declarations++
 		ctx.Target("data").SetKind(api.TargetVoid)
 		ctx.AddInstalls("data.txt", "share/data.txt")
 	})
-	buildRes, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: root, Facts: testBuildFacts(t, pkg, "app", root)})
+	buildRes, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: root, Facts: testBuildFacts(t, pkg, "//", root)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	declared := buildRes.Ctx
-	targets := map[string]map[string]*api.Target{"app": buildRes.Targets}
+	targets := map[string]map[string]*api.Target{"//": buildRes.Targets}
 	graph, err := build.NewBuildGraph(targets, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := &RuntimeContext{Config: &config.ConfigFile{}}
-	dirs := map[string]*api.PkgDirs{"app": {SourceDir: root, BuildDir: filepath.Join(root, "build")}}
-	result := &BuildResult{AllTargets: targets, Graph: graph, PkgDirs: dirs, BuildCtxs: map[string]*api.BuildContext{"app": declared}}
-	installer := build.NewArtifactInstaller(graph, dirs, filepath.Join(root, "install"))
-	if err := pipeline.InstallOnePackage(ctx, "app", &resolver.PackageNode{Pkg: pkg}, result, installer); err != nil {
-		t.Fatal(err)
+	r := resolver.NewResolver(nil, filepath.Join(root, ".vmake_deps"))
+	r.Graph().Packages["//"] = resolver.NewPackageNode("//", api.LocalContainerID, "", resolver.SourceKindLocal, nil, pkg)
+	r.Graph().Order = []string{"//"}
+	ctx := &RuntimeContext{
+		WorkDir:  root,
+		Resolver: r,
+		DepGraph: r.Graph(),
+		Config:   &config.ConfigFile{},
+		Paths:    &pipeline.Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps")},
 	}
-	if err := installer.InstallAll(nil); err != nil {
+	dirs := map[string]*api.PkgDirs{"//": {RecipeDir: root, BuildDir: filepath.Join(root, "build")}}
+	result := &BuildResult{AllTargets: targets, Graph: graph, PkgDirs: dirs, BuildCtxs: map[string]*api.BuildContext{"//": declared}}
+	if err := pipeline.RunInstall(ctx, result, pipeline.InstallOptions{Prefix: filepath.Join(root, "install")}); err != nil {
 		t.Fatal(err)
 	}
 	if declarations != 1 {
@@ -591,7 +596,7 @@ func TestInstallAllowsSymlinkedPrefix(t *testing.T) {
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
 	project, dest := filepath.Join(root, "project"), filepath.Join(root, "dest")
 	writeCLIFiles(t, project, map[string]string{
-		"configs/default.json": `{"version":"1","units":{"app":{"root":"//"}}}`,
+		"configs/default.json": `{"version":"1","units":{"app":{"roots":["//"]}}}`,
 		"build.go":             installScript("data.txt"),
 		"data.txt":             "content",
 	})

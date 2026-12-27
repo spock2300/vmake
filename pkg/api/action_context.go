@@ -75,10 +75,10 @@ func BindNewActionContextForTarget(in BindActionInput) *ActionContext {
 		act.env.pkgName = pkgName
 		act.env.pkg = in.Package
 		act.env.dirs = PkgDirs{
-			SourceDir: in.RecipeDir,
+			RecipeDir: in.RecipeDir,
 			BuildDir:  in.BuildDir,
 		}
-		act.env.srcCodeDir = in.SourceDir
+		act.env.explicitSourceDir = in.SourceDir
 		act.env.tc = in.Toolchain
 		act.env.platform = in.Platform
 		act.env.globalCFlags = in.GlobalFlags[0]
@@ -95,11 +95,11 @@ func BindNewActionContextForTarget(in BindActionInput) *ActionContext {
 	if in.Package != nil && act.pkg == nil {
 		act.pkg = in.Package
 	}
-	if in.RecipeDir != "" && act.env.dirs.SourceDir == "" {
-		act.env.dirs.SourceDir = in.RecipeDir
+	if in.RecipeDir != "" && act.env.dirs.RecipeDir == "" {
+		act.env.dirs.RecipeDir = in.RecipeDir
 	}
 	if in.SourceDir != "" {
-		act.env.srcCodeDir = in.SourceDir
+		act.env.explicitSourceDir = in.SourceDir
 	}
 	if in.BuildDir != "" {
 		act.env.dirs.BuildDir = in.BuildDir

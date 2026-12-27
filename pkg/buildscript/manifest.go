@@ -344,21 +344,6 @@ func (m *Manifest) ScriptImports() []string {
 	return slices.Clone(m.Script.Imports)
 }
 
-func (m *Manifest) HasScriptExport(relPkg string) bool {
-	if m == nil || m.Script == nil || len(m.Script.Exports) == 0 {
-		return false
-	}
-	relPkg = cmp.Or(strings.Trim(filepath.ToSlash(relPkg), "/"), ".")
-	return slices.Contains(m.Script.Exports, relPkg)
-}
-
-func (m *Manifest) HasScriptImport(containerID string) bool {
-	if m == nil || m.Script == nil || len(m.Script.Imports) == 0 {
-		return false
-	}
-	return slices.Contains(m.Script.Imports, containerID)
-}
-
 func validateExports(path string, exports map[string]string) error {
 	seenTargets := make(map[string]string, len(exports))
 	for key, target := range exports {

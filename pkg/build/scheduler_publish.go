@@ -22,7 +22,7 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 	published := false
 
 	if placement.OutputPath != "" {
-		srcPath := resolveWorkPath(pkgInfo.SourceDir, placement.OutputPath)
+		srcPath := resolveWorkPath(pkgInfo.RecipeDir, placement.OutputPath)
 		dest := filepath.Join(libDir, placement.InstallName)
 		// An up-to-date action leaves an existing staged copy current without hashing.
 		if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() &&
@@ -37,7 +37,7 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 	}
 
 	if placement.OutputPath != "" && !published {
-		srcPath := resolveWorkPath(pkgInfo.SourceDir, placement.OutputPath)
+		srcPath := resolveWorkPath(pkgInfo.RecipeDir, placement.OutputPath)
 		if _, err := os.Stat(srcPath); err == nil {
 			if err := copyArtifact(srcPath, filepath.Join(libDir, placement.InstallName), nil); err != nil {
 				return fmt.Errorf("install library failed: %w", err)
@@ -52,8 +52,8 @@ func (s *Scheduler) publishTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, pl
 		return fmt.Errorf("create include dir: %w", err)
 	}
 
-	srcDir := pkgInfo.SourceDir
-	buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
+	srcDir := pkgInfo.RecipeDir
+	buildDir := resolveWorkPath(pkgInfo.RecipeDir, pkgInfo.EffectiveBuildDir())
 	return copyPublicIncludes(t, srcDir, buildDir, includeDir, nil)
 }
 

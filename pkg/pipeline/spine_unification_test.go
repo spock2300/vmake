@@ -121,7 +121,7 @@ func TestCrossUnitConfigureDepsAppliesToDepsAndClean(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := RunCleanUnits(newCtx(), true, false, []string{"boot"}); err != nil {
+	if err := RunCleanUnits(newCtx(), CleanOptions{ProjectOpened: true, Units: []string{"boot"}}); err != nil {
 		t.Fatalf("RunCleanUnits: %v", err)
 	}
 	if _, err := os.Stat(bootView.Dirs.BuildDir); !os.IsNotExist(err) {
@@ -257,8 +257,8 @@ func TestMultiUnitExplainWithOverrideSupportsGoalAndCheck(t *testing.T) {
 	leaf := emptyConfig()
 	leaf.HasUnitsField = true
 	leaf.Units = map[string]*config.UnitConfig{
-		"fw":  {Root: "//fw", Install: new(true)},
-		"app": {Root: "//app", Entries: appCfg.Clone().Entries},
+		"fw":  {Roots: []string{"//fw"}, Install: new(true)},
+		"app": {Roots: []string{"//app"}, Entries: appCfg.Clone().Entries},
 	}
 	resolved := &config.ResolvedProjectConfig{
 		MultiUnit: true,

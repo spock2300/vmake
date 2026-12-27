@@ -1306,10 +1306,6 @@ func (u *ScopeSession) MergedDraftConfig() *ConfigFile {
 	return merged
 }
 
-func (u *ScopeSession) ApplyDerivedOptions(derived map[string]map[string]any) {
-	u.ApplyDerived(derived, nil)
-}
-
 func (u *ScopeSession) setDerivedState(derived map[string]map[string]any, owners map[string]map[string]string, replaceOwners bool) {
 	u.derived = CloneNestedMap(derived)
 	if owners != nil {

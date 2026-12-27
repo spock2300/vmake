@@ -42,8 +42,8 @@ func TestPipelineUsesPackageToolchainAndCanonicalDependencyPaths(t *testing.T) {
 				t.Fatal(err)
 			}
 			dirs := map[string]*api.PkgDirs{
-				"//p": {SourceDir: dir, BuildDir: filepath.Join(dir, "build-p")},
-				"//q": {SourceDir: dir, BuildDir: filepath.Join(dir, "build-q")},
+				"//p": {RecipeDir: dir, BuildDir: filepath.Join(dir, "build-p")},
+				"//q": {RecipeDir: dir, BuildDir: filepath.Join(dir, "build-q")},
 			}
 			env := testBuildEnv(dirs, testBuildPackages(dirs), map[string]*toolchain.Toolchain{"//p": native.defaultProfile.toolchain, "//q": &alternate}, NewSession(nil), dir)
 			job := testBuildJob(graph, native.defaultProfile.toolchain, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)

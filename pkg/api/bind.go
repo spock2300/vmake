@@ -132,26 +132,14 @@ func BindNewTestPackage(name, scriptDir string) *Package {
 	return p
 }
 
+func BindNewTestTarget(name string) *Target {
+	return newOwnedTargetRegistry("").Target(name)
+}
+
 func BindNewPackageRef(repo, name string) *Package {
 	p := NewPackage()
 	p.repo = repo
 	p.name = name
-	return p
-}
-
-func BindSetPackageIdentity(p *Package, repo, name, scriptDir string) *Package {
-	if p == nil {
-		return nil
-	}
-	if repo != "" {
-		p.repo = repo
-	}
-	if name != "" {
-		p.name = name
-	}
-	if scriptDir != "" {
-		p.scriptDir = scriptDir
-	}
 	return p
 }
 
@@ -290,15 +278,16 @@ func bindConfigGlobalFlags(cfgCtx *ConfigContext, dst *BindGlobalFlags) {
 }
 
 func resolvePhaseWorkDir(workDir string, facts BindPhaseFacts) string {
+	if workDir != "" {
+		return workDir
+	}
+	if facts.Dirs.RecipeDir != "" {
+		return facts.Dirs.RecipeDir
+	}
 	if facts.Package != nil {
-		if dir := facts.Package.RecipeDir(); dir != "" {
-			return dir
-		}
+		return facts.Package.RecipeDir()
 	}
-	if facts.Dirs.SourceDir != "" {
-		return facts.Dirs.SourceDir
-	}
-	return workDir
+	return ""
 }
 
 func BindScriptDirScope(pkg *Package, scope func(string, func())) {
@@ -342,7 +331,6 @@ func BindEvalConfigIn(pkg *Package, name, recipeDir string, mgr *toolchain.Manag
 
 	opts := BindCloneOptions(cfgCtx.options)
 	for _, opt := range opts {
-		opt.recipeDir = recipeDir
 		if valErr := ValidateOption(opt); valErr != nil {
 			return BindConfigResult{}, fmt.Errorf("package %s: %w", name, valErr)
 		}
@@ -377,13 +365,6 @@ func BindMarkGlobalOption(o *Option) *Option {
 		o.isGlobal = true
 	}
 	return o
-}
-
-func BindOptionExportDefineSet(o *Option) bool {
-	if o == nil {
-		return false
-	}
-	return o.exportDefineIsSet()
 }
 
 func BindOptionMacroDefines(o *Option, val any) ([]string, error) {
@@ -429,11 +410,14 @@ func BindEvalConfigureDeps(in BindConfigureDepsInput) (defs []DepOptionDefault, 
 	name := facts.Name
 	recipeDir := in.RecipeDir
 	if recipeDir == "" {
+		recipeDir = facts.Dirs.RecipeDir
+	}
+	if recipeDir == "" {
 		recipeDir = facts.Package.RecipeDir()
 	}
 	defer recoverScriptError(name, &err)
 
-	depCtx := NewDepConfigContext(name, facts.Dirs.SourceDir, maps.Clone(in.Values), BindCloneOptions(in.Options))
+	depCtx := newDepConfigContext(name, facts.Dirs.RecipeDir, maps.Clone(in.Values), BindCloneOptions(in.Options))
 	depCtx.env.BindPhaseState = state
 	depCtx.setPackage(facts.Package)
 	depCtx.optionExists = in.OptionExists
@@ -505,12 +489,9 @@ type BindBuildInput struct {
 }
 
 type BindBuildResult struct {
-	Ctx            *BuildContext
-	Targets        map[string]*Target
-	Warnings       []string
-	ImportConfigs  []string
-	HasGenerators  bool
-	GeneratedFiles []string
+	Ctx      *BuildContext
+	Targets  map[string]*Target
+	Warnings []string
 }
 
 func bindAccessOptions(acc *configReader, env *runtimeEnv, options, visibleGlobals map[string]*Option, globalValues map[string]any) {
@@ -644,12 +625,9 @@ func BindEvalBuild(in BindBuildInput) (res BindBuildResult, err error) {
 	}
 	buildCtx.freeze()
 	res = BindBuildResult{
-		Ctx:            buildCtx,
-		Targets:        targets,
-		Warnings:       append([]string(nil), buildCtx.warnings...),
-		ImportConfigs:  append([]string(nil), buildCtx.importConfigs...),
-		HasGenerators:  len(buildCtx.generators) > 0,
-		GeneratedFiles: buildCtx.hostGeneratedFiles(),
+		Ctx:      buildCtx,
+		Targets:  targets,
+		Warnings: append([]string(nil), buildCtx.warnings...),
 	}
 	return res, nil
 }
@@ -701,19 +679,6 @@ func BindBuildContextHasGenerators(ctx *BuildContext) bool {
 		return false
 	}
 	return len(ctx.generators) > 0
-}
-
-func BindBuildContextGeneratedFiles(ctx *BuildContext) []string {
-	if ctx == nil {
-		return nil
-	}
-	var files []string
-	for _, g := range ctx.generators {
-		if g.relPath != "" {
-			files = append(files, g.relPath)
-		}
-	}
-	return files
 }
 
 func BindBuildContextRunGenerators(ctx *BuildContext, sourceDir, buildDir string, onWrite func(string)) error {
@@ -845,7 +810,7 @@ func BindSelectTargetOutput(t *Target, name string) (path string, postLink bool,
 	if t.kind != TargetVoid {
 		return "", false, nil
 	}
-	outs := t.Outputs()
+	outs := t.voidOutputs()
 	switch len(outs) {
 	case 0:
 		return "", false, BindNamedOutputNotFoundError(t.name, "")
@@ -957,6 +922,13 @@ func BindTargetPostLinkDeps(t *Target) []string {
 		return nil
 	}
 	return t.getPostLinkDeps()
+}
+
+func BindTargetVoidOutputs(t *Target) []string {
+	if t == nil {
+		return nil
+	}
+	return t.voidOutputs()
 }
 
 func BindTargetPostLinkOutputs(t *Target) []string {

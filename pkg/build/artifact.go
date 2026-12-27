@@ -49,13 +49,13 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 	}
 	placement.InstallName, placement.OutputPath = primaryPlacement(target, pkgInfo, targetOS)
 	if placement.OutputPath != "" {
-		placement.PostLinkOutputs = postLinkOutputPaths(target, pkgInfo.SourceDir, placement.OutputPath)
+		placement.PostLinkOutputs = postLinkOutputPaths(target, pkgInfo.RecipeDir, placement.OutputPath)
 		if target.Prebuilt() == "" {
 			placement.ImportLib = importLibraryPath(pkgInfo.ResolvePath(placement.OutputPath), targetOS, kind)
 		}
 	}
 	if kind == api.TargetVoid {
-		for _, rawOut := range target.Outputs() {
+		for _, rawOut := range api.BindTargetVoidOutputs(target) {
 			resolved := filepath.Clean(pkgInfo.ResolveOutputPath(rawOut))
 			if resolved != "" {
 				placement.VoidOutputs = append(placement.VoidOutputs, resolved)
@@ -63,12 +63,12 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 		}
 		placement.VoidOutputs = unique(placement.VoidOutputs)
 	}
-	if pkgInfo.InstallDir != "" {
-		if !filepath.IsAbs(pkgInfo.InstallDir) {
-			return placement, fmt.Errorf("target %s: install directory %q is not absolute", target.Name(), pkgInfo.InstallDir)
+	if pkgInfo.StagingDir != "" {
+		if !filepath.IsAbs(pkgInfo.StagingDir) {
+			return placement, fmt.Errorf("target %s: staging directory %q is not absolute", target.Name(), pkgInfo.StagingDir)
 		}
-		placement.StageLibDir = filepath.Join(pkgInfo.InstallDir, "lib")
-		placement.StageIncludeDir = filepath.Join(pkgInfo.InstallDir, "include")
+		placement.StageLibDir = filepath.Join(pkgInfo.StagingDir, "lib")
+		placement.StageIncludeDir = filepath.Join(pkgInfo.StagingDir, "include")
 	}
 	placement.InstallSubdir = target.InstallDir()
 	if placement.InstallSubdir == "" {
@@ -80,13 +80,13 @@ func PlacementFor(target *api.Target, pkgInfo *PkgInfo, targetOS string) (Artifa
 func (p ArtifactPlacement) ImportLibPath() string { return p.ImportLib }
 
 // Use the same output paths for reporting and filtered install ownership.
-func (p ArtifactPlacement) outputFiles(sourceDir string) []string {
+func (p ArtifactPlacement) outputFiles(recipeDir string) []string {
 	if p.Kind == api.TargetVoid {
 		return unique(append(append([]string{}, p.VoidOutputs...), p.PostLinkOutputs...))
 	}
 	outputs := []string{}
 	if p.Kind != api.TargetObject {
-		outputs = append(outputs, resolveWorkPath(sourceDir, p.OutputPath))
+		outputs = append(outputs, resolveWorkPath(recipeDir, p.OutputPath))
 	}
 	return append(outputs, p.PostLinkOutputs...)
 }

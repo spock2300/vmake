@@ -73,7 +73,7 @@ func TestMissingPostLinkOutputRelinks(t *testing.T) {
 			linker:        NewLinker(&ResolvedTools{CC: "cc", AR: "ar"}),
 			resolvedTools: &ResolvedTools{OBJCOPY: "objcopy"},
 		},
-		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir}}}},
+		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: dir}}}},
 	}
 	for _, file := range []string{"firmware", "firmware.hex", "firmware.bin"} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte("test"), 0644); err != nil {

@@ -291,3 +291,37 @@ func TestCleanProjectRemovesGeneratedFirmwareOutputs(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeBytesCanonicalizesCrossRootCompileCommands(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX path layout check")
+	}
+	makePayload := func(root, vmakeHome string) []byte {
+		recipeDir := filepath.Join(vmakeHome, "repos", "official", "packages", "t", "tinyexpr")
+		srcFile := filepath.Join(root, "test_data", "11_with_tinyexpr", ".vmake_deps", "src", "official", "tinyexpr", "src", "tinyexpr.c")
+		relSrc, err := filepath.Rel(recipeDir, srcFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		relSlash := filepath.ToSlash(relSrc)
+		raw := "[\n  {\n    \"directory\": \"" + recipeDir + "\",\n" +
+			"    \"command\": \"/usr/bin/gcc -c " + relSlash + "\",\n" +
+			"    \"arguments\": [\n      \"/usr/bin/gcc\",\n      \"-c\",\n      \"" + relSlash + "\"\n    ],\n" +
+			"    \"file\": \"" + srcFile + "\"\n  }\n]"
+		return normalizeBytes([]byte(raw), root, runEnv{
+			vmakeHome: vmakeHome,
+			home:      filepath.Join(filepath.Dir(vmakeHome), "home"),
+		})
+	}
+
+	gotTmp := makePayload("/home/spock/git/vmake", "/tmp/TestSnap/001/vmake-home")
+	gotDeepTmp := makePayload("/home/spock/git/vmake", "/tmp/sandbox/nested/TestSnap/001/vmake-home")
+	gotCI := makePayload("/home/runner/work/vmake/vmake", "/home/runner/work/_temp/TestSnap/001/vmake-home")
+
+	if !bytes.Equal(gotTmp, gotDeepTmp) {
+		t.Fatalf("normalized compile_commands differs by TMPDIR depth:\n--- /tmp\n%s\n--- deep\n%s", gotTmp, gotDeepTmp)
+	}
+	if !bytes.Equal(gotTmp, gotCI) {
+		t.Fatalf("normalized compile_commands differs under shared-prefix RUNNER_TEMP:\n--- /tmp\n%s\n--- ci\n%s", gotTmp, gotCI)
+	}
+}

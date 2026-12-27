@@ -285,7 +285,7 @@ All setters return `*Target` for chaining (`UseTargetOutput` and `UseOptionalTar
 | `UseRequires` | `() *Target` | Wire all active required packages of this package (post-`FilterDeps`) as `<pkg>:*` public dependencies |
 | `SetBuildFunc` | `(fn ActionFunc) *Target` | Custom build action `func(act *ActionContext) error` (executed for `TargetVoid` only; parent dirs of declared `Outputs` are auto-created) |
 | `AddInputs` | `(files ...string) *Target` | Incremental `TargetVoid` inputs: relative paths/globs inside `RecipeDir()`, `ctx.BuildPath(...)` / `UseTargetOutput(...)` tokens, and paths/globs inside `RecipeDir()`, `SourceDir()`, or `DepSourceDir(...)`; combine with `AddOutputs` to enable incremental skip |
-| `AddOutputs` | `(files ...string) *Target` | Unified declared outputs (relative paths anchor to `BuildDir()`): non-`{output}` paths on `TargetVoid` are primary `SetBuildFunc` outputs returned by `Outputs()`; `{output}` template paths on `TargetVoid` and all `AddOutputs`/`AddNamedOutput` on compiled/linked targets route to post-link outputs (incremental `TargetVoid` accepts either primary or `{output}` post-link outputs) |
+| `AddOutputs` | `(files ...string) *Target` | Unified declared outputs (relative paths anchor to `BuildDir()`), all returned by `Outputs()`: at build and `inspect` time, non-`{output}` paths on `TargetVoid` become primary outputs (`targets[].outputs`), while `{output}` template paths on `TargetVoid` and all `AddOutputs`/`AddNamedOutput` on compiled/linked targets become post-link outputs (`targets[].postLinkOutputs`); incremental `TargetVoid` accepts either |
 | `AddNamedOutput` | `(name, path string) *Target` | Register a unique output name and append `path` to `AddOutputs` (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`) |
 | `UseTargetOutput` | `(ref string, name ...string) string` | Wire `AddPrivateDeps` (or cross-unit `unitDep`) + `AddInputs` and return the resolved/symbolic output path for same-package, directly required cross-package, or `@<unit>:<pkg>:<target>` targets |
 | `UseOptionalTargetOutput` | `(ref string, name ...string) string` | Like `UseTargetOutput`, returning `""` with no edge/input only when the requested named output is absent on a valid target |
@@ -350,7 +350,7 @@ type KConfigResult struct {
     Autoconf string
     Warnings []string
 }
-type Diagnostic struct { NodeID, Message string }
+type Diagnostic struct { Message string }
 type RenderResult struct { Text string; Diagnostics []Diagnostic }
 ```
 

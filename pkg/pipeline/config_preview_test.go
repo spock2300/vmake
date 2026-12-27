@@ -43,7 +43,7 @@ func TestNewConfigPreviewerEvaluatesDraftWithoutMutatingEagerGraph(t *testing.T)
 	if err := s.ctx.Resolver.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
-	if err := Configure(s.ctx); err != nil {
+	if err := ApplyConfigured(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -190,7 +190,7 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	}
 	skuJSON := `{
   "version": "1",
-  "root": "//app",
+  "roots": ["//app"],
   "entries": {
     "//app": { "options": { "board": "k137", "demo": true } }
   }
@@ -198,10 +198,10 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	prodJSON := `{
   "version": "1",
   "units": {
-    "boot":     { "root": "//boot", "install": false, "entries": { "//boot": { "options": { "board": "k137" } } } },
+    "boot":     { "roots": ["//boot"], "install": false, "entries": { "//boot": { "options": { "board": "k137" } } } },
     "app":      { "extends": "sku-k137", "install": false },
-    "firmware": { "root": "//firmware", "install": true },
-    "orphan":   { "root": "//orphan", "install": false }
+    "firmware": { "roots": ["//firmware"], "install": true },
+    "orphan":   { "roots": ["//orphan"], "install": false }
   }
 }`
 	if err := os.WriteFile(skuPath, []byte(skuJSON), 0644); err != nil {
@@ -222,7 +222,7 @@ func TestBuildConfigWorkbenchMultiUnitExtendsPreviewAndConsumers(t *testing.T) {
 	s.ctx.Config = leaf
 	s.ctx.ConfigPath = prodPath
 	s.ctx.ResolvedConfig = resolved
-	if err := Configure(s.ctx); err != nil {
+	if err := ApplyConfigured(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -285,7 +285,7 @@ func TestWorkbenchKeepsInvalidUnitReadOnlyUntilRepair(t *testing.T) {
 	ctx := sessionFixture(t).ctx
 	ctx.WorkDir = ctx.Paths.ProjectDir
 	ctx.ConfigPath = filepath.Join(ctx.WorkDir, "configs", "default.json")
-	ctx.Config.Units = map[string]*config.UnitConfig{"good": {Root: "//app"}, "broken": {Root: "//app"}}
+	ctx.Config.Units = map[string]*config.UnitConfig{"good": {Roots: []string{"//app"}}, "broken": {Roots: []string{"//app"}}}
 	const private = "vendor/sdk/internal/driver"
 	ctx.Config.SetUnitOption("broken", private, "flag", true)
 	resolved, err := config.ResolveProjectConfig(ctx.WorkDir, ctx.ConfigPath, ctx.Config)
@@ -293,7 +293,7 @@ func TestWorkbenchKeepsInvalidUnitReadOnlyUntilRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx.ResolvedConfig = resolved
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	mixed := ctx.Workspace().InteractiveSession()
@@ -408,9 +408,9 @@ func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *tes
 	prodJSON := `{
   "version": "1",
   "units": {
-    "app": { "root": "//app" },
-    "boot": { "root": "//boot" },
-    "firmware": { "root": "//firmware" }
+    "app": { "roots": ["//app"] },
+    "boot": { "roots": ["//boot"] },
+    "firmware": { "roots": ["//firmware"] }
   }
 }`
 	if err := os.WriteFile(prodPath, []byte(prodJSON), 0644); err != nil {
@@ -427,7 +427,7 @@ func TestBuildConfigWorkbenchMultiUnitBoardChipPreviewAndDoctorToolchains(t *tes
 	s.ctx.Config = leaf
 	s.ctx.ConfigPath = prodPath
 	s.ctx.ResolvedConfig = resolved
-	if err := Configure(s.ctx); err != nil {
+	if err := ApplyConfigured(s.ctx); err != nil {
 		t.Fatal(err)
 	}
 

@@ -150,7 +150,7 @@ func Main(p *api.Package) {
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
-		if _, err := LoadBuildScript(src); err == nil {
+		if _, err := LoadBuildScript(&src, nil); err == nil {
 			t.Fatal("expected direct import of private helper to be rejected even when loaded transitively")
 		}
 	})
@@ -176,7 +176,7 @@ func Main(p *api.Package) {
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
-		if _, err := LoadBuildScript(src); err == nil {
+		if _, err := LoadBuildScript(&src, nil); err == nil {
 			t.Fatal("expected unexported helper import to be rejected")
 		}
 	})
@@ -202,7 +202,7 @@ func Main(p *api.Package) {
 			Container: api.LocalContainerID,
 			Script:    ScriptOptions{ProjectDir: dir, ModulePath: "myapp", ModuleRoot: dir, ContainerModules: modules},
 		}
-		if _, err := LoadBuildScript(src); err == nil {
+		if _, err := LoadBuildScript(&src, nil); err == nil {
 			t.Fatal("expected direct import of undeclared transitive container to be rejected")
 		}
 	})
@@ -288,7 +288,7 @@ func Main(p *api.Package) {}
 				},
 			},
 		}
-		_, err := LoadBuildScript(src)
+		_, err := LoadBuildScript(&src, nil)
 		if err == nil || !strings.Contains(err.Error(), "package main") {
 			t.Fatalf("err = %v, want package main error", err)
 		}
@@ -320,7 +320,7 @@ func Main(p *api.Package) { _ = secret.Val() }
 				ModuleRoot: app,
 			},
 		}
-		_, err := LoadBuildScript(src)
+		_, err := LoadBuildScript(&src, nil)
 		if err == nil || !strings.Contains(err.Error(), "internal") {
 			t.Fatalf("err = %v, want internal visibility error", err)
 		}
@@ -406,7 +406,7 @@ func Main(p *api.Package) { _ = a.Val() }
 				},
 			},
 		}
-		_, err := LoadBuildScript(src)
+		_, err := LoadBuildScript(&src, nil)
 		if err == nil || !strings.Contains(err.Error(), "acme/sdk1") || !strings.Contains(err.Error(), "acme/sdk2") || !strings.Contains(err.Error(), "shared/mod") {
 			t.Fatalf("err = %v, want conflict naming acme/sdk1, acme/sdk2, and shared/mod", err)
 		}
@@ -438,7 +438,7 @@ func Main(p *api.Package) { _ = a.Val() }
 				},
 			},
 		}
-		_, err := LoadBuildScript(src)
+		_, err := LoadBuildScript(&src, nil)
 		if err == nil || !strings.Contains(err.Error(), "acme/sdk1") || !strings.Contains(err.Error(), "acme/sdk2") {
 			t.Fatalf("err = %v, want prefix-overlap conflict naming both containers", err)
 		}
@@ -501,7 +501,7 @@ func Main(p *api.Package) {
 		},
 	}
 
-	pkg, err := LoadBuildScript(src)
+	pkg, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatalf("LoadBuildScript: %v", err)
 	}
@@ -592,7 +592,7 @@ func Main(p *api.Package) {
 	}
 
 	var checked []string
-	_, err := LoadBuildScriptWithTrust(src, func(checkSrc Source) error {
+	_, err := LoadBuildScript(&src, func(checkSrc Source) error {
 		checked = append(checked, checkSrc.Repo)
 		if checkSrc.Repo == "evil" {
 			return &os.PathError{Op: "trust", Path: checkSrc.Repo, Err: os.ErrPermission}

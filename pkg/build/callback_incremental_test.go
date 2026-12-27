@@ -52,7 +52,7 @@ func TestVoidCallbackRunsEachSessionWithoutInvalidatingUnchangedNativeInputs(t *
 	}
 	tc := *native.defaultProfile.toolchain
 	tc.Tools.CC = wrapper
-	dirs := map[string]*api.PkgDirs{"p": {SourceDir: dir, BuildDir: filepath.Join(dir, "build")}}
+	dirs := map[string]*api.PkgDirs{"p": {RecipeDir: dir, BuildDir: filepath.Join(dir, "build")}}
 	build := func(wantCallbacks, wantActions int, wantValue string) {
 		t.Helper()
 		env := testBuildEnv(dirs, testBuildPackages(dirs), nil, NewSession(nil), dir)

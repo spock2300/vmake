@@ -290,27 +290,23 @@ func TestObjectCacheRedactsCredentialsInMetadataAndList(t *testing.T) {
 		t.Fatalf("List URL = %q", entries[0].URL)
 	}
 
-	// A legacy metadata entry carrying credentials must not be echoed back.
-	legacy := map[string]any{
+	// A tampered metadata entry carrying credentials must be rejected without leaking secrets.
+	tampered := map[string]any{
 		"layout":     objectCacheLayout,
 		"url":        token1,
 		"commits":    map[string]any{},
 		"refCommits": map[string]any{},
 	}
-	legacyData, _ := json.Marshal(legacy)
-	if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), legacyData, 0644); err != nil {
+	tamperedData, _ := json.Marshal(tampered)
+	if err := os.WriteFile(filepath.Join(repoDir, "vmake-cache.json"), tamperedData, 0644); err != nil {
 		t.Fatal(err)
 	}
 	entries, err = c.List()
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("List legacy = %+v, %v", entries, err)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("List tampered = %+v, %v; want rejected", entries, err)
 	}
-	if strings.Contains(entries[0].URL, "alice") || strings.Contains(entries[0].URL, "super-secret") {
-		t.Fatalf("List echoed legacy credentials: %q", entries[0].URL)
-	}
-	meta2, _, ok := c.lookup(token2)
-	if !ok || strings.Contains(meta2.URL, "alice") || strings.Contains(meta2.URL, "super-secret") {
-		t.Fatalf("lookup echoed legacy credentials: %+v, %v", meta2, ok)
+	if _, _, ok := c.lookup(token2); ok {
+		t.Fatal("lookup accepted tampered unredacted metadata")
 	}
 }
 

@@ -44,7 +44,7 @@ func runScratchScript(t *testing.T, script string, run func(*testing.T, *api.Pac
 	src := Source{Name: "panicky", Path: path, Dir: dir, Remote: false}
 	var runErr error
 	stderr := captureStderr(t, func() {
-		pkg, err := LoadBuildScript(src)
+		pkg, err := LoadBuildScript(&src, nil)
 		if err != nil {
 			runErr = err
 			return

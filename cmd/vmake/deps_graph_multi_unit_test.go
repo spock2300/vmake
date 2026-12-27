@@ -38,7 +38,7 @@ func Main(p *api.Package) {
 	})
 }
 `,
-		"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`,
+		"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`,
 	})
 	return dir
 }

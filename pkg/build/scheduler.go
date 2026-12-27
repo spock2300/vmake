@@ -63,14 +63,14 @@ func (pi *PkgInfo) ResolvePath(path string) string {
 	if pi == nil {
 		return path
 	}
-	return resolvePkgPath(pi.SourceDir, pi.EffectiveBuildDir(), path)
+	return resolvePkgPath(pi.RecipeDir, pi.EffectiveBuildDir(), path)
 }
 
 func (pi *PkgInfo) ResolveOutputPath(path string) string {
 	if pi == nil {
 		return path
 	}
-	return resolveOutputPath(pi.SourceDir, pi.EffectiveBuildDir(), path)
+	return resolveOutputPath(pi.RecipeDir, pi.EffectiveBuildDir(), path)
 }
 
 func (pi *PkgInfo) OutputPath(subpath string) string {
@@ -212,7 +212,7 @@ func (s *Scheduler) targetOutcomeFor(node *BuildNode, pkgInfo *PkgInfo, resolved
 		},
 	}
 	outcome.Placement = resolved.Placement
-	outcome.Result.Outputs = resolved.Placement.outputFiles(pkgInfo.SourceDir)
+	outcome.Result.Outputs = resolved.Placement.outputFiles(pkgInfo.RecipeDir)
 	return outcome
 }
 
@@ -300,12 +300,10 @@ func (s *Scheduler) BuildAll() error {
 	if err != nil && !errors.Is(errors.Join(errs...), err) {
 		errs = append(errs, err)
 	}
-	root := s.rootDir
-	if root == "" {
-		root = "."
-	}
-	if err := s.ccWriter.Save(filepath.Join(root, "build", "compile_commands.json")); err != nil {
-		errs = append(errs, err)
+	if s.rootDir != "" {
+		if err := s.ccWriter.Save(filepath.Join(s.rootDir, "build", "compile_commands.json")); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
 }
@@ -370,7 +368,7 @@ func (s *Scheduler) buildTargetOutcome(fullName string) (*targetOutcome, error) 
 	if err != nil {
 		return nil, wrapTargetError(fullName, "prepare", err)
 	}
-	workDir := pkgInfo.SourceDir
+	workDir := pkgInfo.RecipeDir
 
 	vlog.Verbose("[%s]", fullName)
 
@@ -438,9 +436,9 @@ func (s *Scheduler) preparePackageGenerated(pkgName string) error {
 	if pkgInfo == nil {
 		return nil
 	}
-	buildDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
+	buildDir := resolveWorkPath(pkgInfo.RecipeDir, pkgInfo.EffectiveBuildDir())
 	if api.BindBuildContextGenConfigHeader(bctx) {
-		generatedDir := resolveWorkPath(pkgInfo.SourceDir, pkgInfo.GeneratedDir())
+		generatedDir := resolveWorkPath(pkgInfo.RecipeDir, pkgInfo.GeneratedDir())
 		if err := s.generateConfigHeader(pkgName, bctx, generatedDir); err != nil {
 			return err
 		}
@@ -451,9 +449,9 @@ func (s *Scheduler) preparePackageGenerated(pkgName string) error {
 	if err := os.MkdirAll(buildDir, 0755); err != nil {
 		return fmt.Errorf("create generator build directory: %w", err)
 	}
-	return api.BindBuildContextRunGenerators(bctx, spec.sourceDir(), buildDir, func(outPath string) {
+	return api.BindBuildContextRunGenerators(bctx, spec.recipeDir(), buildDir, func(outPath string) {
 		if s.hashes != nil {
-			s.hashes.evict(pkgInfo.SourceDir, []string{outPath})
+			s.hashes.evict(pkgInfo.RecipeDir, []string{outPath})
 		}
 	})
 }

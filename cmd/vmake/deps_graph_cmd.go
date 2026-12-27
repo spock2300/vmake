@@ -199,7 +199,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 				return errNotInProject
 			}
 
-			session, failure := app.openDepsInspection(cmd.Context(), root, overrides, inspectionRequest{includeTargets: true, auditBoundaries: true}, flags.jsonOut, flags.locked, flags.offline)
+			session, failure := app.openDepsInspection(cmd.Context(), root, overrides, inspectionRequest{units: flags.units, includeTargets: true, auditBoundaries: true}, flags.jsonOut, flags.locked, flags.offline)
 			if failure != nil {
 				if failure.Kind == pipeline.FailureUsage {
 					return &usageError{err: failure}
@@ -215,7 +215,7 @@ Exits 0 when clean and 1 when any violation is detected.`,
 			return finishDepsCheck(cmd.OutOrStdout(), flags.jsonOut, report)
 		},
 	}
-	flags.bind(cmd, false, "override an option for this run only (format: [pkg:]option=value)")
+	flags.bind(cmd, true, "override an option for this run only (format: [@unit:][pkg:]option=value)")
 	return cmd
 }
 

@@ -28,7 +28,7 @@ func TestConfigToDefinesBool(t *testing.T) {
 		"override": {name: "override", optType: OptionBool, defaultVal: false},
 	}
 	vals := map[string]any{"override": true}
-	defs := ConfigToDefines(opts, vals)
+	defs := configToDefines(opts, vals)
 
 	if !contains(defs, "CONFIG_ON=1") {
 		t.Errorf("expected CONFIG_ON=1 in %v", defs)
@@ -46,7 +46,7 @@ func TestConfigToDefinesInt(t *testing.T) {
 		"size": {name: "size", optType: OptionInt, defaultVal: 0},
 	}
 	vals := map[string]any{"size": float64(42)}
-	defs := ConfigToDefines(opts, vals)
+	defs := configToDefines(opts, vals)
 	if !contains(defs, "CONFIG_SIZE=42") {
 		t.Errorf("expected CONFIG_SIZE=42 in %v", defs)
 	}
@@ -57,7 +57,7 @@ func TestConfigToDefinesString(t *testing.T) {
 		"name": {name: "name", optType: OptionString, defaultVal: ""},
 	}
 	vals := map[string]any{"name": "hello"}
-	defs := ConfigToDefines(opts, vals)
+	defs := configToDefines(opts, vals)
 	if !contains(defs, `CONFIG_NAME="hello"`) {
 		t.Errorf("expected CONFIG_NAME=\"hello\" in %v", defs)
 	}
@@ -68,7 +68,7 @@ func TestConfigToDefinesChoiceEmitsExtraMacro(t *testing.T) {
 		"arch": {name: "arch", optType: OptionChoice, defaultVal: "arm"},
 	}
 	vals := map[string]any{"arch": "arm-cortex"}
-	defs := ConfigToDefines(opts, vals)
+	defs := configToDefines(opts, vals)
 	if !contains(defs, `CONFIG_ARCH="arm-cortex"`) {
 		t.Errorf("missing choice value define in %v", defs)
 	}
@@ -82,7 +82,7 @@ func TestConfigToDefinesSkipsGlobal(t *testing.T) {
 		"global-opt": {name: "global-opt", optType: OptionBool, defaultVal: true, isGlobal: true},
 		"local-opt":  {name: "local-opt", optType: OptionBool, defaultVal: true},
 	}
-	defs := ConfigToDefines(opts, nil)
+	defs := configToDefines(opts, nil)
 	if contains(defs, "CONFIG_GLOBAL_OPT") {
 		t.Errorf("global option should be skipped, got %v", defs)
 	}
@@ -98,7 +98,7 @@ func TestConfigToHeaderStructure(t *testing.T) {
 		"n":   {name: "n", optType: OptionInt, defaultVal: 5},
 		"s":   {name: "s", optType: OptionString, defaultVal: "x"},
 	}
-	h := ConfigToHeader(opts, nil)
+	h := configToHeader(opts, nil)
 	if !strings.HasPrefix(h, "#ifndef VMAKE_AUTOCONF_H\n") {
 		t.Errorf("missing guard header: %q", h[:40])
 	}
@@ -246,11 +246,11 @@ func TestConfigToDefinesAndHeaderCustomMacroName(t *testing.T) {
 		"freq":    {name: "freq", optType: OptionInt, defaultVal: 8000000, macroName: "HSE_VALUE"},
 		"variant": {name: "variant", optType: OptionChoice, defaultVal: "M", macroName: "PY32F539xx%s"},
 	}
-	defs := ConfigToDefines(opts, nil)
+	defs := configToDefines(opts, nil)
 	if !reflect.DeepEqual(defs, []string{"HSE_VALUE=8000000", "PY32F539xxM=1"}) {
 		t.Fatalf("ConfigToDefines = %v", defs)
 	}
-	header := ConfigToHeader(opts, nil)
+	header := configToHeader(opts, nil)
 	if !strings.Contains(header, "#define HSE_VALUE 8000000\n") || !strings.Contains(header, "#define PY32F539xxM 1\n") {
 		t.Fatalf("ConfigToHeader = %s", header)
 	}
@@ -308,7 +308,7 @@ func TestConfigToDefinesHeaderStringEscaping(t *testing.T) {
 	for _, tt := range tests {
 		opt := &Option{name: "s", optType: OptionString, defaultVal: tt.val}
 		opts := map[string]*Option{"s": opt}
-		defs := ConfigToDefines(opts, nil)
+		defs := configToDefines(opts, nil)
 		if len(defs) != 1 || defs[0] != "CONFIG_S="+tt.lit {
 			t.Errorf("ConfigToDefines(%q) = %v, want [CONFIG_S=%s]", tt.val, defs, tt.lit)
 		}
@@ -317,7 +317,7 @@ func TestConfigToDefinesHeaderStringEscaping(t *testing.T) {
 				t.Errorf("define contains raw control character: %q", d)
 			}
 		}
-		header := ConfigToHeader(opts, nil)
+		header := configToHeader(opts, nil)
 		if !strings.Contains(header, "#define CONFIG_S "+tt.lit+"\n") {
 			t.Errorf("ConfigToHeader(%q) missing escaped literal %s:\n%s", tt.val, tt.lit, header)
 		}
@@ -353,8 +353,8 @@ func TestConfigGenerationRejectsInvalidMacroNames(t *testing.T) {
 				name string
 				fn   func()
 			}{
-				{"ConfigToDefines", func() { _ = ConfigToDefines(tc.opts, nil) }},
-				{"ConfigToHeader", func() { _ = ConfigToHeader(tc.opts, nil) }},
+				{"ConfigToDefines", func() { _ = configToDefines(tc.opts, nil) }},
+				{"ConfigToHeader", func() { _ = configToHeader(tc.opts, nil) }},
 			} {
 				func() {
 					defer func() {
@@ -377,7 +377,7 @@ func TestConfigGenerationRejectsInvalidMacroNames(t *testing.T) {
 func TestValidateOptionRejectsUnsafeOptionNames(t *testing.T) {
 	for _, name := range []string{"", "bad name", `bad"name`, "bad#name", "bad\nname", "bad;name", "bad(name)"} {
 		a := newStrictAccessor()
-		expectBuildScriptError(t, func() { a.declareOption(name) }, "Option")
+		expectBuildScriptError(t, func() { declareOptionInMap(a.owner, a.options, name) }, "Option")
 		ctx := NewConfigContext("strictpkg")
 		expectBuildScriptError(t, func() { ctx.Option(name) }, "Option")
 		if err := ValidateOption(&Option{name: name, optType: OptionBool}); err == nil {
@@ -425,7 +425,7 @@ func TestChoiceValuesRejectUnsafeMacroNames(t *testing.T) {
 				t.Error("ConfigToDefines did not reject invalid choice macro")
 			}
 		}()
-		_ = ConfigToDefines(badOpts, nil)
+		_ = configToDefines(badOpts, nil)
 	}()
 }
 
@@ -502,10 +502,10 @@ func TestChoiceValuesNormalizeLegacyPathSeparators(t *testing.T) {
 		t.Fatalf("MacroDefines(%q) = %v, %v; want %v", board, got, err, want)
 	}
 	opts := map[string]*Option{"board": opt}
-	if defs := ConfigToDefines(opts, nil); !reflect.DeepEqual(defs, want) {
+	if defs := configToDefines(opts, nil); !reflect.DeepEqual(defs, want) {
 		t.Fatalf("ConfigToDefines = %v, want %v", defs, want)
 	}
-	header := ConfigToHeader(opts, nil)
+	header := configToHeader(opts, nil)
 	for _, line := range []string{
 		"#define CONFIG_BOARD \"" + board + "\"\n",
 		"#define CONFIG_BOARD_PUYA_PY32F539_HL_HLT53_K137 1\n",

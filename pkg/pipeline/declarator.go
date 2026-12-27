@@ -346,7 +346,7 @@ func (c *unitDeclarator) declareUnit(u *BuildUnitState) (*declaredUnit, error) {
 			dirs = pkgDirs[pkgName]
 		}
 		if dirs == nil {
-			dirs = &api.PkgDirs{SourceDir: ExpectedPackageSourceDir(u.Ctx, pkgName, node)}
+			dirs = &api.PkgDirs{RecipeDir: ExpectedPackageSourceDir(u.Ctx, pkgName, node)}
 		}
 		tc := u.Prelude.cfg.Tc
 		if insp != nil && insp.packageToolchains[pkgName] != nil {

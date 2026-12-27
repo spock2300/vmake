@@ -132,7 +132,7 @@ func TestNeedRelinkMissingImportLibrary(t *testing.T) {
 			toolchain: &toolchain.Toolchain{},
 			platform:  api.Platform{OS: "windows"},
 		},
-		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: dir}}}},
+		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: dir}}}},
 	}
 	resolved := &ResolvedTarget{Node: node, OutputPath: dll}
 

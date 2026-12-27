@@ -17,7 +17,7 @@ import (
 	"github.com/spock2300/vmake/internal/storage"
 )
 
-const objectCacheLayout = 1
+const objectCacheLayout = 2
 
 // ObjectCache is a shared, content-addressed git object cache. Each upstream
 // URL owns one bare repository under <cacheDir>/git that accumulates only the
@@ -63,7 +63,6 @@ type cacheMeta struct {
 	LastUsed   time.Time                  `json:"lastUsed,omitempty"`
 	RefCommits map[string]string          `json:"refCommits,omitempty"`
 	Commits    map[string]cacheCommitMeta `json:"commits,omitempty"`
-	redacted   bool
 }
 
 type cacheCommitMeta struct {
@@ -77,7 +76,6 @@ func newCacheMeta(url string) *cacheMeta {
 		URL:        RedactURL(url),
 		RefCommits: map[string]string{},
 		Commits:    map[string]cacheCommitMeta{},
-		redacted:   true,
 	}
 }
 
@@ -323,13 +321,8 @@ func (c *ObjectCache) entry(norm, url string) (*cacheMeta, string, bool) {
 		return nil, repoDir, false
 	}
 	if !cacheURLMatchesNorm(meta.URL, norm, cacheURLAllowsRemote(url)) {
-		red := RedactURL(meta.URL)
-		if !cacheURLMatchesNorm(red, norm, cacheURLAllowsRemote(url)) {
-			return nil, repoDir, false
-		}
-		meta.URL = red
+		return nil, repoDir, false
 	}
-	meta.redacted = true
 	return &meta, repoDir, true
 }
 
@@ -346,13 +339,6 @@ func cacheURLMatchesNorm(value, norm string, allowRemote bool) bool {
 
 func (c *ObjectCache) saveMeta(repoDir string, meta *cacheMeta) error {
 	meta.Layout = objectCacheLayout
-	if meta.URL != "" && !meta.redacted {
-		safe := normalizeCacheURLAfterRedaction(meta.URL, localCachePath(meta.URL))
-		if c.repoPath(safe) != repoDir {
-			meta.URL = RedactURL(meta.URL)
-		}
-		meta.redacted = true
-	}
 	return jsonio.Save(c.metaPath(repoDir), meta)
 }
 
@@ -523,20 +509,16 @@ func (c *ObjectCache) List() ([]CacheEntry, error) {
 		}
 		repoDir := filepath.Join(c.root, dir.Name())
 		var meta cacheMeta
-		if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil || meta.URL == "" {
+		if err := jsonio.Load(c.metaPath(repoDir), &meta); err != nil || meta.Layout != objectCacheLayout || meta.URL == "" {
 			continue
 		}
-		safeURL := meta.URL
-		if !c.cacheMetaMatchesRepo(safeURL, repoDir) {
-			safeURL = RedactURL(meta.URL)
-		}
-		if !c.cacheMetaMatchesRepo(safeURL, repoDir) {
+		if !c.cacheMetaMatchesRepo(meta.URL, repoDir) {
 			// A namespace keyed by an older URL normalization is unusable
 			// under the current key. Hide it instead of advertising an entry
 			// that Remove cannot match.
 			continue
 		}
-		out = append(out, CacheEntry{URL: safeURL, Path: repoDir, LastUsed: meta.LastUsed, Commits: len(meta.Commits)})
+		out = append(out, CacheEntry{URL: meta.URL, Path: repoDir, LastUsed: meta.LastUsed, Commits: len(meta.Commits)})
 	}
 	slices.SortFunc(out, func(a, b CacheEntry) int { return cmp.Compare(a.URL, b.URL) })
 	return out, nil
@@ -567,12 +549,9 @@ func (c *ObjectCache) Remove(url string) error {
 	}
 	var meta cacheMeta
 	if err := jsonio.Load(c.metaPath(repoDir), &meta); err == nil && meta.URL != "" {
-		allowRemote := cacheURLAllowsRemote(url)
-		if !cacheURLMatchesNorm(meta.URL, norm, allowRemote) {
-			red := RedactURL(meta.URL)
-			if !cacheURLMatchesNorm(red, norm, allowRemote) {
-				return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, RedactURL(meta.URL), RedactURL(url))
-			}
+		safeURL := RedactURL(meta.URL)
+		if !cacheURLMatchesNorm(safeURL, norm, cacheURLAllowsRemote(url)) {
+			return fmt.Errorf("cache namespace %s belongs to %q; refusing to remove it for %q", repoDir, safeURL, RedactURL(url))
 		}
 	}
 	if err := fs.RemoveAll(repoDir); err != nil {

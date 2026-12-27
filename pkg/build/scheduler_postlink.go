@@ -26,7 +26,7 @@ func (s *Scheduler) postLinkCommands(prof *toolProfile, target *api.Target, work
 }
 
 func (s *Scheduler) postLink(resolved *ResolvedTarget) error {
-	workDir := s.pkgInfo(resolved.Node.PkgName).SourceDir
+	workDir := s.pkgInfo(resolved.Node.PkgName).RecipeDir
 	prof := s.profileFor(resolved.Node.PkgName)
 	commands, err := s.postLinkCommands(prof, resolved.Node.Target, workDir, resolved.OutputPath)
 	if err != nil {
@@ -36,7 +36,7 @@ func (s *Scheduler) postLink(resolved *ResolvedTarget) error {
 }
 
 func (s *Scheduler) runPostLinkCommands(ctx context.Context, prof *toolProfile, commands []commandSpec, resolved *ResolvedTarget) error {
-	workDir := s.pkgInfo(resolved.Node.PkgName).SourceDir
+	workDir := s.pkgInfo(resolved.Node.PkgName).RecipeDir
 	for _, command := range commands {
 		vlog.Info("  %s %s", filepath.Base(command.Program), strings.Join(command.Args, " "))
 		out, err := iexec.RunWithOptions(command.Program, command.Args, iexec.RunOptions{Dir: workDir, Env: prof.toolchainEnv(), Context: ctx, CaptureStderr: true})

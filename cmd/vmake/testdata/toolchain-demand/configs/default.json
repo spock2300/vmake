@@ -1,7 +1,7 @@
 {
   "version": "1",
   "units": {
-    "app": {"root": "//app", "install": false, "global": {"toolchain": "arm-none-eabi"}},
-    "firmware": {"root": "//firmware"}
+    "app": {"roots": ["//app"], "install": false, "global": {"toolchain": "arm-none-eabi"}},
+    "firmware": {"roots": ["//firmware"]}
   }
 }

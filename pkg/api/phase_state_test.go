@@ -12,7 +12,7 @@ func testBuildFacts(pkg *Package, name, srcDir, buildDir string) BindPhaseFacts 
 		Phase:     BindPhaseBuild,
 		Name:      name,
 		Package:   pkg,
-		Dirs:      PkgDirs{SourceDir: srcDir, BuildDir: buildDir, InstallDir: filepath.Join(buildDir, "install")},
+		Dirs:      PkgDirs{RecipeDir: srcDir, BuildDir: buildDir, StagingDir: filepath.Join(buildDir, "install")},
 		Platform:  Platform{OS: "none"},
 		Toolchain: toolchain.GetBuiltinHost(),
 	}
@@ -24,7 +24,7 @@ func TestBindNewPhaseStateRequiresFacts(t *testing.T) {
 	full := BindPhaseFacts{
 		Name:      "//app",
 		Package:   pkg,
-		Dirs:      PkgDirs{SourceDir: "/src", BuildDir: "/build", InstallDir: "/install"},
+		Dirs:      PkgDirs{RecipeDir: "/src", BuildDir: "/build", StagingDir: "/install"},
 		Platform:  Platform{OS: "none"},
 		Toolchain: tc,
 	}
@@ -39,9 +39,9 @@ func TestBindNewPhaseStateRequiresFacts(t *testing.T) {
 		{"unknown phase", BindPhase(255), func(*BindPhaseFacts) {}, "Phase"},
 		{"build/name", BindPhaseBuild, func(f *BindPhaseFacts) { f.Name = "" }, "Name"},
 		{"build/package", BindPhaseBuild, func(f *BindPhaseFacts) { f.Package = nil }, "Package"},
-		{"build/source", BindPhaseBuild, func(f *BindPhaseFacts) { f.Dirs.SourceDir = "" }, "Dirs.SourceDir"},
+		{"build/source", BindPhaseBuild, func(f *BindPhaseFacts) { f.Dirs.RecipeDir = "" }, "Dirs.RecipeDir"},
 		{"build/platform", BindPhaseBuild, func(f *BindPhaseFacts) { f.Platform = Platform{} }, "Platform.OS"},
-		{"clean/source", BindPhaseClean, func(f *BindPhaseFacts) { f.Dirs.SourceDir = "" }, "Dirs.SourceDir"},
+		{"clean/source", BindPhaseClean, func(f *BindPhaseFacts) { f.Dirs.RecipeDir = "" }, "Dirs.RecipeDir"},
 		{"clean/build", BindPhaseClean, func(f *BindPhaseFacts) { f.Dirs.BuildDir = "" }, "Dirs.BuildDir"},
 		{"clean/platform", BindPhaseClean, func(f *BindPhaseFacts) { f.Platform = Platform{} }, "Platform.OS"},
 		{"deps/package", BindPhaseConfigureDeps, func(f *BindPhaseFacts) { f.Package = nil }, "Package"},
@@ -68,7 +68,7 @@ func TestBindNewPhaseStateAllowsIndependentToolchainAndCleanWithoutCompiler(t *t
 		Phase:               BindPhaseBuild,
 		Name:                "//data",
 		Package:             pkg,
-		Dirs:                PkgDirs{SourceDir: "/src", BuildDir: "/build", InstallDir: "/install"},
+		Dirs:                PkgDirs{RecipeDir: "/src", BuildDir: "/build", StagingDir: "/install"},
 		Platform:            Platform{OS: "none"},
 		CompilerIndependent: true,
 	}); err != nil {
@@ -78,7 +78,7 @@ func TestBindNewPhaseStateAllowsIndependentToolchainAndCleanWithoutCompiler(t *t
 		Phase:    BindPhaseClean,
 		Name:     "//data",
 		Package:  pkg,
-		Dirs:     PkgDirs{SourceDir: "/src", BuildDir: "/build"},
+		Dirs:     PkgDirs{RecipeDir: "/src", BuildDir: "/build"},
 		Platform: Platform{OS: "none"},
 	}); err != nil {
 		t.Fatalf("clean state without toolchain: %v", err)
@@ -128,7 +128,7 @@ func TestBindEvalCleanSuppliesPhaseFacts(t *testing.T) {
 			Phase:     BindPhaseClean,
 			Name:      "//app",
 			Package:   pkg,
-			Dirs:      PkgDirs{SourceDir: srcDir, BuildDir: "/build"},
+			Dirs:      PkgDirs{RecipeDir: srcDir, BuildDir: "/build"},
 			Platform:  Platform{OS: "none"},
 			Toolchain: tc,
 		},
@@ -157,7 +157,7 @@ func TestBindEvalCleanWithoutToolchainFailsOnlyWhenAsked(t *testing.T) {
 			Phase:    BindPhaseClean,
 			Name:     "//app",
 			Package:  pkg,
-			Dirs:     PkgDirs{SourceDir: srcDir, BuildDir: "/build"},
+			Dirs:     PkgDirs{RecipeDir: srcDir, BuildDir: "/build"},
 			Platform: Platform{OS: "none"},
 		},
 	}); err != nil {
@@ -178,7 +178,7 @@ func TestBindEvalConfigureDepsSuppliesPlatform(t *testing.T) {
 			Phase:    BindPhaseConfigureDeps,
 			Name:     "//app",
 			Package:  pkg,
-			Dirs:     PkgDirs{SourceDir: srcDir},
+			Dirs:     PkgDirs{RecipeDir: srcDir},
 			Platform: Platform{OS: "none"},
 		},
 	}); err != nil {
@@ -200,7 +200,7 @@ func TestBindBuildHostFactsFlowFromPhaseState(t *testing.T) {
 			Phase:    BindPhaseBuild,
 			Name:     "//app",
 			Package:  pkg,
-			Dirs:     PkgDirs{SourceDir: t.TempDir()},
+			Dirs:     PkgDirs{RecipeDir: t.TempDir()},
 			Platform: Platform{OS: "linux"},
 			Host: BindHostFacts{
 				ProjectRoot: "/project",

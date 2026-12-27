@@ -11,7 +11,7 @@ import (
 
 type ActivationOptions struct {
 	Callbacks   api.BindBuildCallbacks
-	SrcCodeDir  string
+	SourceDir   string
 	GlobalFlags [4][]string
 	Budget      *buildruntime.Budget
 }
@@ -41,7 +41,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	var ensureConfig func(srcDir string, runMake func(dir string, extraEnv map[string]string, args ...string) error) (bool, error)
 	var kconfigResults map[string]*api.KConfigResult
 	if entries := ctx.facts().kconfigs[name]; len(entries) > 0 {
-		claim, claimErr := newKConfigClaim(ctx.effectiveUnitName(), ctx, name, entries[0], dirs.SourceDir, dirs.BuildDir)
+		claim, claimErr := newKConfigClaim(ctx.effectiveUnitName(), ctx, name, entries[0], dirs.RecipeDir, dirs.BuildDir)
 		if claimErr != nil {
 			return nil, claimErr
 		}
@@ -72,7 +72,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		Name:         name,
 		Node:         node,
 		Dirs:         dirs,
-		SrcCodeDir:   opts.SrcCodeDir,
+		SourceDir:    opts.SourceDir,
 		Toolchain:    tc,
 		PlatformBase: values,
 		GlobalFlags:  opts.GlobalFlags,
@@ -85,7 +85,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	}
 	res, err := api.BindEvalBuild(api.BindBuildInput{
 		DraftCheck:     ctx.ws != nil && ctx.ws.draftCheck,
-		WorkDir:        dirs.SourceDir,
+		WorkDir:        dirs.RecipeDir,
 		Options:        pkgOpts,
 		VisibleGlobals: visGlobalOpts,
 		Values:         pkgVals,

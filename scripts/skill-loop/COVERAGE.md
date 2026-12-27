@@ -1,84 +1,30 @@
 # Skill coverage map
 
-This map answers "do the optimization targets cover the whole skill?".
-There are three levels:
+`cmd/vmake/skills/vmake/` is verified through three mechanisms (no prose-policing regex tests):
 
-- **static** - deterministic test over the shipped Markdown/Go/CLI text.
-- **behavior** - a solver task with a judge or a build assertion.
-- **gap** - not exercised yet.
+- **derivation & real execution** (`cmd/vmake/skill_docs_test.go`, `cmd/vmake/script_examples_test.go`): `TestSkillCLISnapshot` (derives `references/cli.md` from Cobra), `TestSkillFrontmatter` (YAML frontmatter & install copy), `TestSkillCLIExamples` (validates fenced `vmake` commands against Cobra), and `TestSkillBuildScriptExamples` (runs complete `package main` examples through `go/types`, Yaegi, `BindEvalConfig`, and `BindEvalBuild`).
+- **source fact-checks** (`prompts/factcheck-{skill,api,refs,examples}.md`): read-only audits comparing skill claims directly against `pkg/` and `cmd/vmake/`.
+- **outcome execution tasks** (`prompts/{compiler,configs,multi-target,libwave}.md`): fresh solver sessions judged by exit codes, built binaries, `compile_commands.json`, `vmake-{build,test}.json`, and installed artifacts.
 
-Static coverage is broad: every Go block is parsed and method-checked, every
-fenced `vmake` command is checked against the Cobra tree, links and removed
-flags are checked, and `api.*` symbols are checked.
+## Current coverage
 
-Behavior coverage is cluster-based, not sentence-by-sentence. The task briefs
-and matching rubrics live in [prompts/](prompts/); one task can cover several sections.
-A rubric pass shows the solver could **explain** the topic, not that it performed the operation. Execution tasks are `compiler`, `configs`, `multi` and [libwave integration](README.md#libwave-integration). The [libwave rehearsal](RESULTS.md#2026-12-10--internal-m2-rehearsal-integrate-libwave-one-session-unscored) checked all four outcomes together: author a CMake integration, run the upstream test, install an SDK and explain a repeat build. External-adopter M2 is separate.
-
-A separate **detail audit** checks the Markdown against code/CLI rather than
-behavior: `factcheck-skill`, `factcheck-api`, `factcheck-refs`, and
-`factcheck-examples`. These tasks have repository access and return `PASS` or a
-numbered discrepancy list. All current skill files have been through this
-audit; the factcheck tasks keep it repeatable.
-
-## SKILL.md
-
-| Section | Covered by | Level |
+| Area | Files | Verification |
 | --- | --- | --- |
-| 0. Before You Run vmake | compiler, public, buildkey, dryrun | behavior |
-| Lifecycle & Dependency-Graph Model | onrequire, options, install, clean | partial |
-| Minimal `build.go` | TestSkillGoBlocksParse, TestSkillMethodReferences, TestSkillAPISymbols | static |
-| Quick Commands | TestSkillCLIExamples, TestSkillRemovedCLIFlags, TestSkillCLISnapshot, inspect-report, configs | behavior |
-| Directory Layout | buildkey | behavior |
-| Core Invariants | buildscope, compiler, onrequire, public, dryrun | behavior |
-| Task Routing (References & Examples) | TestSkillCrossReferences; all behavior tasks | static + behavior |
+| Entrypoint & routing | `SKILL.md` | `TestSkillFrontmatter`, `TestSkillCLIExamples`, `factcheck-skill`, `compiler`, `configs`, `multi-target`, `libwave` |
+| CLI reference | `references/cli.md` | `TestSkillCLISnapshot` (code-generated) |
+| Script API surface | `references/api.md` | `factcheck-api` |
+| Toolchains & platforms | `references/toolchains.md`, `references/platforms.md` | `factcheck-refs`, `compiler` |
+| Configs, options & build axes | `references/options-and-flags.md` | `factcheck-refs`, `configs` |
+| Targets, CMake, tests & SDK install | `references/advanced-build.md`, `references/build-result.md` | `factcheck-refs`, `multi-target`, `libwave` |
+| Directories, containers & inspection | `references/dirs.md`, `references/containers-and-deps.md`, `references/inspect.md`, `references/gotchas.md` | `factcheck-refs` |
+| Runnable examples | `examples/*.md` | `TestSkillBuildScriptExamples`, `factcheck-examples` |
 
-## References
+## Remaining outcome-task gaps
 
-| File | Covered by | Level |
-| --- | --- | --- |
-| advanced-build.md | targets, prebuilt, symbols, install, cmake, firmware, clean | behavior |
-| api.md | TestSkillAPISymbols, TestSkillMethodReferences; behavior subset | static + partial behavior |
-| build-result.md | multi, inspect-report | behavior |
-| cli.md | TestSkillCLISnapshot, TestSkillCLIExamples | static |
-| containers-and-deps.md | onrequire, packages | behavior |
-| dirs.md | buildkey; path accessors partial | partial |
-| gotchas.md | onrequire, public, dryrun; patching and `[]string` gaps | partial |
-| inspect.md | inspect-report | behavior |
-| options-and-flags.md | options, mode, configs, buildkey | behavior |
-| platforms.md | platform | behavior |
-| toolchains.md | compiler, install-manifest, platform | behavior |
+Prioritize new solver tasks under [prompts/](prompts/) verified by real build/install artifacts:
 
-## Examples
-
-| Example | Covered by | Level |
-| --- | --- | --- |
-| complete.md | composite of many tasks | partial |
-| config-and-conditional.md | onrequire, options | partial |
-| embedded-firmware.md | firmware | behavior |
-| lifecycle-hooks.md | install, clean | behavior |
-| multi-package.md | multi, targets | behavior |
-| simple.md | compiler, multi | behavior |
-| symbol-management.md | symbols | behavior |
-| third-party.md | cmake, prebuilt, packages | behavior |
-
-## Remaining gaps
-
-These are not covered behaviorally yet:
-
-- Multi-module workspace roots, local package dependency graphs, and `vmake.json` `exports`/`dev_roots`.
-- `AddPatches`/`SetPatches` source patching, including the `[]string` spread
-  gotcha.
-- KConfig editor modes (`SetTree`/`OnEval`/`OnRender`/`OnLoad`), the built-in
-  resolver (`SetRoot` and friends), and `KConfigResult`: `references/api.md`
-  lists the surface, but no behavior task exercises it. `firmware` covers only
-  the preset/`EnsureConfig` path.
-- Full lifecycle callback ordering across `OnPackage`/`OnConfig`/`OnBuild`/
-  `OnInstall`/`OnClean`.
-- Actual `check-symbols`, manifest, cache, and lockfile command behavior.
-- Windows/macOS builds (the loop runs on the host; platform knowledge is
-  covered, native execution is not).
-- Every example file as a standalone fixture; the examples are covered by
-  clusters, not one task per file.
-
-To cover a gap, add a task brief under [prompts/](prompts/) with a matching judge rubric or a check against actual build artifacts. Update this map when the task has been exercised.
+- Multi-package workspace (`vmake.json` `roots`, `exports`, `visibility`, `vmake deps check`, `vmake inspect` v2).
+- Multi-unit firmware + host-tool build (`units`, `SetHostPackage`, cross-unit `UseTargetOutput("@unit:pkg:target")`).
+- Built-in Kconfig pipeline (`ConfigContext.KConfig`, `SetRoot`, `SetForcedValues`, `KConfigResult` + `WriteBuildFile`).
+- Cross-container Go helpers (`script.{module,exports,imports}`) and `AddPatches` on managed `SetGit` sources.
+- ELF symbol hiding, version scripts, and `vmake check-symbols --strict`.

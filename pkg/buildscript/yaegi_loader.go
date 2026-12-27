@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 
 	"github.com/traefik/yaegi/interp"
 
@@ -34,15 +33,7 @@ func yaegiExports(readOnly bool) interp.Exports {
 
 type ScriptTrustChecker func(src Source) error
 
-func LoadBuildScript(src Source) (*api.Package, error) {
-	return LoadBuildScriptWithTrust(src, nil)
-}
-
-func LoadBuildScriptWithTrust(src Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
-	return LoadBuildScriptWithTrustMeta(&src, trustChecker)
-}
-
-func LoadBuildScriptWithTrustMeta(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
+func LoadBuildScript(src *Source, trustChecker ScriptTrustChecker) (*api.Package, error) {
 	return loadWithTrust(src, trustChecker, false, nil)
 }
 
@@ -74,8 +65,6 @@ func loadWithTrust(src *Source, trustChecker ScriptTrustChecker, readOnly bool, 
 	}
 	return loadBuildScript(src, trustChecker, readOnly, stdout)
 }
-
-var removedRequireSymbol = regexp.MustCompile(`undefined selector:? (?:OnRequire|(?:github\.com/spock2300/vmake/pkg/api\.)?(?:RequireContext|RequireFunc|NewRequireContextForConfig))\b`)
 
 func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool, stdout io.Writer) (_ *api.Package, err error) {
 	defer scriptcall.Recover(&err)
@@ -120,9 +109,6 @@ func loadBuildScript(src *Source, trustChecker ScriptTrustChecker, readOnly bool
 	}
 
 	if err := yaegibase.EvalSource(i, merged); err != nil {
-		if removedRequireSymbol.MatchString(err.Error()) {
-			return nil, fmt.Errorf("yaegi eval %s: OnRequire was removed; declare dependencies in Main with AddRequires, AddRequiresIf or AddRequiresBy: %w", src.Name, err)
-		}
 		return nil, fmt.Errorf("yaegi eval %s: %w", src.Name, err)
 	}
 

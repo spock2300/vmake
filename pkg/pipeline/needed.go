@@ -30,11 +30,10 @@ func (s NeededSet) Names() []string {
 }
 
 // Needed is the single reachable-package computation used by build, inspect,
-// query, deps and test preflight.
+// deps and test preflight.
 type Needed struct {
-	Set       NeededSet
-	Roots     []string
-	Rationale string
+	Set   NeededSet
+	Roots []string
 }
 
 func computeNeededForDeps(graph *resolver.Graph, activeDeps map[string][]string, rootOverrides []string) (Needed, error) {

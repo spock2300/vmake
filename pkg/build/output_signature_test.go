@@ -77,7 +77,7 @@ func TestRemoveFilesSymmetricAcrossRoots(t *testing.T) {
 	mustWrite(filepath.Join(buildDir, "gen", "good.c"))
 	mustWrite(filepath.Join(buildDir, "gen", "skip.c"))
 
-	tgt := api.NewTargetRegistry().Target("lib").SetKind(api.TargetStatic).
+	tgt := api.BindNewTestTarget("lib").SetKind(api.TargetStatic).
 		AddFiles(
 			"glue/*.c",
 			filepath.Join(upstreamDir, "src", "**", "*.c"),
@@ -174,7 +174,7 @@ func TestDirectoryOutputFingerprintingAndExternalVoidVerify(t *testing.T) {
 			Toolchain: &toolchain.Toolchain{},
 			Tools:     &ResolvedTools{},
 			Packages: map[string]PackageSpec{
-				"//p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{SourceDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
+				"//p": {Pkg: pkg, Layout: &PackageLayout{Dirs: api.PkgDirs{RecipeDir: dir, BuildDir: buildDir}, BuildKey: "k", Ready: true}},
 			},
 			GlobalFlags: &[4][]string{},
 		})

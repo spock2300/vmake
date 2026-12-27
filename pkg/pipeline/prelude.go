@@ -31,7 +31,7 @@ func (opts InspectOptions) toolchainAccess() toolchainAccess {
 	if opts.StaticReadiness {
 		return readinessTools
 	}
-	if opts.ConfigOnly || opts.ReadOnly {
+	if opts.ReadOnly {
 		return definitionOnly
 	}
 	return installedTools
@@ -245,10 +245,6 @@ func aggregateGlobalFlags(ctx *RuntimeContext, needed NeededSet) (raw, effective
 		effective[i] = merged
 	}
 	return raw, effective, build.HashGlobalFlags(effective)
-}
-
-func hostGlobalFlags() (effective [4][]string, hash string) {
-	return hostGlobalFlagsFor(nil)
 }
 
 func hostGlobalFlagsFor(mgr *toolchain.Manager) (effective [4][]string, hash string) {

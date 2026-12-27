@@ -14,7 +14,7 @@ import (
 
 type layoutInput struct {
 	Local      bool
-	SourceDir  string
+	RecipeDir  string
 	OutputBase string
 	CCKey      string
 	AxesKey    string
@@ -25,10 +25,10 @@ type layoutInput struct {
 }
 
 func layoutFor(in layoutInput) (build.PackageLayout, error) {
-	sourceDir := in.SourceDir
+	recipeDir := in.RecipeDir
 	if !in.Ready {
 		return build.PackageLayout{
-			Dirs:     api.PkgDirs{SourceDir: sourceDir},
+			Dirs:     api.PkgDirs{RecipeDir: recipeDir},
 			Platform: in.Platform,
 			Ready:    false,
 		}, nil
@@ -43,13 +43,13 @@ func layoutFor(in layoutInput) (build.PackageLayout, error) {
 	if err != nil {
 		return build.PackageLayout{}, err
 	}
-	dirs := api.PkgDirs{SourceDir: sourceDir}
+	dirs := api.PkgDirs{RecipeDir: recipeDir}
 	if in.Local {
-		dirs.BuildDir = build.BuildPath(sourceDir, buildKey, "")
+		dirs.BuildDir = build.BuildPath(recipeDir, buildKey, "")
 	} else {
 		output := filepath.Join(in.OutputBase, build.KeyDir(buildKey))
 		dirs.BuildDir = filepath.Join(output, "build")
-		dirs.InstallDir = filepath.Join(output, "install")
+		dirs.StagingDir = filepath.Join(output, "install")
 	}
 	return build.PackageLayout{
 		Dirs:     dirs,
@@ -93,8 +93,8 @@ func (s *sourceStage) rebindLayout(name string, layout build.PackageLayout) erro
 	if !changed {
 		return nil
 	}
-	if layout.Dirs.InstallDir != "" && (old == nil || old.Dirs.InstallDir != layout.Dirs.InstallDir) {
-		if err := clearInstallDir(name, layout.Dirs.InstallDir); err != nil {
+	if layout.Dirs.StagingDir != "" && (old == nil || old.Dirs.StagingDir != layout.Dirs.StagingDir) {
+		if err := clearInstallDir(name, layout.Dirs.StagingDir); err != nil {
 			return err
 		}
 	}
@@ -106,7 +106,7 @@ func (s *sourceStage) rebindLayout(name string, layout build.PackageLayout) erro
 		return fmt.Errorf("apply patches for %s: patch inputs changed during build; run the build again", name)
 	}
 	if old != nil {
-		if err := rebaseKConfigSourceDirs(s.rc.ctx, name, old.Dirs.SourceDir, layout.Dirs.SourceDir); err != nil {
+		if err := rebaseKConfigSourceDirs(s.rc.ctx, name, old.Dirs.RecipeDir, layout.Dirs.RecipeDir); err != nil {
 			return err
 		}
 	}
@@ -125,7 +125,7 @@ func joinVersion(base, sub string) string {
 
 type packageLayoutSource struct {
 	Ready           bool
-	SourceDir       string
+	RecipeDir       string
 	OutputBase      string
 	ActiveSourceDir string
 	Version         string
@@ -164,7 +164,7 @@ func resolvePackageLayout(req packageLayoutRequest) (resolvedPackageLayout, erro
 	ready := req.HasTools && src.Ready
 	in := layoutInput{
 		Local:      req.Node.IsLocal(),
-		SourceDir:  src.SourceDir,
+		RecipeDir:  src.RecipeDir,
 		OutputBase: src.OutputBase,
 		Platform:   req.Platform,
 		Ready:      ready,
@@ -245,7 +245,7 @@ func (s *sourceStage) liveLayoutSource(ctx *RuntimeContext, name string, node *r
 	if node.IsLocal() {
 		return packageLayoutSource{
 			Ready:      true,
-			SourceDir:  node.Source.Dir,
+			RecipeDir:  node.Source.Dir,
 			Commit:     facts.Commit,
 			SourceLink: facts.SourceLink,
 		}, nil
@@ -265,7 +265,7 @@ func (s *sourceStage) liveLayoutSource(ctx *RuntimeContext, name string, node *r
 	}
 	return packageLayoutSource{
 		Ready:      true,
-		SourceDir:  recipeDir,
+		RecipeDir:  recipeDir,
 		OutputBase: store.OutputDir(name),
 		Version:    facts.Version,
 		Commit:     facts.Commit,
@@ -315,10 +315,10 @@ func (s *sourceStage) makeLayout(name string, tools *build.ResolvedTools) (build
 func clearRemoteInstallDirs(layouts map[string]*build.PackageLayout) error {
 	for _, name := range slices.Sorted(maps.Keys(layouts)) {
 		layout := layouts[name]
-		if layout == nil || layout.Dirs.InstallDir == "" {
+		if layout == nil || layout.Dirs.StagingDir == "" {
 			continue
 		}
-		if err := clearInstallDir(name, layout.Dirs.InstallDir); err != nil {
+		if err := clearInstallDir(name, layout.Dirs.StagingDir); err != nil {
 			return err
 		}
 	}

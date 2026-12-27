@@ -154,7 +154,7 @@ func TestRuntimeAccessorsCannotMutateSharedOptions(t *testing.T) {
 		ctx.mergeGlobals(map[string]*Option{"board": board}, nil)
 	})
 	_, err = BindEvalConfigureDeps(BindConfigureDepsInput{
-		Facts:   BindPhaseFacts{Phase: BindPhaseConfigureDeps, Package: pkg, Dirs: PkgDirs{SourceDir: dir}, Platform: Platform{OS: "none"}},
+		Facts:   BindPhaseFacts{Phase: BindPhaseConfigureDeps, Package: pkg, Dirs: PkgDirs{RecipeDir: dir}, Platform: Platform{OS: "none"}},
 		Options: cfg.Options,
 	})
 	if err != nil {

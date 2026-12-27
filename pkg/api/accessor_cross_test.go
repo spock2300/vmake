@@ -72,7 +72,7 @@ func TestCrossPackageReadErrors(t *testing.T) {
 				Phase:    BindPhaseClean,
 				Name:     "//app",
 				Package:  pkg,
-				Dirs:     PkgDirs{SourceDir: dir, BuildDir: dir},
+				Dirs:     PkgDirs{RecipeDir: dir, BuildDir: dir},
 				Platform: Platform{OS: "none"},
 			},
 		})
@@ -115,24 +115,10 @@ func TestCrossPackageReadErrors(t *testing.T) {
 	})
 }
 
-func TestCrossPackageLenientAccessor(t *testing.T) {
-	a := newConfigReader(nil, nil)
-	a.lenientCross = true
-	if a.Bool("//firmware:graphics_accel") {
-		t.Error("lenient cross Bool = true, want false")
-	}
-	if got := a.String("//firmware:graphics_test"); got != "" {
-		t.Errorf("lenient cross String = %q, want empty", got)
-	}
-	if got := a.Int("//firmware:count"); got != 0 {
-		t.Errorf("lenient cross Int = %d, want 0", got)
-	}
-}
-
 func TestCrossPackageSeparatorNameRejected(t *testing.T) {
 	a := newStrictAccessor()
-	expectBuildScriptError(t, func() { a.declareOption("a/b") }, "Option")
-	expectBuildScriptError(t, func() { a.declareOption("a:b") }, "Option")
+	expectBuildScriptError(t, func() { declareOptionInMap(a.owner, a.options, "a/b") }, "Option")
+	expectBuildScriptError(t, func() { declareOptionInMap(a.owner, a.options, "a:b") }, "Option")
 
 	ctx := NewConfigContext("strictpkg")
 	expectBuildScriptError(t, func() { ctx.Option("a/b") }, "Option")

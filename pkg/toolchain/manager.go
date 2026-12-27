@@ -316,12 +316,6 @@ func (m *Manager) appendFlags(dst *[]string, flags ...string) {
 	*dst = append(*dst, flags...)
 }
 
-func (m *Manager) cloneFlags(src *[]string) []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return append([]string{}, *src...)
-}
-
 func (m *Manager) AddGlobalCFlags(flags ...string) {
 	m.appendFlags(&m.globalCFlags, flags...)
 }
@@ -334,18 +328,6 @@ func (m *Manager) AddGlobalLdFlags(flags ...string) {
 	m.appendFlags(&m.globalLdFlags, flags...)
 }
 
-func (m *Manager) GetGlobalCFlags() []string {
-	return m.cloneFlags(&m.globalCFlags)
-}
-
-func (m *Manager) GetGlobalCxxFlags() []string {
-	return m.cloneFlags(&m.globalCxxFlags)
-}
-
-func (m *Manager) GetGlobalLdFlags() []string {
-	return m.cloneFlags(&m.globalLdFlags)
-}
-
 func (m *Manager) AddGlobalLinks(links ...string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -354,10 +336,6 @@ func (m *Manager) AddGlobalLinks(links ...string) {
 			m.globalLinks = append(m.globalLinks, l)
 		}
 	}
-}
-
-func (m *Manager) GetGlobalLinks() []string {
-	return m.cloneFlags(&m.globalLinks)
 }
 
 // ToolchainGlobalFlags returns the flags and links contributed by registered
@@ -389,10 +367,6 @@ func validateToolchainReg(name string, tc *Toolchain) error {
 		return fmt.Errorf("invalid toolchain registration %q: %w", name, err)
 	}
 	return nil
-}
-
-func validToolchainReg(name string, tc *Toolchain) bool {
-	return validateToolchainReg(name, tc) == nil
 }
 
 func (m *Manager) RegisterToolchain(name string, tc *Toolchain) error {

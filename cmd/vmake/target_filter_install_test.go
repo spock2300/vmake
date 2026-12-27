@@ -142,7 +142,7 @@ func TestKeepGoingAcrossUnits(t *testing.T) {
 	root, state := canonicalTempDir(t), canonicalTempDir(t)
 	writeCLIFiles(t, root, map[string]string{
 		"vmake.json":           `{"roots":["//a","//b","//c"]}`,
-		"configs/default.json": `{"version":"1","units":{"a":{"root":"//a"},"b":{"root":"//b"},"c":{"root":"//c"}}}`,
+		"configs/default.json": `{"version":"1","units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]},"c":{"roots":["//c"]}}}`,
 		"a/build.go": `package main
 import ("errors"; "github.com/spock2300/vmake/pkg/api")
 func Main(p *api.Package) { p.OnBuild(func(c *api.BuildContext) {
@@ -244,9 +244,9 @@ func Main(p *api.Package) {
 		"configs/default.json": `{
   "version": "1",
   "units": {
-    "boot": {"root": "//boot", "install": true},
-    "app": {"root": "//app", "install": true},
-    "other": {"root": "//other", "install": true}
+    "boot": {"roots": ["//boot"], "install": true},
+    "app": {"roots": ["//app"], "install": true},
+    "other": {"roots": ["//other"], "install": true}
   }
 }
 `,

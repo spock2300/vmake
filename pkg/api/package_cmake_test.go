@@ -101,11 +101,11 @@ func TestCMakeDirectoriesAndConfiguration(t *testing.T) {
 			name = "remote"
 		}
 		t.Run(name, func(t *testing.T) {
-			dirs := PkgDirs{SourceDir: filepath.Join(root, "source"), BuildDir: filepath.Join(root, "build")}
+			dirs := PkgDirs{RecipeDir: filepath.Join(root, "source"), BuildDir: filepath.Join(root, "build")}
 			wantInstall := filepath.Join(dirs.BuildDir, "staging")
 			if remote {
-				dirs.InstallDir = filepath.Join(root, "install")
-				wantInstall = dirs.InstallDir
+				dirs.StagingDir = filepath.Join(root, "install")
+				wantInstall = dirs.StagingDir
 			}
 			p := NewBuildContext("demo", nil)
 			testBindBuildRuntime(p, BindPhaseFacts{
@@ -332,7 +332,7 @@ func TestCMakeConfigureLanguageAwareCompilerInjection(t *testing.T) {
 			}
 			p := NewBuildContext("demo", nil)
 			testBindBuildRuntime(p, BindPhaseFacts{
-				Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
+				Dirs:      PkgDirs{RecipeDir: source, BuildDir: t.TempDir()},
 				Platform:  Platform{OS: "linux", Triple: "arm-none-eabi"},
 				Toolchain: toolchainStub(t),
 			})
@@ -384,7 +384,7 @@ func TestCMakeConfigureCOnlyOmitsUnusedCompilerWarning(t *testing.T) {
 			}
 			p := NewBuildContext("demo", nil)
 			testBindBuildRuntime(p, BindPhaseFacts{
-				Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
+				Dirs:      PkgDirs{RecipeDir: source, BuildDir: t.TempDir()},
 				Toolchain: tc,
 			})
 			act := BindNewActionContext(p, "", "")
@@ -428,7 +428,7 @@ func TestCMakeConfigureCXXOnlyOmitsUnusedCompilerWarningAndBuilds(t *testing.T) 
 	}
 	p := NewBuildContext("demo", nil)
 	testBindBuildRuntime(p, BindPhaseFacts{
-		Dirs:      PkgDirs{SourceDir: source, BuildDir: t.TempDir()},
+		Dirs:      PkgDirs{RecipeDir: source, BuildDir: t.TempDir()},
 		Toolchain: tc,
 	})
 	act := BindNewActionContext(p, "", "")
@@ -469,7 +469,7 @@ func TestCMakeCapturedStagesCreateMissingBuildDirectory(t *testing.T) {
 	}
 	p := fakeCMakePackage(t, fakeDir)
 	buildDir := filepath.Join(p.BuildDir(), "not", "yet", "created")
-	p.env.dirs = PkgDirs{SourceDir: p.SourceDir(), BuildDir: buildDir}
+	p.env.dirs = PkgDirs{RecipeDir: p.SourceDir(), BuildDir: buildDir}
 	vlog.SetLevel(vlog.Quiet)
 	defer vlog.SetLevel(vlog.Normal)
 	var scriptErr *BuildScriptError
@@ -722,7 +722,7 @@ func fakeCMakePackageWithBuildContext(t *testing.T, fakeDir string) (*BuildConte
 	t.Setenv("VMAKE_TEST_CMAKE_FAKE_DIR", fakeDir)
 	bctx := NewBuildContext("cmake-fixture", nil)
 	testBindBuildRuntime(bctx, BindPhaseFacts{
-		Dirs:      PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()},
+		Dirs:      PkgDirs{RecipeDir: t.TempDir(), BuildDir: t.TempDir()},
 		Toolchain: &toolchain.Toolchain{},
 	})
 	return bctx, BindNewActionContext(bctx, "", "")
@@ -1430,7 +1430,7 @@ extern "C" int check_cxx(const char *part, const char *atlas, const char *label)
 			}
 			bctx := NewBuildContext("demo", nil)
 			testBindBuildRuntime(bctx, BindPhaseFacts{
-				Dirs:        PkgDirs{SourceDir: source, BuildDir: filepath.Join(root, "build")},
+				Dirs:        PkgDirs{RecipeDir: source, BuildDir: filepath.Join(root, "build")},
 				Toolchain:   tc,
 				GlobalFlags: [4][]string{cflags, cflags, nil, nil},
 			})

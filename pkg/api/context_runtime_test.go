@@ -68,8 +68,8 @@ func newTestRuntimeFixture(t *testing.T) (*Package, BindPhaseFacts, string, stri
 		"example.com/sdk": {ContainerID: "official/sdk", Dir: filepath.Join(tmp, "sdk")},
 	}, nil)
 	cfg := BindPhaseFacts{
-		Dirs:        PkgDirs{SourceDir: recipeDir, BuildDir: buildDir, InstallDir: installDir},
-		SrcCodeDir:  srcDir,
+		Dirs:        PkgDirs{RecipeDir: recipeDir, BuildDir: buildDir, StagingDir: installDir},
+		SourceDir:   srcDir,
 		Toolchain:   tc,
 		Platform:    Platform{OS: "none", Triple: "arm-none-eabi"},
 		GlobalFlags: [4][]string{{"-DG_C"}, {"-DG_CXX"}, {"-Wl,--gc-sections"}, {"m"}},
@@ -216,7 +216,7 @@ func TestBuildAndActionContextRuntimePathsToolchainAndHelpers(t *testing.T) {
 
 	inPlacePkg := NewPackage().setName("inplace").setScriptDir(recipeDir)
 	inPlaceCtx := NewBuildContext("inplace", nil).setPackage(inPlacePkg)
-	testBindBuildRuntime(inPlaceCtx, BindPhaseFacts{Dirs: PkgDirs{SourceDir: recipeDir}})
+	testBindBuildRuntime(inPlaceCtx, BindPhaseFacts{Dirs: PkgDirs{RecipeDir: recipeDir}})
 	if got := inPlaceCtx.SourceDir(); got != recipeDir {
 		t.Errorf("in-place SourceDir() = %q, want %q", got, recipeDir)
 	}
@@ -255,7 +255,7 @@ func TestCleanContextRuntimeMethods(t *testing.T) {
 
 func TestDepConfigContextRuntimeMethods(t *testing.T) {
 	pkg, cfg, recipeDir, srcDir, _, _ := newTestRuntimeFixture(t)
-	ctx := NewDepConfigContext("demo", recipeDir, nil, nil).setPackage(pkg)
+	ctx := newDepConfigContext("demo", recipeDir, nil, nil).setPackage(pkg)
 	testBindDepConfigRuntime(ctx, cfg)
 
 	if got := ctx.RecipeDir(); got != recipeDir {
@@ -278,7 +278,7 @@ func TestDepConfigContextRuntimeMethods(t *testing.T) {
 	}
 
 	// Standalone DepConfigContext without bound package keeps constructor sourceDir.
-	standalone := NewDepConfigContext("demo", "/standalone/dir", nil, nil)
+	standalone := newDepConfigContext("demo", "/standalone/dir", nil, nil)
 	if got := standalone.RecipeDir(); got != "/standalone/dir" {
 		t.Errorf("standalone RecipeDir() = %q, want /standalone/dir", got)
 	}

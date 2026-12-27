@@ -40,7 +40,7 @@ type BindPhaseFacts struct {
 	Name                string
 	Package             *Package
 	Dirs                PkgDirs
-	SrcCodeDir          string
+	SourceDir           string
 	Platform            Platform
 	Toolchain           *toolchain.Toolchain
 	GlobalFlags         [4][]string
@@ -59,7 +59,7 @@ type BindPhaseState struct {
 	pkgName                 string
 	pkg                     *Package
 	dirs                    PkgDirs
-	srcCodeDir              string
+	explicitSourceDir       string
 	tc                      *toolchain.Toolchain
 	platform                Platform
 	globalCFlags            []string
@@ -108,7 +108,7 @@ func (e *BindPhaseError) Error() string {
 func (e *BindPhaseError) Unwrap() error { return e.Err }
 
 type bindPhaseNeeds struct {
-	sourceDir bool
+	recipeDir bool
 	buildDir  bool
 	platform  bool
 	toolchain bool
@@ -116,8 +116,8 @@ type bindPhaseNeeds struct {
 
 var phaseNeeds = map[BindPhase]bindPhaseNeeds{
 	BindPhaseConfigureDeps: {},
-	BindPhaseBuild:         {sourceDir: true, platform: true},
-	BindPhaseClean:         {sourceDir: true, buildDir: true, platform: true},
+	BindPhaseBuild:         {recipeDir: true, platform: true},
+	BindPhaseClean:         {recipeDir: true, buildDir: true, platform: true},
 }
 
 func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
@@ -134,8 +134,8 @@ func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
 		return fail("Name")
 	case f.Package == nil:
 		return fail("Package")
-	case needs.sourceDir && f.Dirs.SourceDir == "":
-		return fail("Dirs.SourceDir")
+	case needs.recipeDir && f.Dirs.RecipeDir == "":
+		return fail("Dirs.RecipeDir")
 	case needs.buildDir && f.Dirs.BuildDir == "":
 		return fail("Dirs.BuildDir")
 	case needs.platform && f.Platform.OS == "":
@@ -149,7 +149,7 @@ func BindNewPhaseState(f BindPhaseFacts) (BindPhaseState, error) {
 		pkgName:                 f.Name,
 		pkg:                     f.Package,
 		dirs:                    f.Dirs,
-		srcCodeDir:              f.SrcCodeDir,
+		explicitSourceDir:       f.SourceDir,
 		tc:                      f.Toolchain,
 		platform:                f.Platform,
 		globalCFlags:            f.GlobalFlags[0],

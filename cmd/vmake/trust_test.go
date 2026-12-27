@@ -597,33 +597,46 @@ func TestExtensionTrustFailsClosedWithoutOrigin(t *testing.T) {
 	}
 }
 
-func TestLegacyTrustRecordRejectedWithMigrationHint(t *testing.T) {
+func TestIncompleteOrLegacyTrustStoreFailsClosed(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}
 	setupTrustRepo(t)
 	t.Setenv("VMAKE_TRUST_ALL", "")
 	path := filepath.Join(vmakeDir, "trust.json")
-	legacy := `{"version":2,"records":{"repo:testrepo":{"kind":"repo","name":"testrepo","trustedAt":"2026-10-18T00:00:00Z"}}}`
-	if err := os.WriteFile(path, []byte(legacy), 0644); err != nil {
-		t.Fatal(err)
-	}
-	src := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Remote: true}
-	err := testApp(t).remoteScriptTrustChecker(src)
-	if err == nil || !strings.Contains(err.Error(), "not trusted") {
-		t.Fatalf("legacy record error = %v, want not trusted", err)
-	}
-	for _, want := range []string{"vmake repo trust testrepo", "--url"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("legacy trust error %q missing %q", err, want)
-		}
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(raw) != legacy {
-		t.Fatalf("legacy trust file was rewritten:\n%s", raw)
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "empty_url_record",
+			raw:  `{"version":2,"records":{"repo:testrepo":{"kind":"repo","name":"testrepo","trustedAt":"2026-10-18T00:00:00Z"}}}`,
+			want: `has an incomplete record "repo:testrepo"`,
+		},
+		{
+			name: "unsupported_v1",
+			raw:  `{"version":1,"records":{}}`,
+			want: `unsupported version 1`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.raw), 0644); err != nil {
+				t.Fatal(err)
+			}
+			src := buildscript.Source{Name: "testrepo/pkg", Repo: "testrepo", Remote: true}
+			err := testApp(t).remoteScriptTrustChecker(src)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("trust error = %v, want %q", err, tc.want)
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tc.raw {
+				t.Fatalf("trust file was rewritten:\n%s", got)
+			}
+		})
 	}
 }
 

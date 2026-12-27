@@ -69,16 +69,6 @@ func LoadToolchainDef(path string) (*ToolchainDef, error) {
 	if err := json.Unmarshal(fields["name"], &name); err != nil || !validNameComponent(name) {
 		name = ""
 	}
-	for _, field := range []string{"host", "install"} {
-		if _, ok := fields[field]; ok {
-			return nil, &DefinitionError{name: name, path: path, err: fmt.Errorf("field %q is unsupported; use installations keyed by host OS/architecture", field)}
-		}
-	}
-	for _, field := range []string{"default_flags"} {
-		if _, ok := fields[field]; ok {
-			return nil, &DefinitionError{name: name, path: path, err: fmt.Errorf("field %q belongs in build.go project configuration, not toolchain.json", field)}
-		}
-	}
 	var def ToolchainDef
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()

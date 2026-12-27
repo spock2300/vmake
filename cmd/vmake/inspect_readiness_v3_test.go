@@ -523,8 +523,8 @@ func TestInspectReadinessV3UnselectedUnitSkipsOnBuild(t *testing.T) {
 	files := map[string]string{
 		"vmake.json": `{"roots":["//boot","//app"]}`,
 		"configs/default.json": `{"version":"1","units":{
-  "boot":{"root":"//boot","global":{"toolchain":"host"},"entries":{}},
-  "app":{"root":"//app","global":{"toolchain":"incomplete-demo"},"entries":{"//app":{"options":{"old_setting":"1"}}}}
+  "boot":{"roots":["//boot"],"global":{"toolchain":"host"},"entries":{}},
+  "app":{"roots":["//app"],"global":{"toolchain":"incomplete-demo"},"entries":{"//app":{"options":{"old_setting":"1"}}}}
 }}`,
 		"boot/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"

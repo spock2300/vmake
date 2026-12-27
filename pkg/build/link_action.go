@@ -12,7 +12,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 	target := resolved.Node.Target
 	info := s.pkgInfo(resolved.Node.PkgName)
 	prof := s.profileFor(resolved.Node.PkgName)
-	workDir := info.SourceDir
+	workDir := info.RecipeDir
 	env := actionEnvironment(prof.commandEnv())
 	policy := LinkPolicy{
 		TargetOS:      s.targetOS(resolved.Node.PkgName),
@@ -140,7 +140,7 @@ func buildProductPath(info *PkgInfo, workDir, path string) bool {
 		return false
 	}
 	clean := filepath.Clean(path)
-	for _, dir := range []string{info.EffectiveBuildDir(), info.InstallDir} {
+	for _, dir := range []string{info.EffectiveBuildDir(), info.StagingDir} {
 		if dir == "" {
 			continue
 		}

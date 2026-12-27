@@ -619,15 +619,15 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 		return nil, fmt.Errorf("package %s has no build directories", name)
 	}
 	var node *resolver.PackageNode
-	srcCodeDir := ""
+	sourceDir := ""
 	if ctx != nil && ctx.DepGraph != nil {
 		node = ctx.DepGraph.Packages[name]
 		if node != nil && (!node.IsLocal() || node.HasOwnGit()) {
-			srcCodeDir = packageSourceTree(ctx, name, node)
+			sourceDir = packageSourceTree(ctx, name, node)
 		}
 	}
 	buildCtx, err := ActivatePackage(ctx, name, *spec.dirs, spec.tc, spec.globalValues, ActivationOptions{
-		SrcCodeDir: srcCodeDir,
+		SourceDir: sourceDir,
 		Callbacks: buildPackageCallbacks(packageCallbackInput{
 			Ctx:          ctx,
 			CurrentPkg:   name,
@@ -635,7 +635,7 @@ func declareTargetsWithSpec(ctx *RuntimeContext, name string, spec targetDeclara
 			Mode:         targetRefDeclaration,
 			KnownTargets: spec.knownTargets,
 			Cross:        spec.cross,
-			DepSrcDir: func(pkgName string, depNode *resolver.PackageNode) string {
+			DepSourceDir: func(pkgName string, depNode *resolver.PackageNode) string {
 				if !IsPackageSourcePresent(ctx, pkgName, depNode) {
 					return ""
 				}

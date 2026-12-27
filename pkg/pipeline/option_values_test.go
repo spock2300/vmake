@@ -14,10 +14,8 @@ func optionProjectionFixture() (OptionProjection, map[string]*api.Option) {
 	cfg.Option("label").SetType(api.OptionString).SetDefault("d")
 	defs := api.BindConfigOptions(cfg)
 	projection := OptionProjection{
-		Values:       map[string]any{"board": "evb", "flag": false},
-		Defs:         defs,
-		GlobalDefs:   map[string]*api.Option{"board": defs["board"]},
-		GlobalValues: map[string]any{"board": "evb"},
+		Values: map[string]any{"board": "evb", "flag": false},
+		Defs:   defs,
 	}
 	return projection, defs
 }
@@ -30,9 +28,9 @@ func optionValuesByName(values []OptionValue) map[string]OptionValue {
 	return out
 }
 
-func TestOptionProjectionInspectProfile(t *testing.T) {
+func TestOptionProjection(t *testing.T) {
 	projection, _ := optionProjectionFixture()
-	values := optionValuesByName(projection.Project(OptionProfileInspect))
+	values := optionValuesByName(projection.Project())
 
 	if got := len(values); got != 4 {
 		t.Fatalf("len = %d, want 4 (declared globals included, absent values kept)", got)
@@ -49,14 +47,4 @@ func TestOptionProjectionInspectProfile(t *testing.T) {
 	if got := values["label"]; got.Resolved {
 		t.Errorf("label = %#v, want unresolved (inspect does not fill defaults)", got)
 	}
-}
-
-func TestOptionProjectionUnknownProfilePanics(t *testing.T) {
-	projection, _ := optionProjectionFixture()
-	defer func() {
-		if recover() == nil {
-			t.Fatal("Project accepted an unknown profile")
-		}
-	}()
-	projection.Project(OptionProfile(99))
 }

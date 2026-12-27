@@ -40,7 +40,7 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 	// Standalone single-unit bootloader config
 	writeJSON(t, root, "configs/boot_base.json", `{
 		"version": "1",
-		"root": "//bootloader",
+		"roots": ["//bootloader"],
 		"global": {
 			"toolchain": "arm-gcc",
 			"options": {
@@ -81,7 +81,7 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 				}
 			},
 			"app": {
-				"root": "//app",
+				"roots": ["//app"],
 				"global": {
 					"toolchain": "arm-gcc",
 					"options": {
@@ -104,7 +104,7 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 				}
 			},
 			"obsolete": {
-				"root": "//obsolete"
+				"roots": ["//obsolete"]
 			}
 		}
 	}`)
@@ -202,23 +202,23 @@ func TestMultiUnitFourLayerExtendsAndNullClearing(t *testing.T) {
 func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 	t.Run("rejects unknown top-level key", func(t *testing.T) {
 		root := t.TempDir()
-		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","bogus":true,"units":{"app":{"root":"//app"}}}`)
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","bogus":true,"units":{"app":{"roots":["//app"]}}}`)
 		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "unknown top-level field") {
 			t.Fatalf("expected unknown top-level field error, got %v", err)
 		}
 	})
 
-	t.Run("rejects top-level root with units", func(t *testing.T) {
+	t.Run("rejects top-level roots with units", func(t *testing.T) {
 		root := t.TempDir()
-		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","root":"//app","units":{"app":{"root":"//app"}}}`)
-		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "top-level root or roots") {
-			t.Fatalf("expected top-level root error, got %v", err)
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","roots":["//app"],"units":{"app":{"roots":["//app"]}}}`)
+		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "top-level roots") {
+			t.Fatalf("expected top-level roots error, got %v", err)
 		}
 	})
 
 	t.Run("rejects top-level global with units", func(t *testing.T) {
 		root := t.TempDir()
-		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","global":{"options":{"optimization":"2"}},"units":{"app":{"root":"//app"}}}`)
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","global":{"options":{"optimization":"2"}},"units":{"app":{"roots":["//app"]}}}`)
 		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "top-level global") {
 			t.Fatalf("expected top-level global error, got %v", err)
 		}
@@ -226,7 +226,7 @@ func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 
 	t.Run("rejects top-level entries with units", func(t *testing.T) {
 		root := t.TempDir()
-		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","entries":{"//app":{"options":{"x":true}}},"units":{"app":{"root":"//app"}}}`)
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","entries":{"//app":{"options":{"x":true}}},"units":{"app":{"roots":["//app"]}}}`)
 		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "top-level entries") {
 			t.Fatalf("expected top-level entries error, got %v", err)
 		}
@@ -242,7 +242,7 @@ func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 
 	t.Run("rejects reserved unit name", func(t *testing.T) {
 		root := t.TempDir()
-		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","units":{"default":{"root":"//app"}}}`)
+		p := writeJSON(t, root, "configs/bad.json", `{"version":"1","units":{"default":{"roots":["//app"]}}}`)
 		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "reserved") {
 			t.Fatalf("expected reserved unit name error, got %v", err)
 		}
@@ -250,8 +250,8 @@ func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 
 	t.Run("rejects cross-kind file extends", func(t *testing.T) {
 		root := t.TempDir()
-		writeJSON(t, root, "configs/single.json", `{"version":"1","root":"//app","entries":{}}`)
-		p := writeJSON(t, root, "configs/multi.json", `{"version":"1","extends":"single","units":{"app":{"root":"//app"}}}`)
+		writeJSON(t, root, "configs/single.json", `{"version":"1","roots":["//app"],"entries":{}}`)
+		p := writeJSON(t, root, "configs/multi.json", `{"version":"1","extends":"single","units":{"app":{"roots":["//app"]}}}`)
 		leaf, err := Load(p)
 		if err != nil {
 			t.Fatal(err)
@@ -263,7 +263,7 @@ func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 
 	t.Run("rejects unit extends targeting multi-unit config", func(t *testing.T) {
 		root := t.TempDir()
-		writeJSON(t, root, "configs/other_multi.json", `{"version":"1","units":{"a":{"root":"//a"}}}`)
+		writeJSON(t, root, "configs/other_multi.json", `{"version":"1","units":{"a":{"roots":["//a"]}}}`)
 		p := writeJSON(t, root, "configs/multi.json", `{"version":"1","units":{"a":{"extends":"other_multi"}}}`)
 		leaf, err := Load(p)
 		if err != nil {
@@ -303,21 +303,21 @@ func TestMultiUnitSchemaAndExtendsErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects missing unit root", func(t *testing.T) {
+	t.Run("rejects missing unit roots", func(t *testing.T) {
 		root := t.TempDir()
 		p := writeJSON(t, root, "configs/multi.json", `{"version":"1","units":{"app":{"global":{"options":{"optimization":"2"}}}}}`)
 		leaf, err := Load(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ResolveProjectConfig(root, p, leaf); err == nil || !strings.Contains(err.Error(), "no root or roots") {
-			t.Fatalf("expected missing root error, got %v", err)
+		if _, err := ResolveProjectConfig(root, p, leaf); err == nil || !strings.Contains(err.Error(), "no roots configured") {
+			t.Fatalf("expected missing roots error, got %v", err)
 		}
 	})
 
 	t.Run("rejects malformed unit entry object", func(t *testing.T) {
 		root := t.TempDir()
-		p := writeJSON(t, root, "configs/bad_unit_entry.json", `{"version":"1","units":{"app":{"root":"//app","entries":{"//app":"not-an-object"}}}}`)
+		p := writeJSON(t, root, "configs/bad_unit_entry.json", `{"version":"1","units":{"app":{"roots":["//app"],"entries":{"//app":"not-an-object"}}}}`)
 		if _, err := Load(p); err == nil {
 			t.Fatal("expected error for malformed unit entry object, got nil")
 		}
@@ -337,12 +337,13 @@ func TestParseUnitSetAndUnsetFlags(t *testing.T) {
 	if err != nil || u != "app" || p != "//sdk" || o != "rtos" {
 		t.Fatalf("got (%q,%q,%q,%v)", u, p, o, err)
 	}
-	// Single-unit wrappers must reject @unit:
-	if _, _, _, err := ParseSetFlag("@default:optimization=2"); err == nil {
-		t.Fatal("ParseSetFlag should reject @default:")
-	}
-	if _, _, err := ParseUnsetFlag("@default:optimization"); err == nil {
-		t.Fatal("ParseUnsetFlag should reject @default:")
+	for _, reserved := range []string{"default", "shared", "all", "host", "global", "1bad"} {
+		if _, _, _, _, err := ParseUnitSetFlag("@" + reserved + ":optimization=2"); err == nil {
+			t.Fatalf("ParseUnitSetFlag should reject @%s:", reserved)
+		}
+		if _, _, _, err := ParseUnitUnsetFlag("@" + reserved + ":optimization"); err == nil {
+			t.Fatalf("ParseUnitUnsetFlag should reject @%s:", reserved)
+		}
 	}
 }
 
@@ -359,7 +360,7 @@ func TestResolveMultiUnitExtendsPrecedenceAndRejectsShared(t *testing.T) {
 	multiBad := writeJSON(t, root, "configs/multi_bad.json", `{
   "version": "1",
   "shared": {"entries": {"//app": {"options": {"a": true}}}},
-  "units": {"app": {"root": "//app"}}
+  "units": {"app": {"roots": ["//app"]}}
 }`)
 	if _, err := Load(multiBad); err == nil || !strings.Contains(err.Error(), "shared") {
 		t.Fatalf("expected multi-unit shared error, got %v", err)
@@ -367,7 +368,7 @@ func TestResolveMultiUnitExtendsPrecedenceAndRejectsShared(t *testing.T) {
 
 	writeJSON(t, root, "configs/base.json", `{
   "version": "1",
-  "root": "//app",
+  "roots": ["//app"],
   "global": {"toolchain": "gcc", "options": {"optimization": "2"}},
   "entries": {
     "//app": {"options": {"from_ext": "ext", "from_unit": "ext"}}
@@ -383,7 +384,7 @@ func TestResolveMultiUnitExtendsPrecedenceAndRejectsShared(t *testing.T) {
       }
     },
     "boot": {
-      "root": "//boot",
+      "roots": ["//boot"],
       "global": {"toolchain": "gcc"},
       "entries": {
         "//boot": {"options": {"boot_opt": 42}}

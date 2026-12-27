@@ -424,7 +424,7 @@ func Main(p *api.Package) {
 func TestBuildReportPartialMultiUnitKeepsPackageValues(t *testing.T) {
 	project := canonicalTempDir(t)
 	writeExtensionFile(t, filepath.Join(project, "vmake.json"), `{"roots":["//a","//b"]}`)
-	writeExtensionFile(t, filepath.Join(project, "configs/default.json"), `{"units":{"a":{"root":"//a"},"b":{"root":"//b"}}}`)
+	writeExtensionFile(t, filepath.Join(project, "configs/default.json"), `{"units":{"a":{"roots":["//a"]},"b":{"roots":["//b"]}}}`)
 	for _, name := range []string{"a", "b"} {
 		writeExtensionFile(t, filepath.Join(project, name, "build.go"), fmt.Sprintf(`package main
 import "github.com/spock2300/vmake/pkg/api"

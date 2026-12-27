@@ -149,10 +149,9 @@ func (n *Node) Default() string   { return n.defaultVal }
 func (n *Node) Children() []*Node { return append([]*Node(nil), n.children...) }
 
 type NodeState struct {
-	ID       string
-	Hidden   bool
-	Disabled bool
-	Value    string
+	ID     string
+	Hidden bool
+	Value  string
 }
 
 type EvalResult struct {

@@ -27,7 +27,7 @@ func Main(p *api.Package) {
 	if err := os.WriteFile(path, []byte(script), 0644); err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := LoadBuildScript(Source{Name: "postlink-test", Path: path, Dir: dir, Remote: false})
+	pkg, err := LoadBuildScript(&Source{Name: "postlink-test", Path: path, Dir: dir, Remote: false}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

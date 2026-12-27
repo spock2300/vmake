@@ -4,6 +4,8 @@ status: accepted
 
 # Cross-container script helpers via explicit exports and AST-checked moduleFS
 
+> **Refined by [ADR-0008](0008-orthogonal-recipe-and-source-store.md) and [ADR-0017](0017-v2-closed-loop-script-contract-and-positive-allowlist.md):** In VMake 2.0, package scripts enter via `Main(p *api.Package)` (replacing `OnRequire`), and `scriptfs` anchors relative paths to the consumer package's `RecipeDir()`.
+
 ## Context
 
 VMake already allows a module container to share pure Go helper packages across

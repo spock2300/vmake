@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	internalfs "github.com/spock2300/vmake/internal/fs"
@@ -35,11 +34,8 @@ type ScriptOptions struct {
 	ImportedScriptContainers []string
 }
 
-var goModuleLine = regexp.MustCompile(`(?m)^module[ \t]+([^ \t\r\n]+)`)
-
-// DetectScriptOptions finds the nearest vmake.json, .vmake/script.json or
-// go.mod between startDir and stopDir. stopDir is the local project root or a
-// remote checkout root; the search never crosses it.
+// DetectScriptOptions reads script module configuration from the container
+// root's vmake.json (stopDir). startDir must reside within stopDir.
 func DetectScriptOptions(startDir, stopDir string) (ScriptOptions, error) {
 	if startDir == "" {
 		return ScriptOptions{}, nil
@@ -59,46 +55,15 @@ func DetectScriptOptions(startDir, stopDir string) (ScriptOptions, error) {
 		return ScriptOptions{}, fmt.Errorf("script dir %s is outside module root %s", start, stop)
 	}
 
-	for dir := start; ; dir = filepath.Dir(dir) {
-		opts, found, err := readScriptConfig(dir, stop)
-		if err != nil {
-			return ScriptOptions{}, err
-		}
-		if found {
-			opts.ProjectDir = stop
-			return opts, nil
-		}
-		if filepath.Clean(dir) == filepath.Clean(stop) {
-			break
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir || !internalfs.WithinDir(stop, parent) {
-			break
-		}
+	opts, found, err := readVmakeJSON(filepath.Join(stop, ManifestFileName), stop, stop)
+	if err != nil {
+		return ScriptOptions{}, err
+	}
+	if found {
+		opts.ProjectDir = stop
+		return opts, nil
 	}
 	return ScriptOptions{ProjectDir: stop}, nil
-}
-
-func readScriptConfig(dir, stop string) (ScriptOptions, bool, error) {
-	if opts, found, err := readVmakeJSON(filepath.Join(dir, "vmake.json"), dir, stop); err != nil || found {
-		return opts, found, err
-	}
-	if opts, found, err := readVmakeJSON(filepath.Join(dir, ".vmake", "script.json"), dir, stop); err != nil || found {
-		return opts, found, err
-	}
-	path := filepath.Join(dir, "go.mod")
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return ScriptOptions{}, false, nil
-	}
-	if err != nil {
-		return ScriptOptions{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	match := goModuleLine.FindSubmatch(data)
-	if len(match) != 2 {
-		return ScriptOptions{}, false, fmt.Errorf("%s has no module declaration", path)
-	}
-	return makeScriptOptions(string(match[1]), ".", dir, stop)
 }
 
 func readVmakeJSON(path, configDir, stop string) (ScriptOptions, bool, error) {
@@ -125,7 +90,7 @@ func readVmakeJSON(path, configDir, stop string) (ScriptOptions, bool, error) {
 func makeScriptOptions(module, root, configDir, stop string) (ScriptOptions, bool, error) {
 	module = strings.TrimSpace(module)
 	if module == "" {
-		return ScriptOptions{}, false, fmt.Errorf("%s: script.module must not be empty", filepath.Join(configDir, "vmake.json"))
+		return ScriptOptions{}, false, fmt.Errorf("%s: script.module must not be empty", filepath.Join(configDir, ManifestFileName))
 	}
 	if !validModulePath(module) {
 		return ScriptOptions{}, false, fmt.Errorf("invalid script.module %q", module)

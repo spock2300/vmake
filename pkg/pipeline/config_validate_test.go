@@ -18,8 +18,8 @@ func TestConfigWorkspaceFiltersBroadcastGlobals(t *testing.T) {
 	leaf := &config.ConfigFile{
 		HasUnitsField: true,
 		Units: map[string]*config.UnitConfig{
-			"app":  {Root: "//app", Global: &config.GlobalConfig{Options: map[string]any{"board": "revB"}}},
-			"boot": {Root: "//dep"},
+			"app":  {Roots: []string{"//app"}, Global: &config.GlobalConfig{Options: map[string]any{"board": "revB"}}},
+			"boot": {Roots: []string{"//dep"}},
 		},
 	}
 	resolved, err := config.ResolveProjectConfig(project, filepath.Join(project, "configs", "default.json"), leaf)
@@ -96,15 +96,13 @@ func TestConfigMisplacedGlobalInDependencyCondition(t *testing.T) {
 	check("inspect", err)
 	_, err = InspectProject(ctx, ProjectInspectOptions{Inspect: InspectOptions{FilterDeps: true, ReadOnly: true}})
 	check("inspect --no-targets", err)
-	_, err = InspectProject(ctx, ProjectInspectOptions{Inspect: InspectOptions{FilterDeps: true, ConfigOnly: true}})
-	check("query config", err)
 	_, err = ValidateConfigStrict(ctx)
 	check("config check", err)
 	preview, _ := NewConfigPreviewer(ctx)(ctx.Config)
 	check("preview", preview.Err)
 
-	ctx.Config.UnsetOption("//app", "board")
-	ctx.Config.UnsetOption("//app", "another_key")
+	ctx.Config.UnsetUnitOption("", "//app", "board", false)
+	ctx.Config.UnsetUnitOption("", "//app", "another_key", false)
 	if _, err := BuildMultiUnitPlan(ctx, BuildOptions{}); err != nil {
 		t.Errorf("inactive //dep entry blocked build: %v", err)
 	}
@@ -162,7 +160,7 @@ func TestConfigMacroErrorsDoNotExposeOptionValues(t *testing.T) {
 				c.GlobalOption("other").SetDefault("b").SetMacroName("CONFIG_SHARED")
 			})
 			ctx.Config.SetOption("", "board", tc.value)
-			err := Configure(ctx)
+			err := ApplyConfigured(ctx)
 			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(strings.ToLower(err.Error()), tc.value) {
 				t.Errorf("want %q without option values, got %v", tc.want, err)
 			}
@@ -185,7 +183,7 @@ func TestConfigActiveOptionKeysMatchStrictCheck(t *testing.T) {
 				c.Option("lan").SetDefault(true)
 				c.GlobalOption("level").SetDefault("info")
 			})
-			if err := Configure(ctx); err != nil {
+			if err := ApplyConfigured(ctx); err != nil {
 				t.Fatal(err)
 			}
 			needed := NeededSet{"//app": true}

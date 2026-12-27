@@ -149,7 +149,7 @@ func TestGeneratorsRequireOnBuildAndRunViaHostRunner(t *testing.T) {
 	dir := t.TempDir()
 	buildDir := filepath.Join(dir, "build")
 	standalone := NewBuildContext("strictpkg", nil)
-	standalone.env.dirs = PkgDirs{SourceDir: dir, BuildDir: buildDir}
+	standalone.env.dirs = PkgDirs{RecipeDir: dir, BuildDir: buildDir}
 	expectBuildScriptError(t, func() {
 		standalone.WriteBuildFile("ready.txt", "ok")
 	}, "WriteBuildFile")

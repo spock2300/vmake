@@ -123,7 +123,7 @@ func Main(p *api.Package) {
 		c.Target("app").SetKind(api.TargetVoid)
 	})
 }`,
-		filepath.Join(dir, "configs/default.json"): `{"version":"1","root":"//app"}`,
+		filepath.Join(dir, "configs/default.json"): `{"version":"1","roots":["//app"]}`,
 	}
 	for path, body := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {

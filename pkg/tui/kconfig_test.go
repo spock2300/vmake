@@ -259,7 +259,7 @@ func TestPresetChangeClearsKConfigText(t *testing.T) {
 	}
 }
 
-func TestDisabledKConfigRowDoesNotToggle(t *testing.T) {
+func TestForcedKConfigRowDoesNotToggle(t *testing.T) {
 	entry := writeKConfigTestEntryIn(t, t.TempDir(), "config LOCKED\n\tbool \"Locked\"\n\tdefault n\n").
 		SetForcedValues(map[string]string{"LOCKED": "n"})
 	m := kconfigTestModel(t, entry, &config.ConfigFile{})
@@ -269,10 +269,9 @@ func TestDisabledKConfigRowDoesNotToggle(t *testing.T) {
 	st := m.kconfig
 	expandKConfig(st)
 	st.cursor = kconfigRowIndex(st, "LOCKED")
-	st.rows[st.cursor].state.Disabled = true
 	st.activateRow()
 	if st.values["LOCKED"] != "n" {
-		t.Fatalf("disabled row toggled to %q", st.values["LOCKED"])
+		t.Fatalf("forced row toggled to %q", st.values["LOCKED"])
 	}
 }
 

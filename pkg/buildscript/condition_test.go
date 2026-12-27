@@ -25,7 +25,7 @@ func Main(p *api.Package){
 }`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadBuildScript(src); err == nil || !strings.Contains(err.Error(), "was removed from build scripts in VMake 2.0") {
+	if _, err := LoadBuildScript(&src, nil); err == nil || !strings.Contains(err.Error(), "was removed from build scripts in VMake 2.0") {
 		t.Fatalf("pkg/toolchain import rejection = %v", err)
 	}
 }
@@ -40,7 +40,7 @@ func Main(p *api.Package){
 }`), 0644); err != nil {
 		t.Fatal(err)
 	}
-	p, err := LoadBuildScript(src)
+	p, err := LoadBuildScript(&src, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,9 +54,9 @@ func Main(p *api.Package){
 
 func TestLoadConditionalDependencyScript(t *testing.T) {
 	for _, tc := range []struct{ name, body, want string }{
-		{"function type", `var f api.RequireFunc; _ = f`, "AddRequiresIf"},
+		{"function type", `var f api.RequireFunc; _ = f`, "undefined selector"},
 		{"similar name", `p.OnRequirements()`, "OnRequirements"},
-		{"obsolete", `p.OnRequire(func(c *api.RequireContext){ c.AddRequires("//old") })`, "AddRequiresIf"},
+		{"obsolete", `p.OnRequire(func(c *api.RequireContext){ c.AddRequires("//old") })`, "undefined selector"},
 		{"invalid", `p.AddRequiresIf(api.Condition{},"//a")`, "uninitialized"},
 		{"cases", `p.AddRequiresBy("mode",api.Case("off"),api.Case("on",[]string{"//a","//b"}...),api.Default("//other"))
 p.AddRequiresIf(api.All(api.Enabled("enabled"),api.Not(api.In("mode","off","skip"))),"//c")`, ""},
@@ -69,10 +69,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package){`+tc.body+`}`), 0644); err != nil {
 				t.Fatal(err)
 			}
-			p, err := LoadBuildScript(src)
-			if tc.name == "similar name" && err != nil && strings.Contains(err.Error(), "OnRequire was removed") {
-				t.Fatal(err)
-			}
+			p, err := LoadBuildScript(&src, nil)
 			if tc.want != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("want %q, got %v", tc.want, err)

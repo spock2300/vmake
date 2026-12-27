@@ -57,8 +57,8 @@ type PackageFacts struct {
 	Commit        string
 	URL           string
 	Path          string
-	PackageDir    string
-	SrcDir        string
+	RecipeDir     string
+	SourceDir     string
 	SourcePresent bool
 	Linked        bool
 	LinkPath      string

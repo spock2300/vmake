@@ -45,7 +45,7 @@ func TestGlobalOptionsExportMacros(t *testing.T) {
 		"variant":      "L",
 	}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
@@ -88,7 +88,7 @@ func TestGlobalOptionWhenUsesConfiguredValue(t *testing.T) {
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := ctx.ruleGlobalFlags["chip"].CFlags; !reflect.DeepEqual(got, []string{"-DCLOCK_200=1"}) {
@@ -158,7 +158,7 @@ func TestGlobalOptionDoesNotFeedPackagedOption(t *testing.T) {
 	cfg := emptyConfig()
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"perf": 7}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	values, err := PackageConfigValues(ctx, "beta", ProjectGlobalValues(ctx))
@@ -182,7 +182,7 @@ func TestGlobalMacroUsesGlobalValueDespiteEntryOverride(t *testing.T) {
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	config.SetEntry(cfg, "chip", &config.EntryConfig{Options: map[string]any{"clock": 99}})
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(ctx.globalMacroDefines, []string{"CONFIG_CLOCK=200"}) {
@@ -209,7 +209,7 @@ func TestStaleDefaultEntryDoesNotOverrideConfiguredGlobalOption(t *testing.T) {
 	cfg.Global = &config.GlobalConfig{Options: map[string]any{"clock": 200}}
 	config.SetEntry(cfg, "chip", &config.EntryConfig{Options: map[string]any{"clock": float64(100)}})
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if got := ctx.ruleGlobalFlags["chip"].CFlags; !reflect.DeepEqual(got, []string{"-DCLOCK_200=1"}) {
@@ -243,7 +243,7 @@ func TestGlobalMacroDefinesEscapeStringValues(t *testing.T) {
 		"board": "a\"b\\c\n#define EVIL 1\x00",
 	}}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph(), Config: cfg}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{`CONFIG_BOARD="a\"b\\c\n#define EVIL 1\000"`}

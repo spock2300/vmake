@@ -18,7 +18,7 @@ func testSettings(t *testing.T) Settings {
 		SourceDir:  filepath.Join(root, "source"),
 		BuildRoot:  filepath.Join(root, "build"),
 		BuildDir:   filepath.Join(root, "build", "cmake"),
-		InstallDir: filepath.Join(root, "staging"),
+		StagingDir: filepath.Join(root, "staging"),
 		BuildType:  "Release",
 		HostOS:     runtime.GOOS,
 		TargetOS:   runtime.GOOS,
@@ -57,7 +57,7 @@ func TestConfigureArgsManagedPaths(t *testing.T) {
 	prefix := []string{
 		"-S", filepath.ToSlash(s.SourceDir),
 		"-B", filepath.ToSlash(s.BuildDir),
-		"-DCMAKE_INSTALL_PREFIX=" + filepath.ToSlash(s.InstallDir),
+		"-DCMAKE_INSTALL_PREFIX=" + filepath.ToSlash(s.StagingDir),
 		"-DCMAKE_BUILD_TYPE=Release",
 		"-DEXTRA=1",
 	}

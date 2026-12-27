@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"syscall"
 
 	"github.com/spock2300/vmake/internal/fs"
@@ -18,26 +17,24 @@ type PkgInstallInfo struct {
 	Targets       map[string]*api.Target
 	InstallItems  []api.InstallItem
 	BuildDir      string
-	TcName        string
 	TargetOS      string
 	Placements    map[string]ArtifactPlacement
 	InstallFilter api.InstallFilterFunc
 }
 
 type ArtifactInstaller struct {
-	Outputs        InstallOutputs
-	CheckMetadata  func(string) error
-	ctx            context.Context
-	graph          *BuildGraph
-	closure        TargetClosure
-	pkgDirs        map[string]*api.PkgDirs
-	pkgInfo        map[string]*PkgInstallInfo
-	defaultPrefix  string
-	installType    string
-	installed      map[string]bool
-	markerPrefixes []string
-	pending        []installEntry
-	files          []InstalledFile
+	Outputs       InstallOutputs
+	CheckMetadata func(string) error
+	ctx           context.Context
+	graph         *BuildGraph
+	closure       TargetClosure
+	pkgDirs       map[string]*api.PkgDirs
+	pkgInfo       map[string]*PkgInstallInfo
+	defaultPrefix string
+	installType   string
+	installed     map[string]bool
+	pending       []installEntry
+	files         []InstalledFile
 }
 
 // Only declared outputs can be excluded. Extra installs may also contain
@@ -102,12 +99,6 @@ type installEntry struct {
 
 type claimInstallPath func(source, destination, label string, isDir bool) error
 
-func (i *ArtifactInstaller) RequireInstallMarker(prefix string) {
-	if !slices.Contains(i.markerPrefixes, prefix) {
-		i.markerPrefixes = append(i.markerPrefixes, prefix)
-	}
-}
-
 func (i *ArtifactInstaller) claimFor(pkg, target string) claimInstallPath {
 	return func(source, destination, label string, isDir bool) error {
 		if err := i.ctx.Err(); err != nil {
@@ -123,18 +114,8 @@ func (i *ArtifactInstaller) claimFor(pkg, target string) claimInstallPath {
 }
 
 func (i *ArtifactInstaller) applyInstallPlan() error {
-	for _, prefix := range i.markerPrefixes {
-		if err := i.checkReservedPath(i.defaultPrefix, prefix); err != nil {
-			return err
-		}
-	}
 	for _, entry := range i.pending {
 		if err := i.checkDestination(entry); err != nil {
-			return err
-		}
-	}
-	for _, prefix := range i.markerPrefixes {
-		if err := fs.EnsureInstallMarker(prefix); err != nil {
 			return err
 		}
 	}
@@ -173,18 +154,9 @@ func (i *ArtifactInstaller) checkDestination(entry installEntry) error {
 
 func (i *ArtifactInstaller) checkReservedPath(prefix, dest string) error {
 	if i.CheckMetadata != nil {
-		if err := i.CheckMetadata(dest); err != nil {
-			return err
-		}
-	} else if err := fs.CheckInstallMarkerDestination(prefix, dest); err != nil {
-		return err
+		return i.CheckMetadata(dest)
 	}
-	for _, root := range i.markerPrefixes {
-		if err := fs.CheckInstallMarkerDestination(root, dest); err != nil {
-			return err
-		}
-	}
-	return nil
+	return fs.CheckInstallMarkerDestination(prefix, dest)
 }
 
 func copyArtifactAs(src, dest, label string, claim claimInstallPath) error {
@@ -373,7 +345,7 @@ func (i *ArtifactInstaller) installTarget(node *BuildNode) error {
 }
 
 func (i *ArtifactInstaller) installVoidTarget(pkgName string, target *api.Target, pkgInfo *PkgInstallInfo, placement ArtifactPlacement) error {
-	outputs := placement.outputFiles(i.pkgDirs[pkgName].SourceDir)
+	outputs := placement.outputFiles(i.pkgDirs[pkgName].RecipeDir)
 	if len(outputs) == 0 {
 		return nil
 	}
@@ -480,7 +452,7 @@ func effectiveBuildDir(pkgInfo *PkgInstallInfo, dirs *api.PkgDirs) string {
 
 func (i *ArtifactInstaller) packageDirs(pkgName string) (*api.PkgDirs, error) {
 	dirs := i.pkgDirs[pkgName]
-	if dirs == nil || dirs.SourceDir == "" {
+	if dirs == nil || dirs.RecipeDir == "" {
 		return nil, fmt.Errorf("install %s: package directories are not resolved", pkgName)
 	}
 	return dirs, nil
@@ -495,7 +467,7 @@ func (i *ArtifactInstaller) installPublicIncludes(node *BuildNode, pkgInfo *PkgI
 		return err
 	}
 	dirs := i.pkgDirs[node.PkgName]
-	return copyPublicIncludes(node.Target, dirs.SourceDir, effectiveBuildDir(pkgInfo, dirs), includeDir, i.claimFor(node.PkgName, node.Target.Name()))
+	return copyPublicIncludes(node.Target, dirs.RecipeDir, effectiveBuildDir(pkgInfo, dirs), includeDir, i.claimFor(node.PkgName, node.Target.Name()))
 }
 
 func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
@@ -515,7 +487,7 @@ func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
 
 	prefix := i.defaultPrefix
 	claim := i.claimFor(pkgName, "")
-	pkgDir := pkgDirs.SourceDir
+	pkgDir := pkgDirs.RecipeDir
 	buildDir := effectiveBuildDir(pkgInfo, pkgDirs)
 
 	for _, item := range pkgInfo.InstallItems {
@@ -582,5 +554,5 @@ func (i *ArtifactInstaller) installExtraItems(node *BuildNode) error {
 }
 
 func (i *ArtifactInstaller) getOutputPath(pkgName string, placement ArtifactPlacement) string {
-	return resolveWorkPath(i.pkgDirs[pkgName].SourceDir, placement.OutputPath)
+	return resolveWorkPath(i.pkgDirs[pkgName].RecipeDir, placement.OutputPath)
 }

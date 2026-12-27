@@ -16,7 +16,7 @@ import (
 func TestPostLinkOutputPaths(t *testing.T) {
 	dir := t.TempDir()
 	abs := filepath.Join(t.TempDir(), "absolute.bin")
-	target := api.NewTargetRegistry().Target("app").
+	target := api.BindNewTestTarget("app").
 		AddPostLink("objcopy", "--add-gnu-debuglink={output}.input", "{output}").
 		AddOutputs("{output}", "{output}.debug", "extra/relative.bin", abs, "{output}.debug", "./{output}.prefixed")
 	got := postLinkOutputPaths(target, dir, filepath.Join("build space", "app"))
@@ -50,7 +50,7 @@ func TestPostLinkDebuglinkIncrementalAndInstall(t *testing.T) {
 	if text, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("input fixture: %s: %v", text, err)
 	}
-	target := api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).SetDefault(true).AddFiles("main.c").
+	target := api.BindNewTestTarget("app").SetKind(api.TargetBinary).SetDefault(true).AddFiles("main.c").
 		AddPostLink("objcopy", "--only-keep-debug", "{output}", "{output}.debug").
 		AddOutputs("{output}.debug").
 		AddPostLink("objcopy", "--add-gnu-debuglink={output}.debug", "{output}").
@@ -61,7 +61,7 @@ func TestPostLinkDebuglinkIncrementalAndInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirs := map[string]*api.PkgDirs{"p": {SourceDir: dir, BuildDir: buildDir}}
+	dirs := map[string]*api.PkgDirs{"p": {RecipeDir: dir, BuildDir: buildDir}}
 	tc := &toolchain.Toolchain{Name: "postlink-test", Tools: toolchain.Tools{
 		CC: resolved["gcc"], CXX: resolved["g++"], AR: resolved["ar"], OBJCOPY: resolved["objcopy"], STRIP: resolved["strip"], SIZE: resolved["size"],
 	}}

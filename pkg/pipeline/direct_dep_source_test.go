@@ -39,7 +39,7 @@ func TestConfigContextWhenPipelineValidationAndEval(t *testing.T) {
 			ctx.AddGlobalCFlags("-DC")
 		})
 
-		if err := Configure(s.ctx); err != nil {
+		if err := ApplyConfigured(s.ctx); err != nil {
 			t.Fatal(err)
 		}
 		needed := NeededSet{"//app": true, "//dep": true}
@@ -82,7 +82,7 @@ func TestLookupDepSourceDirAndSkippedVoidTestRunner(t *testing.T) {
 		t.Fatalf("lookupDepSourceDir(//other) = (%q, %v), want (\"\", false)", dir, ok)
 	}
 
-	voidTest := api.NewTargetRegistry().Target("hw_smoke").SetKind(api.TargetVoid).SetTest(true).SetSkip("no board")
+	voidTest := api.BindNewTestTarget("hw_smoke").SetKind(api.TargetVoid).SetTest(true).SetSkip("no board")
 	g, err := build.NewBuildGraph(map[string]map[string]*api.Target{
 		"//app": {"hw_smoke": voidTest},
 	}, nil)

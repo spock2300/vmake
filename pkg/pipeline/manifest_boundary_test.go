@@ -29,7 +29,7 @@ func TestManifestLocalProvenanceUsesProjectWorktrees(t *testing.T) {
 		src := buildscript.NewSource(name, "build.go", dir, false)
 		ctx.DepGraph.Packages[name] = resolver.NewPackageNode(name, api.LocalContainerID, rel, resolver.SourceKindLocal, src, api.NewPackage())
 		ctx.DepGraph.Order = append(ctx.DepGraph.Order, name)
-		result.PkgDirs[name] = &api.PkgDirs{SourceDir: dir}
+		result.PkgDirs[name] = &api.PkgDirs{RecipeDir: dir}
 	}
 	ctx.DepGraph.Packages["//managed"].Pkg.SetGit("fixture.git")
 	nested := filepath.Join(project, "nested")

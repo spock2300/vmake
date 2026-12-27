@@ -47,7 +47,7 @@ func TestLocalPkgDirsExactKey(t *testing.T) {
 	for _, commit := range []string{"", "abc123"} {
 		layout, err := layoutFor(layoutInput{
 			Local:     true,
-			SourceDir: "/script",
+			RecipeDir: "/script",
 			CCKey:     "cc",
 			AxesKey:   "opt=0;dbg=on;assert=on",
 			Options:   opts,
@@ -58,11 +58,11 @@ func TestLocalPkgDirsExactKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantKey := build.BuildKey("cc", "opt=0;dbg=on;assert=on", opts, build.JoinKeyExtra("", commit, "flags", ""))
-		if layout.Dirs.SourceDir != "/script" {
-			t.Errorf("commit %q: SourceDir = %q", commit, layout.Dirs.SourceDir)
+		if layout.Dirs.RecipeDir != "/script" {
+			t.Errorf("commit %q: SourceDir = %q", commit, layout.Dirs.RecipeDir)
 		}
-		if layout.Dirs.InstallDir != "" {
-			t.Errorf("commit %q: local InstallDir = %q, want empty", commit, layout.Dirs.InstallDir)
+		if layout.Dirs.StagingDir != "" {
+			t.Errorf("commit %q: local InstallDir = %q, want empty", commit, layout.Dirs.StagingDir)
 		}
 		if want := filepath.Join("/script", "build", build.KeyDir(wantKey)); layout.Dirs.BuildDir != want {
 			t.Errorf("commit %q: BuildDir = %q, want %q", commit, layout.Dirs.BuildDir, want)
@@ -76,9 +76,13 @@ func TestRemotePkgDirsExactKey(t *testing.T) {
 	wantKey := build.BuildKey("cc", "opt=2;dbg=off;assert=off", opts, build.JoinKeyExtra("1.0.0", "commit", "flags", "patch"))
 	for _, member := range []string{"", "nested/member"} {
 		srcDir := filepath.Join("/vd", "src", filepath.FromSlash(member))
-		outBase := filepath.Join("/vd", "out", build.MemberDir(filepath.ToSlash(member)))
+		memberKey := "root"
+		if member != "" {
+			memberKey = filepath.FromSlash(member)
+		}
+		outBase := filepath.Join("/vd", "out", memberKey)
 		layout, err := layoutFor(layoutInput{
-			SourceDir:  srcDir,
+			RecipeDir:  srcDir,
 			OutputBase: outBase,
 			CCKey:      "cc",
 			AxesKey:    "opt=2;dbg=off;assert=off",
@@ -90,25 +94,25 @@ func TestRemotePkgDirsExactKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		output := filepath.Join(outBase, build.KeyDir(wantKey))
-		if layout.Dirs.SourceDir != srcDir {
-			t.Errorf("member %q: SourceDir = %q, want %q", member, layout.Dirs.SourceDir, srcDir)
+		if layout.Dirs.RecipeDir != srcDir {
+			t.Errorf("member %q: SourceDir = %q, want %q", member, layout.Dirs.RecipeDir, srcDir)
 		}
 		if want := filepath.Join(output, "build"); layout.Dirs.BuildDir != want {
 			t.Errorf("member %q: BuildDir = %q, want %q", member, layout.Dirs.BuildDir, want)
 		}
-		if want := filepath.Join(output, "install"); layout.Dirs.InstallDir != want {
-			t.Errorf("member %q: InstallDir = %q, want %q", member, layout.Dirs.InstallDir, want)
+		if want := filepath.Join(output, "install"); layout.Dirs.StagingDir != want {
+			t.Errorf("member %q: InstallDir = %q, want %q", member, layout.Dirs.StagingDir, want)
 		}
 	}
 }
 
 func TestRemotePkgDirsMemberNotInBuildKey(t *testing.T) {
 	material := LayoutFacts{Version: "1.0.0", Commit: "commit", FlagsHash: "flags", PatchHash: "patch"}
-	root, err := layoutFor(layoutInput{SourceDir: "/vd/src", OutputBase: "/vd/out/root", CCKey: "cc", AxesKey: "opt=2;dbg=off;assert=off", Facts: material, Ready: true})
+	root, err := layoutFor(layoutInput{RecipeDir: "/vd/src", OutputBase: "/vd/out/root", CCKey: "cc", AxesKey: "opt=2;dbg=off;assert=off", Facts: material, Ready: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, err := layoutFor(layoutInput{SourceDir: "/vd/src/nested/member", OutputBase: "/vd/out/member", CCKey: "cc", AxesKey: "opt=2;dbg=off;assert=off", Facts: material, Ready: true})
+	member, err := layoutFor(layoutInput{RecipeDir: "/vd/src/nested/member", OutputBase: "/vd/out/member", CCKey: "cc", AxesKey: "opt=2;dbg=off;assert=off", Facts: material, Ready: true})
 	if err != nil {
 		t.Fatal(err)
 	}

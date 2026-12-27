@@ -11,7 +11,6 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
 	vlog "github.com/spock2300/vmake/pkg/log"
-	"github.com/spock2300/vmake/pkg/resolver"
 )
 
 const InstallOwnershipMarker = fs.InstallOwnershipMarker
@@ -146,10 +145,6 @@ func installUnitPackages(rootCtx *RuntimeContext, u UnitBuildResult, installer *
 	return nil
 }
 
-func InstallOnePackage(ctx *RuntimeContext, name string, _ *resolver.PackageNode, result *BuildResult, installer *build.ArtifactInstaller) error {
-	return installPackageInto(name, singleUnitBuildResult(ctx, result, nil), installer)
-}
-
 func installPackageInto(name string, unit UnitBuildResult, installer *build.ArtifactInstaller) error {
 	buildCtx := unit.BuildCtxs[name]
 	if buildCtx == nil {
@@ -175,7 +170,6 @@ func installPackageInto(name string, unit UnitBuildResult, installer *build.Arti
 		Targets:       unit.AllTargets[name],
 		InstallItems:  api.BindBuildContextInstallItems(buildCtx),
 		BuildDir:      buildDir,
-		TcName:        unit.TcName,
 		TargetOS:      targetOS,
 		Placements:    placements,
 		InstallFilter: api.BindBuildContextInstallFilter(buildCtx),

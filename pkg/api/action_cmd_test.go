@@ -87,8 +87,8 @@ func TestConfigContextWhenAndLookupOption(t *testing.T) {
 
 func TestConfigAccessorMatches(t *testing.T) {
 	a := newStrictAccessor()
-	a.declareOption("tls").SetDefault(false)
-	a.declareOption("mode").SetValues("fast", "small").SetDefault("fast")
+	declareOptionInMap(a.owner, a.options, "tls").SetDefault(false)
+	declareOptionInMap(a.owner, a.options, "mode").SetValues("fast", "small").SetDefault("fast")
 	a.cfgVals["tls"] = true
 	a.cfgVals["mode"] = "small"
 
@@ -123,13 +123,13 @@ func TestActionContextAndCmd(t *testing.T) {
 	bctx.setPackage(pkg)
 	BindSetBuildContextOptions(bctx, BindConfigOptions(cfgCtx))
 	state, err := (BindPhaseFacts{
-		Phase:      BindPhaseBuild,
-		Name:       "strictpkg",
-		Package:    pkg,
-		Dirs:       PkgDirs{SourceDir: recipeDir, BuildDir: buildDir},
-		SrcCodeDir: srcDir,
-		Toolchain:  tc,
-		Platform:   Platform{OS: runtime.GOOS},
+		Phase:     BindPhaseBuild,
+		Name:      "strictpkg",
+		Package:   pkg,
+		Dirs:      PkgDirs{RecipeDir: recipeDir, BuildDir: buildDir},
+		SourceDir: srcDir,
+		Toolchain: tc,
+		Platform:  Platform{OS: runtime.GOOS},
 	}).stateFor(BindPhaseBuild)
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestAddPublicIncludeFilesAndTargetVoidSkip(t *testing.T) {
 			Phase:     BindPhaseBuild,
 			Name:      "strictpkg",
 			Package:   pkg,
-			Dirs:      PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")},
+			Dirs:      PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")},
 			Toolchain: &toolchain.Toolchain{Name: "host"},
 			Platform:  Platform{OS: runtime.GOOS},
 		},
@@ -205,7 +205,7 @@ func TestAddPublicIncludeFilesAndTargetVoidSkip(t *testing.T) {
 	if got := BindTargetSkipReason(res.Targets["void_test"]); got != "hardware board not attached" {
 		t.Errorf("SkipReason = %q", got)
 	}
-	libMut := NewTargetRegistry().Target("lib").SetKind(TargetStatic).
+	libMut := newOwnedTargetRegistry("").Target("lib").SetKind(TargetStatic).
 		AddPublicIncludeFiles("include", "*.h").
 		RemovePublicIncludes("./include/")
 	if got := BindTargetIncludeRule(libMut, "include"); len(got) != 0 {
@@ -279,9 +279,12 @@ func TestV2ReviewRegressionFixes(t *testing.T) {
 
 	t.Run("TargetVoid post-link outputs and LookupDepSourceDir", func(t *testing.T) {
 		dir := t.TempDir()
-		voidT := NewTargetRegistry().Target("fw").SetKind(TargetVoid).AddOutputs("fw.elf", "{output}.bin")
-		if !reflect.DeepEqual(voidT.Outputs(), []string{"fw.elf"}) {
-			t.Fatalf("TargetVoid Outputs() = %v, want [fw.elf]", voidT.Outputs())
+		voidT := newOwnedTargetRegistry("").Target("fw").SetKind(TargetVoid).AddOutputs("fw.elf", "{output}.bin")
+		if !reflect.DeepEqual(voidT.Outputs(), []string{"fw.elf", "{output}.bin"}) {
+			t.Fatalf("TargetVoid Outputs() = %v, want [fw.elf {output}.bin]", voidT.Outputs())
+		}
+		if !reflect.DeepEqual(BindTargetVoidOutputs(voidT), []string{"fw.elf"}) {
+			t.Fatalf("BindTargetVoidOutputs(TargetVoid) = %v, want [fw.elf]", BindTargetVoidOutputs(voidT))
 		}
 		if !reflect.DeepEqual(BindTargetPostLinkOutputs(voidT), []string{"{output}.bin"}) {
 			t.Fatalf("BindTargetPostLinkOutputs(TargetVoid) = %v, want [{output}.bin]", BindTargetPostLinkOutputs(voidT))
@@ -302,7 +305,7 @@ func TestV2ReviewRegressionFixes(t *testing.T) {
 				Phase:     BindPhaseBuild,
 				Name:      "strictpkg",
 				Package:   goodPkg,
-				Dirs:      PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")},
+				Dirs:      PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")},
 				Toolchain: &toolchain.Toolchain{Name: "host"},
 				Platform:  Platform{OS: runtime.GOOS},
 			},

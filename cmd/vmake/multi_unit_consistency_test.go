@@ -21,7 +21,7 @@ import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {
  p.OnConfig(func(c *api.ConfigContext){ c.Option("flag").SetDefault(false); c.KConfig("sdk") })
  p.OnBuild(func(c *api.BuildContext){ c.Target("sdk").SetKind(api.TargetVoid) })
-}`, "configs/default.json": fmt.Sprintf(`{"units":{"a":{"root":"//sdk","entries":{"//sdk":%s}},"b":{"root":"//sdk","entries":{"//sdk":%s}}}}`, entries["a"], entries["b"])})
+}`, "configs/default.json": fmt.Sprintf(`{"units":{"a":{"roots":["//sdk"],"entries":{"//sdk":%s}},"b":{"roots":["//sdk"],"entries":{"//sdk":%s}}}}`, entries["a"], entries["b"])})
 				path := filepath.Join(dir, "sdk", ".config")
 				stamp := time.Unix(1700000000, 0)
 				if disk != "" {
@@ -95,11 +95,11 @@ func Main(p *api.Package) {
   "version": "1",
   "units": {
     "a": {
-      "root": "//a",
+      "roots": ["//a"],
       "entries": { "//sdk": { "kconfig": "CONFIG_A=y\n" } }
     },
     "b": {
-      "root": "//b",
+      "roots": ["//b"],
       "entries": { "//sdk": { "kconfig": "CONFIG_B=y\n" } }
     }
   }

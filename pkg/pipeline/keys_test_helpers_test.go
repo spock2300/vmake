@@ -28,18 +28,22 @@ func (k pkgKey) buildKey() string {
 
 func makeLocalPkgDirs(scriptDir string, key pkgKey) *api.PkgDirs {
 	return &api.PkgDirs{
-		SourceDir: scriptDir,
+		RecipeDir: scriptDir,
 		BuildDir:  filepath.Join(scriptDir, "build", build.KeyDir(key.buildKey())),
 	}
 }
 
 func makeRemotePkgDirs(pkgRoot, member string, key pkgKey) *api.PkgDirs {
 	member = filepath.ToSlash(member)
-	output := filepath.Join(pkgRoot, "out", build.MemberDir(member), build.KeyDir(key.buildKey()))
+	memberKey := "root"
+	if member != "" {
+		memberKey = filepath.ToSlash(member)
+	}
+	output := filepath.Join(pkgRoot, "out", memberKey, build.KeyDir(key.buildKey()))
 	return &api.PkgDirs{
-		SourceDir:  filepath.Join(pkgRoot, "src", filepath.FromSlash(member)),
+		RecipeDir:  filepath.Join(pkgRoot, "src", filepath.FromSlash(member)),
 		BuildDir:   filepath.Join(output, "build"),
-		InstallDir: filepath.Join(output, "install"),
+		StagingDir: filepath.Join(output, "install"),
 	}
 }
 

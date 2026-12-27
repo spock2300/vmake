@@ -13,15 +13,6 @@ func (m *SourceManager) removeManaged(path string) error {
 	return internalfs.RemoveAll(path)
 }
 
-// CleanTree removes a package's working tree, state and per-build outputs.
-func (m *SourceManager) CleanTree(key string) error {
-	root, err := m.treePath(key)
-	if err != nil {
-		return err
-	}
-	return m.removeManaged(root)
-}
-
 func (m *SourceManager) CleanMaterializedSourceAt(root string) error {
 	if err := m.validateManagedPath(root); err != nil {
 		return err

@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/spock2300/vmake/internal/fs"
 	"github.com/spock2300/vmake/pkg/catalog"
+	"github.com/spock2300/vmake/pkg/config"
+	"github.com/spock2300/vmake/pkg/lockfile"
 	"github.com/spock2300/vmake/pkg/plugin"
 	"github.com/spock2300/vmake/pkg/repo"
 )
@@ -217,21 +219,39 @@ func (app *cliApp) completePkgRef(cmd *cobra.Command, args []string, toComplete 
 	if projectDir == "" {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	depsDir := getDepsDirAt(projectDir)
-	repoEntries, err := fs.ListDirEntries(depsDir)
-	if err != nil {
+	seen := make(map[string]bool)
+	addRef := func(raw string) {
+		if ref, ok := repo.OwnerRefFromSourceKey(raw); ok {
+			repoName, pkgPart, _ := strings.Cut(ref, "/")
+			if validPkgRefComponent(repoName) && validPkgRefComponent(pkgPart) {
+				seen[ref] = true
+			}
+		}
+	}
+	if refs, err := repo.NewSourceStore(getDepsDirAt(projectDir), "").ListRemoteOwners(); err == nil {
+		for _, ref := range refs {
+			addRef(ref)
+		}
+	}
+	if l, err := lockfile.Load(getLockfilePathAt(projectDir)); err == nil {
+		for _, name := range l.SortedContainerNames() {
+			addRef(name)
+		}
+		for _, name := range l.SortedSourceNames() {
+			addRef(name)
+		}
+	}
+	return slices.Sorted(maps.Keys(seen)), cobra.ShellCompDirectiveNoFileComp
+}
+
+func (app *cliApp) completeLinkedPkgRef(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	projectDir := app.findProjectDirSoft()
+	if projectDir == "" {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	var refs []string
-	for _, repoEntry := range repoEntries {
-		repoName := repoEntry.Name()
-		pkgEntries, err := fs.ListDirEntries(filepath.Join(depsDir, repoName))
-		if err != nil {
-			continue
-		}
-		for _, pkgEntry := range pkgEntries {
-			refs = append(refs, repoName+"/"+pkgEntry.Name())
-		}
+	local, err := config.LoadLocal(projectDir)
+	if err != nil || len(local.Links) == 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	return refs, cobra.ShellCompDirectiveNoFileComp
+	return slices.Sorted(maps.Keys(local.Links)), cobra.ShellCompDirectiveNoFileComp
 }

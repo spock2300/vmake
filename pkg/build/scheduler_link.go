@@ -32,7 +32,7 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 	}
 	if target.Kind() == api.TargetVoid {
 		hasInputs := len(target.Inputs()) > 0
-		hasOutputs := len(target.Outputs()) > 0 || len(api.BindTargetPostLinkOutputs(target)) > 0
+		hasOutputs := len(api.BindTargetVoidOutputs(target)) > 0 || len(api.BindTargetPostLinkOutputs(target)) > 0
 		if (hasInputs && hasOutputs) || (api.BindTargetHasExplicitInputs(target) && !hasOutputs) {
 			return s.finalizeIncrementalVoid(resolved, pkgInfo, nil)
 		}
@@ -74,7 +74,7 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 			}
 		} else {
 			vlog.Info("  LINK %s", filepath.Base(resolved.OutputPath))
-			if err := prof.linker.execute(ctx, action.Commands[0], resolved.OutputPath, pkgInfo.SourceDir, resolved.Node.Target.Kind() == api.TargetStatic); err != nil {
+			if err := prof.linker.execute(ctx, action.Commands[0], resolved.OutputPath, pkgInfo.RecipeDir, resolved.Node.Target.Kind() == api.TargetStatic); err != nil {
 				return nil, err
 			}
 		}
@@ -92,7 +92,7 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 	if err := s.ctx.Err(); err != nil {
 		return false, err
 	}
-	if pkgInfo.InstallDir != "" {
+	if pkgInfo.StagingDir != "" {
 		if err := s.publishTarget(resolved, pkgInfo, resolved.Placement, !upToDate); err != nil {
 			return false, err
 		}
@@ -104,7 +104,7 @@ func verifyVoidOutputs(target *api.Target, pkgInfo *PkgInfo) error {
 	if pkgInfo == nil {
 		return nil
 	}
-	for _, raw := range target.Outputs() {
+	for _, raw := range api.BindTargetVoidOutputs(target) {
 		path := pkgInfo.ResolveOutputPath(raw)
 		info, err := os.Stat(path)
 		if err != nil {
@@ -120,10 +120,10 @@ func verifyVoidOutputs(target *api.Target, pkgInfo *PkgInfo) error {
 func verifyPostLinkOutputs(target *api.Target, pkgInfo *PkgInfo, outputPath string) error {
 	buildDir := ""
 	if outputPath != "" {
-		buildDir = filepath.Dir(resolveWorkPath(pkgInfo.SourceDir, outputPath))
+		buildDir = filepath.Dir(resolveWorkPath(pkgInfo.RecipeDir, outputPath))
 	}
 	for _, tmpl := range api.BindTargetPostLinkOutputs(target) {
-		path := resolvePostLinkOutputPath(tmpl, pkgInfo.SourceDir, buildDir, outputPath)
+		path := resolvePostLinkOutputPath(tmpl, pkgInfo.RecipeDir, buildDir, outputPath)
 		info, err := os.Stat(path)
 		if err != nil {
 			return fmt.Errorf("post-link output %s: %w", path, err)
@@ -149,7 +149,7 @@ func (s *Scheduler) isAnyBuildProductPath(workDir, p string) bool {
 		if spec.Info == nil {
 			continue
 		}
-		if buildProductPath(spec.Info, spec.Info.SourceDir, clean) {
+		if buildProductPath(spec.Info, spec.Info.RecipeDir, clean) {
 			return true
 		}
 	}
@@ -173,7 +173,7 @@ func (s *Scheduler) resolveTargetOutputTokenPath(raw string) (string, error) {
 	if pkgInfo == nil {
 		return "", fmt.Errorf("target output token %q: package %s has no build info", raw, pkgName)
 	}
-	resolved, err := ResolveTargetOutputPath(node.Target, outputName, pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir(), s.targetOS(pkgName))
+	resolved, err := ResolveTargetOutputPath(node.Target, outputName, pkgInfo.RecipeDir, pkgInfo.EffectiveBuildDir(), s.targetOS(pkgName))
 	if err != nil {
 		return "", fmt.Errorf("target output token %q: %w", raw, err)
 	}
@@ -235,23 +235,23 @@ func allowedPackageInputGlobRoots(graph *BuildGraph, packages map[string]Package
 	}
 	spec := packages[pkgName]
 	if spec.Info != nil {
-		addRoot(spec.Info.SourceDir)
+		addRoot(spec.Info.RecipeDir)
 	}
-	addRoot(spec.SrcCodeDir)
+	addRoot(spec.SourceDir)
 	for depPkg := range declaredDeps {
 		depSpec := packages[depPkg]
 		if depSpec.Info != nil {
-			addRoot(depSpec.Info.SourceDir)
+			addRoot(depSpec.Info.RecipeDir)
 		}
-		addRoot(depSpec.SrcCodeDir)
+		addRoot(depSpec.SourceDir)
 	}
 	if graph != nil && graph.PkgMeta != nil {
 		for _, srcDep := range graph.PkgMeta[pkgName].SourceDeps {
 			depSpec := packages[srcDep]
 			if depSpec.Info != nil {
-				addRoot(depSpec.Info.SourceDir)
+				addRoot(depSpec.Info.RecipeDir)
 			}
-			addRoot(depSpec.SrcCodeDir)
+			addRoot(depSpec.SourceDir)
 		}
 	}
 	return roots
@@ -287,7 +287,7 @@ func matchAllowedGlobRoot(pattern string, allowedRoots []string) string {
 
 func (s *Scheduler) expandTargetInputs(targetName, pkgName string, declaredDeps map[string]bool, rawInputs []string, pkgInfo *PkgInfo) ([]string, error) {
 	buildDir := pkgInfo.EffectiveBuildDir()
-	sourceDir := pkgInfo.SourceDir
+	sourceDir := pkgInfo.RecipeDir
 	absSourceDir, err := filepath.Abs(sourceDir)
 	if err != nil {
 		return nil, err
@@ -368,7 +368,7 @@ func (s *Scheduler) expandTargetInputs(targetName, pkgName string, declaredDeps 
 
 func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *PkgInfo, externalOutputs []string) (bool, error) {
 	target := resolved.Node.Target
-	hasVoidOutputs := len(target.Outputs()) > 0 || len(api.BindTargetPostLinkOutputs(target)) > 0
+	hasVoidOutputs := len(api.BindTargetVoidOutputs(target)) > 0 || len(api.BindTargetPostLinkOutputs(target)) > 0
 	if externalOutputs == nil && (len(target.Inputs()) == 0 || !hasVoidOutputs) {
 		return false, fmt.Errorf("target %s: TargetVoid incremental tracking requires both AddInputs and AddOutputs", resolved.Node.FullName)
 	}
@@ -392,13 +392,13 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		envKeys = envsig.AssemblyAllowed
 	}
 	var outputs []string
-	for _, out := range target.Outputs() {
+	for _, out := range api.BindTargetVoidOutputs(target) {
 		outputs = append(outputs, pkgInfo.ResolveOutputPath(out))
 	}
-	outputs = append(outputs, postLinkOutputPaths(target, pkgInfo.SourceDir, resolved.OutputPath)...)
+	outputs = append(outputs, postLinkOutputPaths(target, pkgInfo.RecipeDir, resolved.OutputPath)...)
 
 	prof := s.profileFor(resolved.Node.PkgName)
-	postCommands, err := s.postLinkCommands(prof, target, pkgInfo.SourceDir, resolved.OutputPath)
+	postCommands, err := s.postLinkCommands(prof, target, pkgInfo.RecipeDir, resolved.OutputPath)
 	if err != nil {
 		return false, err
 	}
@@ -416,7 +416,7 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	action := &plannedAction{
 		Kind:            "void",
 		Target:          resolved.Node.FullName,
-		WorkDir:         pkgInfo.SourceDir,
+		WorkDir:         pkgInfo.RecipeDir,
 		TargetOS:        s.targetOS(resolved.Node.PkgName),
 		Tools:           tools,
 		Environment:     env,
@@ -424,9 +424,9 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 		Inputs:          inputs,
 		SignatureInputs: append([]string{}, inputs...),
 		Outputs:         outputs,
-		RecordPath:      resolveWorkPath(pkgInfo.SourceDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(target.Name())+".void.json"))),
+		RecordPath:      resolveWorkPath(pkgInfo.RecipeDir, pkgInfo.OutputPath(filepath.Join("state", pathKey(target.Name())+".void.json"))),
 	}
-	if err := s.populateScriptActionMeta(action, spec, target, pkgInfo.SourceDir); err != nil {
+	if err := s.populateScriptActionMeta(action, spec, target, pkgInfo.RecipeDir); err != nil {
 		return false, err
 	}
 	upToDate, _, err := s.runPlannedAction(s.ctx, action, func(ctx context.Context) ([]string, error) {
@@ -528,14 +528,14 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 	var recipeDir string
 	pkgInfo := spec.Info
 	if pkgInfo != nil {
-		recipeDir = pkgInfo.SourceDir
-		buildDir = resolveWorkPath(pkgInfo.SourceDir, pkgInfo.EffectiveBuildDir())
+		recipeDir = pkgInfo.RecipeDir
+		buildDir = resolveWorkPath(pkgInfo.RecipeDir, pkgInfo.EffectiveBuildDir())
 		if buildDir != "" {
 			if err := os.MkdirAll(buildDir, 0755); err != nil {
 				return fmt.Errorf("create build dir: %s: %w", buildDir, err)
 			}
 		}
-		if err := ensureOutputParentDirs("output parent dir", resolved.Node.Target.Outputs(), pkgInfo.ResolveOutputPath); err != nil {
+		if err := ensureOutputParentDirs("output parent dir", api.BindTargetVoidOutputs(resolved.Node.Target), pkgInfo.ResolveOutputPath); err != nil {
 			return err
 		}
 	}
@@ -558,7 +558,7 @@ func (s *Scheduler) buildVoidTarget(resolved *ResolvedTarget) (err error) {
 		VisibilityHidden:    spec.DefaultVisibilityHidden,
 		Context:             s.ctx,
 	})
-	return api.BindRunTargetCallback(pkg, spec.sourceDir(), act, fn)
+	return api.BindRunTargetCallback(pkg, spec.recipeDir(), act, fn)
 }
 
 func sameFileContent(a, b string) bool {

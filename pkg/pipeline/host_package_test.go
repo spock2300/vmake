@@ -182,7 +182,7 @@ func TestHostPackageIsolatesGlobalsAxesAndFlags(t *testing.T) {
 
 	// Host package flags hash should NOT include project global flags or CONFIG_* macros.
 	_, targetEff, targetHash := aggregateGlobalFlags(ctx, NeededSet{"//tool": true, "//app": true})
-	hostEff, hostHash := hostGlobalFlags()
+	hostEff, hostHash := hostGlobalFlagsFor(nil)
 	if targetHash == hostHash {
 		t.Fatalf("expected target global flags hash (%s) != host global flags hash (%s)", targetHash, hostHash)
 	}
@@ -255,7 +255,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		ctx.Config.Global.Toolchain = missingTC
-		if err := Configure(ctx); err != nil {
+		if err := ApplyConfigured(ctx); err != nil {
 			t.Fatalf("Configure: %v", err)
 		}
 		res, err := RunBuild(ctx, BuildOptions{Jobs: 1})
@@ -301,7 +301,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		ctx.Config.Global.Toolchain = missingTC
-		if err := Configure(ctx); err != nil {
+		if err := ApplyConfigured(ctx); err != nil {
 			t.Fatalf("Configure: %v", err)
 		}
 		if _, err := RunBuild(ctx, BuildOptions{Jobs: 1}); err == nil {
@@ -339,7 +339,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		ctx.Config.Global.Toolchain = missingTC
-		if err := Configure(ctx); err != nil {
+		if err := ApplyConfigured(ctx); err != nil {
 			t.Fatalf("Configure: %v", err)
 		}
 		if _, err := RunBuild(ctx, BuildOptions{Jobs: 1}); err == nil {
@@ -374,7 +374,7 @@ func TestHostPackageLazyHostToolchainValidation(t *testing.T) {
 			Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 		}
 		ctx.Config.Global.Toolchain = missingTC
-		if err := Configure(ctx); err != nil {
+		if err := ApplyConfigured(ctx); err != nil {
 			t.Fatalf("Configure: %v", err)
 		}
 		issues, err := ValidateConfigStrict(ctx)
@@ -422,7 +422,7 @@ func TestBuildConfigWorkbenchProjectsHostPackagesAndHostToolchains(t *testing.T)
 		DepGraph: r.Graph(),
 		Paths:    &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")},
 	}
-	if err := Configure(ctx); err != nil {
+	if err := ApplyConfigured(ctx); err != nil {
 		t.Fatalf("Configure: %v", err)
 	}
 

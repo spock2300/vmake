@@ -43,7 +43,7 @@ func TestInspectMatchesBuildStageToolchainDirsAndLayout(t *testing.T) {
 	if err := s.prepareAllPackages(); err != nil {
 		t.Fatal(err)
 	}
-	inspection, err := Inspect(s.ctx)
+	inspection, err := InspectWithOptions(s.ctx, InspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestInspectMatchesBuildStageToolchainDirsAndLayout(t *testing.T) {
 	called := false
 	mgr.SetOnMissing(missing, func(string) (*toolchain.Toolchain, error) { called = true; return tc, nil })
 	config.SetEntry(s.ctx.Config, "//dep", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: missing}})
-	if _, err := Inspect(s.ctx); err == nil || !strings.Contains(err.Error(), missing) {
+	if _, err := InspectWithOptions(s.ctx, InspectOptions{}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("missing package toolchain was not reported: %v", err)
 	}
 	if called {
@@ -88,7 +88,7 @@ func TestInspectWithOptionsSkipsUnresolvedPackages(t *testing.T) {
 	missing := "inspect-skip-" + storage.OwnerKey(s.ctx.Paths.ProjectDir)[:16]
 	config.SetEntry(s.ctx.Config, "//dep", &config.EntryConfig{Options: map[string]any{api.ToolchainOptionName: missing}})
 
-	if _, err := Inspect(s.ctx); err == nil || !strings.Contains(err.Error(), missing) {
+	if _, err := InspectWithOptions(s.ctx, InspectOptions{}); err == nil || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("strict inspection did not report the missing toolchain: %v", err)
 	}
 	inspection, err := InspectWithOptions(s.ctx, InspectOptions{SkipUnresolvedPackages: true})
@@ -141,7 +141,7 @@ func TestInspectRemoteTreeDirs(t *testing.T) {
 	s.ctx.DepGraph.Packages["//app"].Deps = []string{name}
 	s.globalFlagsHash = build.HashGlobalFlags([4][]string{})
 
-	inspection, err := Inspect(s.ctx)
+	inspection, err := InspectWithOptions(s.ctx, InspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,8 +149,8 @@ func TestInspectRemoteTreeDirs(t *testing.T) {
 	if dirs == nil {
 		t.Fatal("member directories were not inspected")
 	}
-	if dirs.SourceDir != memberDir {
-		t.Fatalf("member SourceDir = %s, want %s", dirs.SourceDir, memberDir)
+	if dirs.RecipeDir != memberDir {
+		t.Fatalf("member SourceDir = %s, want %s", dirs.RecipeDir, memberDir)
 	}
 	wantOut := s.ctx.sourceStore().OutputDir(name)
 	if !strings.HasPrefix(dirs.BuildDir, wantOut+string(filepath.Separator)) {
@@ -177,7 +177,7 @@ func TestInspectLocalGitWithoutMaterializedTree(t *testing.T) {
 	dep := s.ctx.DepGraph.Packages["//dep"]
 	dep.Pkg.SetGit("https://example.invalid/dep.git").AddVersion("1.0.0", "v1.0.0")
 
-	inspection, err := Inspect(s.ctx)
+	inspection, err := InspectWithOptions(s.ctx, InspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,8 +188,8 @@ func TestInspectLocalGitWithoutMaterializedTree(t *testing.T) {
 	if dirs.BuildDir != "" {
 		t.Fatalf("unmaterialized local git BuildDir = %q, want empty", dirs.BuildDir)
 	}
-	if dirs.SourceDir != dep.Source.Dir {
-		t.Fatalf("unmaterialized local git SourceDir = %q, want %q", dirs.SourceDir, dep.Source.Dir)
+	if dirs.RecipeDir != dep.Source.Dir {
+		t.Fatalf("unmaterialized local git SourceDir = %q, want %q", dirs.RecipeDir, dep.Source.Dir)
 	}
 	if _, err := os.Stat(filepath.Join(dep.Source.Dir, "src")); !os.IsNotExist(err) {
 		t.Fatalf("inspection touched the source tree: %v", err)
@@ -231,7 +231,7 @@ func TestInspectLocalGitWithMaterializedTree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	inspection, err := Inspect(s.ctx)
+	inspection, err := InspectWithOptions(s.ctx, InspectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestInspectFilterDepsAllowsNativeMemberWithoutRootPackage(t *testing.T) {
 	if !insp.needed[memberID] {
 		t.Fatal("native member was not marked needed")
 	}
-	if insp.pkgDirs[memberID] == nil || insp.pkgDirs[memberID].SourceDir != memberDir {
+	if insp.pkgDirs[memberID] == nil || insp.pkgDirs[memberID].RecipeDir != memberDir {
 		t.Fatalf("member dirs = %+v, want SourceDir %s", insp.pkgDirs[memberID], memberDir)
 	}
 }
@@ -383,7 +383,7 @@ func TestInspectFreezeDepsPreservesFirstClosure(t *testing.T) {
 }
 
 func TestInspectionPackageView(t *testing.T) {
-	dirs := &api.PkgDirs{SourceDir: "/src/app", BuildDir: "/src/app/build/key"}
+	dirs := &api.PkgDirs{RecipeDir: "/src/app", BuildDir: "/src/app/build/key"}
 	layout := &build.PackageLayout{Dirs: *dirs, BuildKey: "key", Ready: true}
 	tc := &toolchain.Toolchain{Name: "host"}
 	inspection := &Inspection{
@@ -517,17 +517,17 @@ func TestInspectFactsExposePackageDirAndSrcDir(t *testing.T) {
 		t.Fatal("missing facts for //app")
 	}
 	appDir := s.ctx.DepGraph.Packages["//app"].Source.Dir
-	if appFacts.PackageDir != appDir || appFacts.SrcDir != appDir {
-		t.Fatalf("//app dirs = (%q, %q), want (%q, %q)", appFacts.PackageDir, appFacts.SrcDir, appDir, appDir)
+	if appFacts.RecipeDir != appDir || appFacts.SourceDir != appDir {
+		t.Fatalf("//app dirs = (%q, %q), want (%q, %q)", appFacts.RecipeDir, appFacts.SourceDir, appDir, appDir)
 	}
 	lvglFacts, ok := inspection.Facts(name)
 	if !ok {
 		t.Fatalf("missing facts for %s", name)
 	}
-	if lvglFacts.PackageDir != pkgDir {
-		t.Fatalf("%s PackageDir = %q, want %q", name, lvglFacts.PackageDir, pkgDir)
+	if lvglFacts.RecipeDir != pkgDir {
+		t.Fatalf("%s RecipeDir = %q, want %q", name, lvglFacts.RecipeDir, pkgDir)
 	}
-	if lvglFacts.SrcDir != wantSrcDir {
-		t.Fatalf("%s SrcDir = %q, want %q", name, lvglFacts.SrcDir, wantSrcDir)
+	if lvglFacts.SourceDir != wantSrcDir {
+		t.Fatalf("%s SourceDir = %q, want %q", name, lvglFacts.SourceDir, wantSrcDir)
 	}
 }

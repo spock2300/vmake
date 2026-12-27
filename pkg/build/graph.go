@@ -179,7 +179,7 @@ func visibilityPathFor(pkgMeta map[string]PkgBuildMeta, pkg string) string {
 	if m, ok := pkgMeta[pkg]; ok && m.VisPath != "" {
 		return m.VisPath
 	}
-	return pkgvis.VisibilityPath(api.IsLocalPackageID(pkg), pkg, "", "")
+	return pkgvis.VisibilityPath(api.IsLocalPackageID(pkg), pkg)
 }
 
 func declaredTargetDeps(target *api.Target, meta PkgBuildMeta) []string {
@@ -564,7 +564,7 @@ func (b *graphBuilder) build() (*BuildGraph, error) {
 					b.addIssue(IssueKindMissingDependency, name, "", fmt.Sprintf("package %s requires unknown package %q", name, dep))
 					continue
 				}
-				b.addPkgEdge(name, resolved, "require", "OnRequire")
+				b.addPkgEdge(name, resolved, "require", "AddRequires")
 			}
 		}
 	}
@@ -980,7 +980,7 @@ func validatePackageGraph(
 		meta := pkgMeta[fromPkg]
 		for _, dep := range meta.Deps {
 			resolved := resolver.resolveDepPkgName(fromPkg, dep)
-			if err := addEdge(fromPkg, resolved, fmt.Sprintf("%s -> %s (OnRequire)", fromPkg, resolved)); err != nil {
+			if err := addEdge(fromPkg, resolved, fmt.Sprintf("%s -> %s (AddRequires)", fromPkg, resolved)); err != nil {
 				return err
 			}
 		}

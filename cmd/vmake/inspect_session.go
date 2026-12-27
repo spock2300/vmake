@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 
@@ -32,7 +31,6 @@ type inspectionRequest struct {
 	includeAll      bool
 	includeTargets  bool
 	auditBoundaries bool
-	configOnly      bool
 	staticReadiness bool
 	initializeRoot  bool
 	quietScripts    bool
@@ -160,7 +158,6 @@ func (app *cliApp) openInspection(req inspectionRequest) (*inspectionSession, *p
 			FilterDeps:         true,
 			Facts:              req.facts,
 			IncludeAll:         req.includeAll,
-			ConfigOnly:         req.configOnly,
 			ReadOnly:           readOnlyInspect,
 			StaticReadiness:    req.staticReadiness,
 			PluginFlagsUnknown: app.pluginFlagsUnknown,
@@ -232,21 +229,6 @@ func splitUnitQuery(raw string) (query, unitName string, err error) {
 		return "", "", err
 	}
 	return query, unitName, nil
-}
-
-func resolveUnitQuery(raw string, units []string) (query, unitQuery string, resolved []string, err error) {
-	query, unitQuery, err = splitUnitQuery(raw)
-	if err != nil {
-		return "", "", nil, err
-	}
-	resolved = append([]string(nil), units...)
-	if unitQuery != "" {
-		if len(resolved) > 0 && !slices.Contains(resolved, unitQuery) {
-			return "", "", nil, fmt.Errorf("query unit %q conflicts with --unit %s", unitQuery, strings.Join(resolved, ","))
-		}
-		resolved = []string{unitQuery}
-	}
-	return query, unitQuery, resolved, nil
 }
 
 // lockPolicyFor is the single construction of a command's lock policy: a

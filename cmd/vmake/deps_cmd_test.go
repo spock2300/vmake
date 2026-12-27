@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/lockfile"
 	"github.com/spock2300/vmake/pkg/pipeline"
@@ -414,7 +413,7 @@ func Main(p *api.Package) {
 	writeExtensionFile(t, filepath.Join(project, "configs", "default.json"), `{"version":"1","global":{"toolchain":"healthy","options":{"optimization":"2"}},"entries":{}}`)
 
 	mustRun("deps", "sync")
-	treeFile := filepath.Join(project, ".vmake_deps", "src", "local", build.MemberDir("foo"), "src", "noted.txt")
+	treeFile := filepath.Join(repo.NewSourceStore(filepath.Join(project, ".vmake_deps"), "").SourceDir("//foo"), "noted.txt")
 	if data, err := os.ReadFile(treeFile); err != nil || !strings.Contains(string(data), "patched-v1") {
 		t.Fatalf("initial sync did not apply patched-v1: %q, %v", data, err)
 	}

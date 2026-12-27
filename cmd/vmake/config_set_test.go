@@ -33,7 +33,7 @@ func TestApplyEphemeralOverrideRequiresCanonicalPackageID(t *testing.T) {
 		Resolver: r,
 		DepGraph: r.Graph(),
 	}
-	if err := pipeline.Configure(ctx); err != nil {
+	if err := pipeline.ApplyConfigured(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ctx.Workspace().ApplyEphemeralOverrides([]pipeline.EphemeralOverride{{Pkg: "kernel", Opt: "debug", Raw: "true"}}); err == nil {

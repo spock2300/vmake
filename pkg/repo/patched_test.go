@@ -25,8 +25,7 @@ func writePatchableSource(t *testing.T) string {
 func patchedPkgRef(t *testing.T, patches ...string) *api.Package {
 	t.Helper()
 	scriptDir := t.TempDir()
-	pkg := api.NewPackage()
-	api.BindSetPackageIdentity(pkg, "test", "patched", scriptDir)
+	pkg := api.BindNewTestPackage("test/patched", scriptDir)
 	for i, p := range patches {
 		content := patches[i]
 		if err := os.WriteFile(filepath.Join(scriptDir, p), []byte(content), 0644); err != nil {

@@ -289,22 +289,6 @@ func TestEnsureSourceOfflineReuseAfterCachePurge(t *testing.T) {
 	}
 }
 
-func TestCleanTreeRemovesTree(t *testing.T) {
-	requireGit(t)
-	src := writePatchableSource(t)
-	runGit(t, src, "tag", "v1.0.0")
-	m := NewSourceManager(t.TempDir(), t.TempDir())
-	if _, err := m.EnsureSource(SourceRequest{Key: "native/sample", URLs: []string{src}, Ref: "v1.0.0"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.CleanTree("native/sample"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(m.TreeDir("native/sample")); !os.IsNotExist(err) {
-		t.Fatalf("tree survived CleanTree: %v", err)
-	}
-}
-
 func TestSourceManagerRejectsInvalidSessionReuse(t *testing.T) {
 	requireGit(t)
 	cache := t.TempDir()
@@ -360,9 +344,6 @@ func TestEnsureSourceRejectsEscapingKey(t *testing.T) {
 	for _, key := range []string{"../evil", "/abs", "a/../..", ""} {
 		if _, err := m.EnsureSource(SourceRequest{Key: key, URLs: []string{"/nonexistent"}}); err == nil {
 			t.Errorf("EnsureSource(%q) accepted an escaping key", key)
-		}
-		if err := m.CleanTree(key); err == nil {
-			t.Errorf("CleanTree(%q) accepted an escaping key", key)
 		}
 	}
 }

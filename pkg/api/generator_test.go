@@ -120,9 +120,8 @@ func TestMultipleOnBuildCallbacksKeepEveryGenerator(t *testing.T) {
 	}
 	ctx := res.Ctx
 
-	files := ctx.hostGeneratedFiles()
-	if len(files) != 2 {
-		t.Fatalf("generators = %v, want both callbacks' files", files)
+	if len(ctx.generators) != 2 {
+		t.Fatalf("generators = %d, want 2", len(ctx.generators))
 	}
 	if items := BindBuildContextInstallItems(ctx); len(items) != 1 || items[0].Dest != "share/second.txt" {
 		t.Fatalf("install items = %+v, want [share/second.txt]", items)

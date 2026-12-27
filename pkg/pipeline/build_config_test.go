@@ -182,7 +182,7 @@ func setupKConfigTest(t *testing.T, dir string) (*RuntimeContext, map[string]*ap
 	r.Graph().Packages["p"] = &resolver.PackageNode{ID: "p"}
 
 	ctx := &RuntimeContext{Resolver: r, Config: emptyConfig(), staticFacts: &staticPackageFacts{kconfigs: map[string][]*api.KConfigEntry{}}}
-	pkgDirs := map[string]*api.PkgDirs{"p": {SourceDir: dir}}
+	pkgDirs := map[string]*api.PkgDirs{"p": {RecipeDir: dir}}
 	needed := map[string]bool{"p": true}
 	return ctx, pkgDirs, needed
 }
@@ -344,7 +344,7 @@ func TestResolveWithDefault(t *testing.T) {
 func TestMakeLocalPkgDirsLayout(t *testing.T) {
 	layout, err := layoutFor(layoutInput{
 		Local:     true,
-		SourceDir: "/script",
+		RecipeDir: "/script",
 		CCKey:     "/usr/bin/gcc@13",
 		AxesKey:   "opt=0;dbg=on;assert=on",
 		Options:   map[string]any{"x": 1},
@@ -355,11 +355,11 @@ func TestMakeLocalPkgDirsLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	dirs := &layout.Dirs
-	if dirs.SourceDir != "/script" {
-		t.Errorf("SourceDir = %q", dirs.SourceDir)
+	if dirs.RecipeDir != "/script" {
+		t.Errorf("SourceDir = %q", dirs.RecipeDir)
 	}
-	if dirs.InstallDir != "" {
-		t.Errorf("local pkgs should not have InstallDir, got %q", dirs.InstallDir)
+	if dirs.StagingDir != "" {
+		t.Errorf("local pkgs should not have InstallDir, got %q", dirs.StagingDir)
 	}
 	if !stringsContains(dirs.BuildDir, filepath.FromSlash("/script/build/")) {
 		t.Errorf("BuildDir should be under /script/build/: got %q", dirs.BuildDir)
@@ -369,7 +369,7 @@ func TestMakeLocalPkgDirsLayout(t *testing.T) {
 func TestMakeRemotePkgDirsLayout(t *testing.T) {
 	material := LayoutFacts{Version: "1.0.0", Commit: "c0ffee", FlagsHash: "gh"}
 	layout, err := layoutFor(layoutInput{
-		SourceDir:  filepath.Join("/vd", "src"),
+		RecipeDir:  filepath.Join("/vd", "src"),
 		OutputBase: filepath.Join("/vd", "out"),
 		CCKey:      "/usr/bin/gcc@13",
 		AxesKey:    "opt=2;dbg=off;assert=off",
@@ -381,20 +381,20 @@ func TestMakeRemotePkgDirsLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	dirs := &layout.Dirs
-	if want := filepath.Join("/vd", "src"); dirs.SourceDir != want {
-		t.Errorf("SourceDir = %q, want %q", dirs.SourceDir, want)
+	if want := filepath.Join("/vd", "src"); dirs.RecipeDir != want {
+		t.Errorf("SourceDir = %q, want %q", dirs.RecipeDir, want)
 	}
 	if !stringsContains(dirs.BuildDir, filepath.FromSlash("/vd/out/")) {
 		t.Errorf("BuildDir should be under /vd/out/: got %q", dirs.BuildDir)
 	}
-	if !stringsContains(dirs.InstallDir, filepath.FromSlash("/vd/out/")) {
-		t.Errorf("InstallDir should be under /vd/out/: got %q", dirs.InstallDir)
+	if !stringsContains(dirs.StagingDir, filepath.FromSlash("/vd/out/")) {
+		t.Errorf("InstallDir should be under /vd/out/: got %q", dirs.StagingDir)
 	}
-	if dirs.InstallDir == "" {
+	if dirs.StagingDir == "" {
 		t.Error("remote pkg should have InstallDir")
 	}
 	member, err := layoutFor(layoutInput{
-		SourceDir:  filepath.Join("/vd", "src", "nested", "member"),
+		RecipeDir:  filepath.Join("/vd", "src", "nested", "member"),
 		OutputBase: filepath.Join("/vd", "out", "nested-member"),
 		CCKey:      "/usr/bin/gcc@13",
 		AxesKey:    "opt=2;dbg=off;assert=off",
@@ -405,8 +405,8 @@ func TestMakeRemotePkgDirsLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join("/vd", "src", "nested", "member"); member.Dirs.SourceDir != want {
-		t.Errorf("member SourceDir = %q, want %q", member.Dirs.SourceDir, want)
+	if want := filepath.Join("/vd", "src", "nested", "member"); member.Dirs.RecipeDir != want {
+		t.Errorf("member SourceDir = %q, want %q", member.Dirs.RecipeDir, want)
 	}
 }
 

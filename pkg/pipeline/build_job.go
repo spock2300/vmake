@@ -16,7 +16,7 @@ func packageSourceDirs(ctx *RuntimeContext) map[string]*api.PkgDirs {
 		if node == nil || node.Source == nil {
 			continue
 		}
-		dirs[name] = &api.PkgDirs{SourceDir: node.Source.Dir}
+		dirs[name] = &api.PkgDirs{RecipeDir: node.Source.Dir}
 	}
 	return dirs
 }
@@ -57,7 +57,7 @@ func buildEnvironment(rc *runContext, src *sourceStage, decl *declareStage) *bui
 		spec := build.PackageSpec{
 			Layout:                  src.layouts[name],
 			BuildCtx:                decl.buildCtxs[name],
-			SrcCodeDir:              src.srcCodeDirs[name],
+			SourceDir:               src.sourceDirs[name],
 			WorkspaceDir:            wsDirs[name],
 			Toolchain:               toolchains[name],
 			Host:                    isHostPackage(rc.ctx, name),

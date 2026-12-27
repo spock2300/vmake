@@ -14,7 +14,7 @@ func TestTargetReferenceResolverRecordsCrossUnitOnlyOnSuccess(t *testing.T) {
 	targetCtx := api.NewBuildContext("//lib", nil)
 	fw := targetCtx.Target("fw").SetKind(api.TargetBinary)
 	upDir := filepath.Join(root, "up")
-	upDirs := &api.PkgDirs{SourceDir: upDir, BuildDir: filepath.Join(upDir, "build")}
+	upDirs := &api.PkgDirs{RecipeDir: upDir, BuildDir: filepath.Join(upDir, "build")}
 	ctx := &RuntimeContext{
 		DepGraph: &resolver.Graph{Packages: map[string]*resolver.PackageNode{
 			"//app": {ID: "//app"},
@@ -90,7 +90,7 @@ func TestTargetReferenceResolverDeclarationVsStrictIntra(t *testing.T) {
 	}
 	input.Mode = targetRefStrict
 	input.RawRef = ":app"
-	input.PkgDirs = func(string) *api.PkgDirs { return &api.PkgDirs{SourceDir: t.TempDir(), BuildDir: t.TempDir()} }
+	input.PkgDirs = func(string) *api.PkgDirs { return &api.PkgDirs{RecipeDir: t.TempDir(), BuildDir: t.TempDir()} }
 	input.TargetOS = func(string) string { return "linux" }
 	res, err = resolveTargetReference(input)
 	if err != nil || res.OutputPath == "" {

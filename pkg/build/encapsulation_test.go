@@ -15,7 +15,7 @@ import (
 )
 
 func regTarget(name string, kind api.TargetKind) *api.Target {
-	return api.NewTargetRegistry().Target(name).SetKind(kind)
+	return api.BindNewTestTarget(name).SetKind(kind)
 }
 
 func TestADR0011PureCoreGraphClosureAndSurfaces(t *testing.T) {
@@ -409,8 +409,8 @@ func TestColdTreeAddFilesTargetOutputSameVsCrossPackage(t *testing.T) {
 		"//other": {Container: "//", VisPath: "@local/other"},
 	}
 	specs := map[string]PackageSpec{
-		"//app":   {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: filepath.Join(root, "app")}}},
-		"//other": {Info: &PkgInfo{PkgDirs: api.PkgDirs{SourceDir: filepath.Join(root, "other")}}},
+		"//app":   {Info: &PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: filepath.Join(root, "app")}}},
+		"//other": {Info: &PkgInfo{PkgDirs: api.PkgDirs{RecipeDir: filepath.Join(root, "other")}}},
 	}
 
 	gOk := AuditBuildGraph(targets, meta)
@@ -492,7 +492,7 @@ func TestEndToEndObjectCompositionKeepSymbolsAndPrivateDeps(t *testing.T) {
 	pkgs := make(map[string]*api.Package, len(pkgDirs))
 	tcs := make(map[string]*toolchain.Toolchain, len(pkgDirs))
 	for name, dir := range pkgDirs {
-		dirs[name] = &api.PkgDirs{SourceDir: dir, BuildDir: filepath.Join(dir, "build")}
+		dirs[name] = &api.PkgDirs{RecipeDir: dir, BuildDir: filepath.Join(dir, "build")}
 		pkgs[name] = api.BindNewTestPackage(name, "")
 		tcs[name] = tc
 	}

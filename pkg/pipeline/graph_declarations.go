@@ -53,18 +53,9 @@ func auditBoundaries(ctx *RuntimeContext, in *Inspection, graph *UnifiedGraph, r
 	return build.CheckExistingBuildBoundaries(graph.buildGraph, auditPackageSpecs(ctx, in.layouts), rootDir)
 }
 
-func (d *declarationSet) addIssue(issue GraphIssue) {
-	d.facts.Issues = append(d.facts.Issues, issue)
-}
-
 func (d *declarationSet) declaredTarget(pkgName, targetName string) *api.Target {
 	if targets := d.targets[pkgName]; targets != nil {
 		return targets[targetName]
 	}
 	return nil
-}
-
-func (d *declarationSet) hasDeclaredPackage(pkgName string) bool {
-	_, ok := d.targets[pkgName]
-	return ok
 }

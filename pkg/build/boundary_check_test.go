@@ -74,7 +74,7 @@ func makeTestSchedulerForRoot(
 			BuildKey: "k1",
 			Ready:    true,
 			Dirs: api.PkgDirs{
-				SourceDir: dir,
+				RecipeDir: dir,
 				BuildDir:  filepath.Join(dir, "build"),
 			},
 		}
@@ -114,13 +114,13 @@ func TestHeaderBoundaryUndeclaredAndPrivateHeaders(t *testing.T) {
 	}
 
 	makeLibTarget := func() *api.Target {
-		return api.NewTargetRegistry().Target("lib").
+		return api.BindNewTestTarget("lib").
 			SetKind(api.TargetStatic).
 			AddFiles("src/lib.c").
 			AddPublicIncludes("include", "../shared_inc")
 	}
 
-	undeclApp := api.NewTargetRegistry().Target("app").
+	undeclApp := api.BindNewTestTarget("app").
 		SetKind(api.TargetBinary).
 		AddFiles("src/undecl.c")
 	s1 := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
@@ -135,7 +135,7 @@ func TestHeaderBoundaryUndeclaredAndPrivateHeaders(t *testing.T) {
 		t.Fatalf("expected second run to fail without caching invalid compile, got %v", err2)
 	}
 
-	privApp := api.NewTargetRegistry().Target("app").
+	privApp := api.BindNewTestTarget("app").
 		SetKind(api.TargetBinary).
 		AddFiles("src/priv_inc.c").
 		AddDeps("//lib:lib")
@@ -148,7 +148,7 @@ func TestHeaderBoundaryUndeclaredAndPrivateHeaders(t *testing.T) {
 		t.Fatalf("expected private header inclusion error, got %v", err)
 	}
 
-	validApp := api.NewTargetRegistry().Target("app").
+	validApp := api.BindNewTestTarget("app").
 		SetKind(api.TargetBinary).
 		AddFiles("src/valid.c").
 		AddDeps("//lib:lib")
@@ -180,11 +180,11 @@ func TestHeaderBoundaryUpToDateCacheCatchesRemovedDep(t *testing.T) {
 	}
 
 	makeTargetsWithDep := func(withDep bool) map[string]map[string]*api.Target {
-		libT := api.NewTargetRegistry().Target("lib").
+		libT := api.BindNewTestTarget("lib").
 			SetKind(api.TargetStatic).
 			AddFiles("src/lib.c").
 			AddPublicIncludes(libInc)
-		appT := api.NewTargetRegistry().Target("app").
+		appT := api.BindNewTestTarget("app").
 			SetKind(api.TargetBinary).
 			AddFiles("src/main.c").
 			AddIncludes(libInc)
@@ -230,7 +230,7 @@ func TestHeaderBoundaryTargetlessUmbrellaAncestorVsTargetAncestor(t *testing.T) 
 
 	sTargetless := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"//lib": {
-			"utils": api.NewTargetRegistry().Target("utils").
+			"utils": api.BindNewTestTarget("utils").
 				SetKind(api.TargetStatic).
 				AddFiles("ok.c").
 				AddPublicIncludes("../include"),
@@ -242,13 +242,13 @@ func TestHeaderBoundaryTargetlessUmbrellaAncestorVsTargetAncestor(t *testing.T) 
 
 	sWithRootTarget := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"//": {
-			"app": api.NewTargetRegistry().Target("app").
+			"app": api.BindNewTestTarget("app").
 				SetKind(api.TargetBinary).
 				AddFiles("main.c").
 				AddDeps("//lib:utils"),
 		},
 		"//lib": {
-			"utils": api.NewTargetRegistry().Target("utils").
+			"utils": api.BindNewTestTarget("utils").
 				SetKind(api.TargetStatic).
 				AddFiles("bad.c"),
 		},
@@ -270,9 +270,9 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 
 	tc, tools := hostTestTools(t)
 
-	depT := api.NewTargetRegistry().Target("dep").SetKind(api.TargetStatic).AddFiles("dep.c")
+	depT := api.BindNewTestTarget("dep").SetKind(api.TargetStatic).AddFiles("dep.c")
 	depT.AddPublicIncludes("")
-	appEmptyT := api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//dep:dep")
+	appEmptyT := api.BindNewTestTarget("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//dep:dep")
 	g1, err := NewBuildGraph(map[string]map[string]*api.Target{
 		"//dep":       {"dep": depT},
 		"//app_empty": {"app": appEmptyT},
@@ -288,8 +288,8 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 		Toolchain: tc,
 		Platform:  api.Platform{OS: runtime.GOOS},
 		Packages: map[string]PackageSpec{
-			"//dep":       {Layout: &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "dep"), BuildDir: filepath.Join(root, "dep", "build")}}},
-			"//app_empty": {Layout: &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "app_empty"), BuildDir: filepath.Join(root, "app_empty", "build")}}},
+			"//dep":       {Layout: &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{RecipeDir: filepath.Join(root, "dep"), BuildDir: filepath.Join(root, "dep", "build")}}},
+			"//app_empty": {Layout: &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{RecipeDir: filepath.Join(root, "app_empty"), BuildDir: filepath.Join(root, "app_empty", "build")}}},
 		},
 		Tools:      tools,
 		RootDir:    root,
@@ -299,7 +299,7 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 		t.Fatalf("empty PublicIncludes must not disable header checks, got: %v", err)
 	}
 
-	appWsT := api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddFiles("main.c")
+	appWsT := api.BindNewTestTarget("app").SetKind(api.TargetBinary).AddFiles("main.c")
 	g2, err := NewBuildGraph(map[string]map[string]*api.Target{
 		"app_ws": {"app": appWsT},
 	}, map[string]PkgBuildMeta{
@@ -314,7 +314,7 @@ func TestHeaderBoundaryEmptyPublicIncludeAndUnneededWorkspacePkg(t *testing.T) {
 		Platform:  api.Platform{OS: runtime.GOOS},
 		Packages: map[string]PackageSpec{
 			"app_ws": {
-				Layout:       &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{SourceDir: filepath.Join(root, "app_ws"), BuildDir: filepath.Join(root, "app_ws", "build")}},
+				Layout:       &PackageLayout{BuildKey: "k1", Ready: true, Dirs: api.PkgDirs{RecipeDir: filepath.Join(root, "app_ws"), BuildDir: filepath.Join(root, "app_ws", "build")}},
 				WorkspaceDir: filepath.Join(root, "app_ws"),
 			},
 			"secret": {
@@ -356,7 +356,7 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 	}
 
 	parentT := func() *api.Target {
-		return api.NewTargetRegistry().Target("parent").
+		return api.BindNewTestTarget("parent").
 			SetKind(api.TargetStatic).
 			AddFiles("parent.c").
 			AddPublicIncludes("include")
@@ -371,7 +371,7 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 		{
 			name: "cross-package-prebuilt",
 			pkg:  "//parent/child",
-			target: api.NewTargetRegistry().Target("child").
+			target: api.BindNewTestTarget("child").
 				SetKind(api.TargetStatic).
 				SetPrebuilt("../lib/libblob.a").
 				AddDeps("//parent:parent"),
@@ -380,7 +380,7 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 		{
 			name: "private-dir-include",
 			pkg:  "//parent/child",
-			target: api.NewTargetRegistry().Target("child").
+			target: api.BindNewTestTarget("child").
 				SetKind(api.TargetStatic).
 				AddFiles("child.c").
 				AddIncludes("../vendor").
@@ -390,7 +390,7 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 		{
 			name: "relative-parent-public-include",
 			pkg:  "//parent/child",
-			target: api.NewTargetRegistry().Target("child").
+			target: api.BindNewTestTarget("child").
 				SetKind(api.TargetStatic).
 				AddFiles("child.c").
 				AddIncludes("../include").
@@ -400,7 +400,7 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 		{
 			name: "cross-package-relative-input",
 			pkg:  "//consumer",
-			target: api.NewTargetRegistry().Target("gen").
+			target: api.BindNewTestTarget("gen").
 				SetKind(api.TargetVoid).
 				AddInputs("../sibling/conf.h").
 				AddOutputs("$builddir/out.bin"),
@@ -412,7 +412,7 @@ func TestTargetDeclaredPathsAndColdBoundaryCheck(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tMap := map[string]map[string]*api.Target{
 				"//parent":  {"parent": parentT()},
-				"//sibling": {"sibling": api.NewTargetRegistry().Target("sibling").SetKind(api.TargetVoid)},
+				"//sibling": {"sibling": api.BindNewTestTarget("sibling").SetKind(api.TargetVoid)},
 				tc.pkg:      {tc.target.Name(): tc.target},
 			}
 			graph, err := NewBuildGraph(tMap, pkgMeta)
@@ -454,12 +454,12 @@ func TestManagedDepsDirDoesNotFallBackToRootOwner(t *testing.T) {
 
 	s := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"ws": {
-			"root_app": api.NewTargetRegistry().Target("root_app").
+			"root_app": api.BindNewTestTarget("root_app").
 				SetKind(api.TargetBinary).
 				AddFiles("root_main.c"),
 		},
 		"sub": {
-			"sub_app": api.NewTargetRegistry().Target("sub_app").
+			"sub_app": api.BindNewTestTarget("sub_app").
 				SetKind(api.TargetBinary).
 				AddFiles("sub.c").
 				AddCFlags("-I" + filepath.Dir(unmanagedHdr)),
@@ -506,26 +506,26 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 	makeBase := func() map[string]map[string]*api.Target {
 		return map[string]map[string]*api.Target{
 			"//leaf": {
-				"leaf": api.NewTargetRegistry().Target("leaf").
+				"leaf": api.BindNewTestTarget("leaf").
 					SetKind(api.TargetStatic).
 					AddFiles("leaf.c").
 					AddPublicIncludes("include"),
 			},
 			"//libc_pkg": {
-				"c": api.NewTargetRegistry().Target("c").
+				"c": api.BindNewTestTarget("c").
 					SetKind(api.TargetStatic).
 					AddFiles("libc.c").
 					AddPublicIncludes("include"),
 			},
 			"//mid": {
-				"mid": api.NewTargetRegistry().Target("mid").
+				"mid": api.BindNewTestTarget("mid").
 					SetKind(api.TargetStatic).
 					AddFiles("mid.c").
 					AddPublicIncludes("include").
 					AddDeps("//leaf:leaf", "//libc_pkg:c"),
 			},
 			"//umbrella": {
-				"umbrella": api.NewTargetRegistry().Target("umbrella").
+				"umbrella": api.BindNewTestTarget("umbrella").
 					SetKind(api.TargetVoid).
 					UseRequires(),
 			},
@@ -534,7 +534,7 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 
 	tOk := makeBase()
 	tOk["//app_ok"] = map[string]*api.Target{
-		"app": api.NewTargetRegistry().Target("app").
+		"app": api.BindNewTestTarget("app").
 			SetKind(api.TargetBinary).
 			AddFiles("main.c").
 			AddDeps("//mid:mid"),
@@ -545,7 +545,7 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 
 	tBad := makeBase()
 	tBad["//app_bad"] = map[string]*api.Target{
-		"app": api.NewTargetRegistry().Target("app").
+		"app": api.BindNewTestTarget("app").
 			SetKind(api.TargetBinary).
 			AddFiles("main.c").
 			AddDeps("//mid:mid"),
@@ -571,7 +571,7 @@ func TestDirectIncludeTransitivePiggybackAndUmbrella(t *testing.T) {
 
 	tUmb := makeBase()
 	tUmb["//app_umb"] = map[string]*api.Target{
-		"app": api.NewTargetRegistry().Target("app").
+		"app": api.BindNewTestTarget("app").
 			SetKind(api.TargetBinary).
 			AddFiles("main.c").
 			AddDeps("//umbrella:*"),
@@ -612,19 +612,19 @@ func TestLinkedRemoteHeaderBoundariesAndContractLinkage(t *testing.T) {
 	}
 
 	sContract := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
-		"sdk/uniface": {"uniface": api.NewTargetRegistry().Target("uniface").SetKind(api.TargetVoid).AddPublicIncludes("include")},
-		"sdk/boot":    {"boot": api.NewTargetRegistry().Target("boot").SetKind(api.TargetStatic).AddFiles("boot.c").AddDeps("sdk/uniface:uniface")},
-		"app":         {"app": api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("sdk/boot:boot")},
+		"sdk/uniface": {"uniface": api.BindNewTestTarget("uniface").SetKind(api.TargetVoid).AddPublicIncludes("include")},
+		"sdk/boot":    {"boot": api.BindNewTestTarget("boot").SetKind(api.TargetStatic).AddFiles("boot.c").AddDeps("sdk/uniface:uniface")},
+		"app":         {"app": api.BindNewTestTarget("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("sdk/boot:boot")},
 	}, pkgMeta, pkgDirs)
 	if err := sContract.BuildAll(); err != nil {
 		t.Fatalf("expected C contract header + link-time provider to succeed naturally, got %v", err)
 	}
 
 	sLinkedTrans := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
-		"sdk/core":       {"core": api.NewTargetRegistry().Target("core").SetKind(api.TargetStatic).AddFiles("core.c").AddPublicIncludes("include")},
-		"sdk/mid":        {"mid": api.NewTargetRegistry().Target("mid").SetKind(api.TargetStatic).AddFiles("mid.c").AddPublicIncludes("include").AddDeps("sdk/core:core")},
-		"sdk/boot_trans": {"boot": api.NewTargetRegistry().Target("boot").SetKind(api.TargetStatic).AddFiles("boot.c").AddDeps("sdk/mid:mid")},
-		"app":            {"app": api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("sdk/boot_trans:boot")},
+		"sdk/core":       {"core": api.BindNewTestTarget("core").SetKind(api.TargetStatic).AddFiles("core.c").AddPublicIncludes("include")},
+		"sdk/mid":        {"mid": api.BindNewTestTarget("mid").SetKind(api.TargetStatic).AddFiles("mid.c").AddPublicIncludes("include").AddDeps("sdk/core:core")},
+		"sdk/boot_trans": {"boot": api.BindNewTestTarget("boot").SetKind(api.TargetStatic).AddFiles("boot.c").AddDeps("sdk/mid:mid")},
+		"app":            {"app": api.BindNewTestTarget("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("sdk/boot_trans:boot")},
 	}, pkgMeta, pkgDirs)
 	if err := sLinkedTrans.BuildAll(); err == nil || !strings.Contains(err.Error(), "transitive header inclusion") {
 		t.Fatalf("expected linked remote package to enforce direct header boundaries, got %v", err)
@@ -651,9 +651,9 @@ func TestInactiveIfdefIncludeDoesNotTriggerFalseTransitiveError(t *testing.T) {
 		"//app":  {Container: "//", Deps: []string{"//mid"}, VisPath: "@local/app"},
 	}
 	s := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
-		"//leaf": {"leaf": api.NewTargetRegistry().Target("leaf").SetKind(api.TargetStatic).AddFiles("leaf.c").AddPublicIncludes("include")},
-		"//mid":  {"mid": api.NewTargetRegistry().Target("mid").SetKind(api.TargetStatic).AddFiles("mid.c").AddPublicIncludes("include").AddDeps("//leaf:leaf")},
-		"//app":  {"app": api.NewTargetRegistry().Target("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//mid:mid")},
+		"//leaf": {"leaf": api.BindNewTestTarget("leaf").SetKind(api.TargetStatic).AddFiles("leaf.c").AddPublicIncludes("include")},
+		"//mid":  {"mid": api.BindNewTestTarget("mid").SetKind(api.TargetStatic).AddFiles("mid.c").AddPublicIncludes("include").AddDeps("//leaf:leaf")},
+		"//app":  {"app": api.BindNewTestTarget("app").SetKind(api.TargetBinary).AddFiles("main.c").AddDeps("//mid:mid")},
 	}, pkgMeta, pkgDirs)
 	if err := s.BuildAll(); err != nil {
 		t.Fatalf("inactive #if 0 include triggered false transitive error: %v", err)
@@ -711,18 +711,18 @@ func TestColdStaticScanCatchesUndeclaredAndPrivateRelativeIncludes(t *testing.T)
 
 	graph, err := NewBuildGraph(map[string]map[string]*api.Target{
 		"//lib": {
-			"lib": api.NewTargetRegistry().Target("lib").
+			"lib": api.BindNewTestTarget("lib").
 				SetKind(api.TargetStatic).
 				AddFiles("src/lib.c").
 				AddPublicIncludes("include"),
 		},
 		"//app_undecl": {
-			"app": api.NewTargetRegistry().Target("app").
+			"app": api.BindNewTestTarget("app").
 				SetKind(api.TargetBinary).
 				AddFiles("main.c"),
 		},
 		"//app_priv": {
-			"app": api.NewTargetRegistry().Target("app").
+			"app": api.BindNewTestTarget("app").
 				SetKind(api.TargetBinary).
 				AddFiles("main.c").
 				AddDeps("//lib:lib"),
@@ -770,13 +770,13 @@ func TestHeaderBoundarySymlinkedPrivateHeaderRejected(t *testing.T) {
 
 	s := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"//lib": {
-			"lib": api.NewTargetRegistry().Target("lib").
+			"lib": api.BindNewTestTarget("lib").
 				SetKind(api.TargetStatic).
 				AddFiles("src/lib.c").
 				AddPublicIncludes("include"),
 		},
 		"//app": {
-			"app": api.NewTargetRegistry().Target("app").
+			"app": api.BindNewTestTarget("app").
 				SetKind(api.TargetBinary).
 				AddFiles("src/main.c").
 				AddDeps("//lib:lib"),
@@ -809,7 +809,7 @@ func TestHeaderBoundaryPublicIncludeRuleWhitelist(t *testing.T) {
 	}
 
 	makeLib := func() *api.Target {
-		return api.NewTargetRegistry().Target("lib").
+		return api.BindNewTestTarget("lib").
 			SetKind(api.TargetStatic).
 			AddFiles("src/lib.c").
 			AddPublicIncludeFiles("include", "pub_*.h")
@@ -818,7 +818,7 @@ func TestHeaderBoundaryPublicIncludeRuleWhitelist(t *testing.T) {
 	sOk := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"//lib": {"lib": makeLib()},
 		"//app_ok": {
-			"app": api.NewTargetRegistry().Target("app").
+			"app": api.BindNewTestTarget("app").
 				SetKind(api.TargetBinary).
 				AddFiles("main.c").
 				AddDeps("//lib:lib"),
@@ -831,7 +831,7 @@ func TestHeaderBoundaryPublicIncludeRuleWhitelist(t *testing.T) {
 	sBad := makeTestSchedulerForRoot(t, root, map[string]map[string]*api.Target{
 		"//lib": {"lib": makeLib()},
 		"//app_bad": {
-			"app": api.NewTargetRegistry().Target("app").
+			"app": api.BindNewTestTarget("app").
 				SetKind(api.TargetBinary).
 				AddFiles("main.c").
 				AddDeps("//lib:lib"),

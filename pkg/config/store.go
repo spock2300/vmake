@@ -19,7 +19,6 @@ type ConfigFile struct {
 	Version       string                  `json:"version"`
 	Description   string                  `json:"description,omitempty"`
 	Extends       string                  `json:"extends,omitempty"`
-	Root          string                  `json:"root,omitempty"`
 	Roots         []string                `json:"roots,omitempty"`
 	Global        *GlobalConfig           `json:"global,omitempty"`
 	Entries       map[string]*EntryConfig `json:"entries"`
@@ -28,11 +27,8 @@ type ConfigFile struct {
 	ClearedFields map[string]bool         `json:"-"`
 }
 
-func collectRootOverrides(root string, roots []string) []string {
+func collectRootOverrides(roots []string) []string {
 	var out []string
-	if r := strings.TrimSpace(root); r != "" {
-		out = append(out, r)
-	}
 	for _, raw := range roots {
 		if r := strings.TrimSpace(raw); r != "" && !slices.Contains(out, r) {
 			out = append(out, r)
@@ -56,7 +52,7 @@ func (cfg *ConfigFile) RootOverrides() []string {
 	if cfg == nil {
 		return nil
 	}
-	return collectRootOverrides(cfg.Root, cfg.Roots)
+	return collectRootOverrides(cfg.Roots)
 }
 
 type GlobalConfig struct {
@@ -81,10 +77,6 @@ func (g *GlobalConfig) IsEmpty() bool {
 	}
 	return g.Toolchain == "" && len(g.Options) == 0 && len(g.ClearedFields) == 0
 }
-
-// removedModeField is the removed global.mode key. Configuration files that still
-// carry it fail to load with a migration hint instead of silently ignoring it.
-const removedModeField = "mode"
 
 func unmarshalRawObject(data []byte) (map[string]json.RawMessage, error) {
 	var rawMap map[string]json.RawMessage
@@ -164,11 +156,6 @@ func (g *GlobalConfig) UnmarshalJSON(data []byte) error {
 	if err != nil || rawMap == nil {
 		return err
 	}
-	if rawMode, ok := rawMap[removedModeField]; ok && !isJSONNull(rawMode) {
-		return fmt.Errorf("global.%s was removed; set global.options.%s (0-3, s), %s (on/off) and %s (on/off) instead",
-			removedModeField, api.OptimizationOptionName, api.DebugInfoOptionName, api.AssertionsOptionName)
-	}
-	delete(rawMap, removedModeField)
 	if err := rejectUnknownFields(rawMap, "unknown field %q in global configuration", "toolchain", "options"); err != nil {
 		return err
 	}
@@ -274,7 +261,7 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 		return fmt.Errorf("invalid null config content")
 	}
 
-	fields := []string{"version", "description", "extends", "root", "roots", "global", "entries"}
+	fields := []string{"version", "description", "extends", "roots", "global", "entries"}
 	if _, multi := rawMap["units"]; multi {
 		if err := rejectUnknownFields(rawMap, "unknown top-level field %q in multi-unit configuration", append(fields, "units")...); err != nil {
 			return err
@@ -306,9 +293,6 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 				return fmt.Errorf("%s: %w", f.key, err)
 			}
 		}
-	}
-	if err := unmarshalClearable(rawMap, &cfg.ClearedFields, "root", "root", &cfg.Root); err != nil {
-		return err
 	}
 	if err := unmarshalClearable(rawMap, &cfg.ClearedFields, "roots", "roots", &cfg.Roots); err != nil {
 		return err
@@ -347,8 +331,8 @@ func (cfg *ConfigFile) UnmarshalJSON(data []byte) error {
 			}
 			cfg.Units[name] = &u
 		}
-		if cfg.Root != "" || len(cfg.Roots) > 0 || cfg.ClearedFields["root"] || cfg.ClearedFields["roots"] {
-			return fmt.Errorf("multi-unit configuration must not declare top-level root or roots")
+		if len(cfg.Roots) > 0 || cfg.ClearedFields["roots"] {
+			return fmt.Errorf("multi-unit configuration must not declare top-level roots")
 		}
 		if _, hasGlobal := rawMap["global"]; hasGlobal {
 			return fmt.Errorf("multi-unit configuration must not declare top-level global; declare it inside each unit or use extends")
@@ -370,7 +354,6 @@ func (cfg *ConfigFile) MarshalJSON() ([]byte, error) {
 			Version     string                  `json:"version"`
 			Description string                  `json:"description,omitempty"`
 			Extends     string                  `json:"extends,omitempty"`
-			Root        string                  `json:"root,omitempty"`
 			Roots       []string                `json:"roots,omitempty"`
 			Global      *GlobalConfig           `json:"global,omitempty"`
 			Entries     map[string]*EntryConfig `json:"entries"`
@@ -379,7 +362,6 @@ func (cfg *ConfigFile) MarshalJSON() ([]byte, error) {
 			Version:     cfg.Version,
 			Description: cfg.Description,
 			Extends:     cfg.Extends,
-			Root:        cfg.Root,
 			Roots:       cfg.Roots,
 			Global:      cfg.Global,
 			Entries:     cfg.Entries,
@@ -396,7 +378,6 @@ func (cfg *ConfigFile) MarshalJSON() ([]byte, error) {
 	if cfg.Extends != "" {
 		m["extends"] = cfg.Extends
 	}
-	putClearable(m, cfg.ClearedFields, "root", cfg.Root != "", cfg.Root)
 	putClearable(m, cfg.ClearedFields, "roots", len(cfg.Roots) > 0, cfg.Roots)
 	putClearable(m, cfg.ClearedFields, "global", cfg.Global != nil && !cfg.Global.IsEmpty(), cfg.Global)
 	entries := cfg.Entries
@@ -651,14 +632,6 @@ func (c *ConfigFile) SetOption(pkg, name string, val any) {
 	c.SetUnitOption("", pkg, name, val)
 }
 
-func (c *ConfigFile) UnsetOption(pkg, name string) bool {
-	s, ok := c.optionScope("", false)
-	if !ok {
-		return false
-	}
-	return s.unset(pkg, name, false)
-}
-
 func (c *ConfigFile) HasExplicitOption(pkg, name string) bool {
 	s, ok := c.optionScope("", false)
 	if !ok {
@@ -666,28 +639,6 @@ func (c *ConfigFile) HasExplicitOption(pkg, name string) bool {
 	}
 	_, explicit, _ := s.keyState(pkg, name)
 	return explicit
-}
-
-func ParseSetFlag(flag string) (pkgName, optName, rawVal string, err error) {
-	unitName, pkg, opt, raw, err := ParseUnitSetFlag(flag)
-	if err != nil {
-		return "", "", "", err
-	}
-	if unitName != "" {
-		return "", "", "", fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", unitName)
-	}
-	return pkg, opt, raw, nil
-}
-
-func ParseUnsetFlag(flag string) (pkgName, optName string, err error) {
-	unitName, pkg, opt, err := ParseUnitUnsetFlag(flag)
-	if err != nil {
-		return "", "", err
-	}
-	if unitName != "" {
-		return "", "", fmt.Errorf("unit prefix @%s: is not valid in a single-unit configuration", unitName)
-	}
-	return pkg, opt, nil
 }
 
 func CoerceOptionValue(opt *api.Option, raw, keyLabel string) (any, error) {

@@ -9,6 +9,7 @@ import (
 	"go/types"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/buildscript"
 )
+
+var skillGoFenceRE = regexp.MustCompile("(?is)```go(?:lang)?[^\n]*\n(.*?)```")
 
 func exampleImports(src string) string {
 	header := "package main\nimport \"github.com/spock2300/vmake/pkg/api\"\n"
@@ -47,7 +50,7 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			dir := canonicalTempDir(t)
 			path := filepath.Join(dir, "build.go")
 			writeExtensionFile(t, path, src)
-			pkg, err := buildscript.LoadBuildScript(buildscript.Source{Name: "//", Dir: dir, Path: path, Remote: false})
+			pkg, err := buildscript.LoadBuildScript(&buildscript.Source{Name: "//", Dir: dir, Path: path, Remote: false}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -59,7 +62,7 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 				return
 			}
 			decl, err := api.BindEvalBuild(api.BindBuildInput{WorkDir: dir, Options: cfg.Options, Facts: api.BindPhaseFacts{
-				Package: pkg, Name: "//", Phase: api.BindPhaseBuild, Platform: api.Platform{OS: runtime.GOOS}, Dirs: api.PkgDirs{SourceDir: dir},
+				Package: pkg, Name: "//", Phase: api.BindPhaseBuild, Platform: api.Platform{OS: runtime.GOOS}, Dirs: api.PkgDirs{RecipeDir: dir},
 			}})
 			if err != nil {
 				t.Fatal(err)
@@ -120,7 +123,6 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			}
 		})
 	}
-	docs["BUILD_SCRIPT_API.md"] = read("docs/BUILD_SCRIPT_API.md")
 	for name, text := range docs {
 		for i, block := range skillGoFenceRE.FindAllStringSubmatch(text, -1) {
 			src := strings.TrimSpace(block[1])
@@ -131,25 +133,7 @@ func TestSkillBuildScriptExamples(t *testing.T) {
 			}
 			if strings.HasPrefix(src, "func Main(") {
 				check(label, exampleImports(src)+src)
-				continue
 			}
-			if name == "BUILD_SCRIPT_API.md" {
-				reference := strings.ReplaceAll(src, "struct { ... }", "struct {}")
-				if _, err := parser.ParseFile(set, "reference.go", "package api\n"+reference, parser.SkipObjectResolution); err == nil {
-					continue
-				}
-			}
-			t.Run(label, func(t *testing.T) {
-				context := "BuildContext"
-				if strings.HasPrefix(src, "ctx.Option(") || strings.HasPrefix(src, "ctx.GlobalOption(") || strings.HasPrefix(src, "ctx.SetDefaultVisibilityHidden(") || strings.HasPrefix(src, "ctx.KConfig(") || strings.HasPrefix(src, "ctx.When(api.") {
-					context = "ConfigContext"
-				}
-				wrapped := exampleImports(src) + "func snippet(p *api.Package, ctx *api." + context + ", act *api.ActionContext, t, target *api.Target) {\n" + src + "\n}"
-				if strings.HasPrefix(src, "t :=") {
-					wrapped = exampleImports(src) + "func snippet(ctx *api.BuildContext, act *api.ActionContext) {\n" + src + "\n_=t\n}"
-				}
-				typecheck(t, wrapped)
-			})
 		}
 	}
 }

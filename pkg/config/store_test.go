@@ -46,13 +46,13 @@ func TestLoad_NewFormat(t *testing.T) {
 	}
 }
 
-func TestLoad_RootAndPrune(t *testing.T) {
+func TestLoad_RootsAndPrune(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 
 	data := `{
 		"version": "1",
-		"root": "target-app",
+		"roots": ["//target-app"],
 		"global": {
 			"toolchain": "gcc"
 		},
@@ -69,8 +69,8 @@ func TestLoad_RootAndPrune(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
-	if cfg.Root != "target-app" {
-		t.Errorf("Root = %q, want %q", cfg.Root, "target-app")
+	if len(cfg.Roots) != 1 || cfg.Roots[0] != "//target-app" {
+		t.Errorf("Roots = %v, want [//target-app]", cfg.Roots)
 	}
 	PruneEmptyEntries(cfg)
 	if _, ok := cfg.Entries["empty_pkg"]; ok {
@@ -170,7 +170,7 @@ func TestSaveAndLoad(t *testing.T) {
 	}
 }
 
-func TestParseSetAndUnsetFlags(t *testing.T) {
+func TestParseUnitSetAndUnsetFlagsSingleUnitKeys(t *testing.T) {
 	cases := []struct {
 		raw     string
 		wantPkg string
@@ -183,22 +183,22 @@ func TestParseSetAndUnsetFlags(t *testing.T) {
 		{"hl/hl-mcu-sdk/system/freertos/lvgl:perf_monitor=true", "hl/hl-mcu-sdk/system/freertos/lvgl", "perf_monitor", "true"},
 	}
 	for _, tc := range cases {
-		pkg, opt, val, err := ParseSetFlag(tc.raw)
-		if err != nil || pkg != tc.wantPkg || opt != tc.wantOpt || val != tc.wantVal {
-			t.Errorf("ParseSetFlag(%q) = (%q, %q, %q, %v), want (%q, %q, %q, nil)",
-				tc.raw, pkg, opt, val, err, tc.wantPkg, tc.wantOpt, tc.wantVal)
+		unit, pkg, opt, val, err := ParseUnitSetFlag(tc.raw)
+		if err != nil || unit != "" || pkg != tc.wantPkg || opt != tc.wantOpt || val != tc.wantVal {
+			t.Errorf("ParseUnitSetFlag(%q) = (%q, %q, %q, %q, %v), want (\"\", %q, %q, %q, nil)",
+				tc.raw, unit, pkg, opt, val, err, tc.wantPkg, tc.wantOpt, tc.wantVal)
 		}
 		unsetRaw := tc.raw[:len(tc.raw)-len(tc.wantVal)-1]
-		uPkg, uOpt, err := ParseUnsetFlag(unsetRaw)
-		if err != nil || uPkg != tc.wantPkg || uOpt != tc.wantOpt {
-			t.Errorf("ParseUnsetFlag(%q) = (%q, %q, %v), want (%q, %q, nil)",
-				unsetRaw, uPkg, uOpt, err, tc.wantPkg, tc.wantOpt)
+		uUnit, uPkg, uOpt, err := ParseUnitUnsetFlag(unsetRaw)
+		if err != nil || uUnit != "" || uPkg != tc.wantPkg || uOpt != tc.wantOpt {
+			t.Errorf("ParseUnitUnsetFlag(%q) = (%q, %q, %q, %v), want (\"\", %q, %q, nil)",
+				unsetRaw, uUnit, uPkg, uOpt, err, tc.wantPkg, tc.wantOpt)
 		}
 	}
 
 	for _, bad := range []string{"firmware/wifi=true", "bare:wifi=true", "//firmware:=true", ":wifi=true", "//firmware:a:b=1"} {
-		if _, _, _, err := ParseSetFlag(bad); err == nil {
-			t.Errorf("ParseSetFlag(%q) = nil error, want error", bad)
+		if _, _, _, _, err := ParseUnitSetFlag(bad); err == nil {
+			t.Errorf("ParseUnitSetFlag(%q) = nil error, want error", bad)
 		}
 	}
 }
@@ -207,16 +207,20 @@ func TestLoadRejectsUnknownConfigFields(t *testing.T) {
 	for _, tc := range []struct {
 		name, data, where, allowed string
 	}{
-		{"single", `{"bogus":"private-value"}`, `unknown top-level field "bogus"`, "version, description, extends, root, roots, global, entries"},
+		{"single", `{"bogus":"private-value"}`, `unknown top-level field "bogus"`, "version, description, extends, roots, global, entries"},
+		{"single legacy root", `{"root":"//app"}`, `unknown top-level field "root"`, "version, description, extends, roots, global, entries"},
 		{"entries typo", `{"entires":{}}`, `unknown top-level field "entires"`, "entries"},
-		{"units typo", `{"untis":{"fw":{"root":"//"}}}`, `unknown top-level field "untis"`, "entries"},
-		{"multi", `{"units":{"fw":{"root":"//"}},"bogus":true}`, `unknown top-level field "bogus" in multi-unit`, "entries, units"},
-		{"multi shared retired", `{"units":{"fw":{"root":"//"}},"shared":{}}`, `unknown top-level field "shared" in multi-unit`, "entries, units"},
+		{"units typo", `{"untis":{"fw":{"roots":["//"]}}}`, `unknown top-level field "untis"`, "entries"},
+		{"multi", `{"units":{"fw":{"roots":["//"]}},"bogus":true}`, `unknown top-level field "bogus" in multi-unit`, "entries, units"},
+		{"multi shared retired", `{"units":{"fw":{"roots":["//"]}},"shared":{}}`, `unknown top-level field "shared" in multi-unit`, "entries, units"},
 		{"single shared retired", `{"shared":{"entries":{}}}`, `unknown top-level field "shared" in single-unit`, "entries"},
 		{"global", `{"global":{"option":{}}}`, `unknown field "option" in global configuration`, "toolchain, options"},
+		{"global mode", `{"global":{"mode":"release"}}`, `unknown field "mode" in global configuration`, "toolchain, options"},
+		{"global mode null", `{"global":{"mode":null}}`, `unknown field "mode" in global configuration`, "toolchain, options"},
 		{"entry", `{"entries":{"//app":{"option":{"x":"private-value"}}}}`, `entry "//app": unknown field "option" in package configuration`, "options, kconfig, selected_preset"},
 		{"obsolete version", `{"entries":{"//app":{"version":"private-value"}}}`, `entry "//app": unknown field "version"`, "options, kconfig, selected_preset"},
-		{"unit", `{"units":{"fw":{"globals":{}}}}`, `unit "fw": unknown field "globals" in unit configuration`, "extends, root, roots, install, global, entries"},
+		{"unit", `{"units":{"fw":{"globals":{}}}}`, `unit "fw": unknown field "globals" in unit configuration`, "extends, roots, install, global, entries"},
+		{"unit legacy root", `{"units":{"fw":{"root":"//"}}}`, `unit "fw": unknown field "root" in unit configuration`, "extends, roots, install, global, entries"},
 		{"unit entry", `{"units":{"fw":{"entries":{"//app":{"preset":"private-value"}}}}}`, `unit "fw": unit entries: entry "//app": unknown field "preset"`, "selected_preset"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -243,24 +247,6 @@ func TestLoadReportsMalformedConfigObjects(t *testing.T) {
 		_, err := Load(writeJSON(t, t.TempDir(), "config.json", tc.data))
 		if err == nil || !strings.Contains(err.Error(), tc.where) || strings.Contains(err.Error(), "private-value") {
 			t.Errorf("expected %q without the value, got %v", tc.where, err)
-		}
-	}
-}
-
-func TestLoadRejectsRemovedModeField(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "config.json")
-	data := `{"version":"1","global":{"mode":"release"},"entries":{}}`
-	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Load(path)
-	if err == nil {
-		t.Fatal("loading a config with global.mode should fail")
-	}
-	for _, want := range []string{"mode", "optimization", "debug_info", "assertions"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q does not mention %q", err, want)
 		}
 	}
 }

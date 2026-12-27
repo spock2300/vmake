@@ -17,7 +17,7 @@ type packageCallbackInput struct {
 	PkgDirs      func(string) *api.PkgDirs
 	TargetOS     func(string) string
 	Cross        *targetCrossEnv
-	DepSrcDir    func(string, *resolver.PackageNode) string
+	DepSourceDir func(string, *resolver.PackageNode) string
 }
 
 func buildPackageCallbacks(in packageCallbackInput) api.BindBuildCallbacks {
@@ -28,10 +28,10 @@ func buildPackageCallbacks(in packageCallbackInput) api.BindBuildCallbacks {
 	return api.BindBuildCallbacks{
 		Lookup: newConfigLookup(in.Ctx, in.CurrentPkg, in.GlobalValues, in.BoundValues),
 		DepSourceDir: func(depRef string) string {
-			return resolveDepSourceDir(in.Ctx, in.CurrentPkg, depRef, in.DepSrcDir)
+			return resolveDepSourceDir(in.Ctx, in.CurrentPkg, depRef, in.DepSourceDir)
 		},
 		LookupDepSourceDir: func(depRef string) (string, bool) {
-			return lookupDepSourceDir(in.Ctx, in.CurrentPkg, depRef, in.DepSrcDir)
+			return lookupDepSourceDir(in.Ctx, in.CurrentPkg, depRef, in.DepSourceDir)
 		},
 		TargetOutput: func(buildCtx *api.BuildContext, caller *api.Target, ref, outName string) (string, error) {
 			res, err := resolveTargetReference(targetRefInput{
@@ -140,14 +140,4 @@ func (s *declareStage) targetResolverInput(mode targetRefMode, op targetRefOp, c
 		},
 		Cross: s.cross,
 	}
-}
-
-func (s *declareStage) resolveTargetOutput(currentPkg string, currentCtx *api.BuildContext, callerTarget *api.Target, rawRef, outputName string) (string, error) {
-	in := s.targetResolverInput(targetRefStrict, targetRefOpOutput, currentPkg, currentCtx, callerTarget, rawRef)
-	in.OutputName = outputName
-	res, err := resolveTargetReference(in)
-	if err != nil {
-		return "", err
-	}
-	return res.OutputPath, nil
 }

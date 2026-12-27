@@ -180,10 +180,6 @@ func ApplyConfigured(ctx *RuntimeContext) (err error) {
 	return setGlobalMacroDefines(ctx, preliminaryGlobalValues(ctx))
 }
 
-func Configure(ctx *RuntimeContext) error {
-	return ApplyConfigured(ctx)
-}
-
 func computeUnitKConfigPresets(ctx *RuntimeContext) {
 	if ctx == nil || len(ctx.facts().kconfigs) == 0 {
 		return
@@ -236,7 +232,7 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 		}
 		if node.SourceOnly {
 			if node.Pkg != nil && api.BindPackageInfo(node.Pkg).HasConditionalSourceRequires {
-				res, err := api.BindEvalConfigIn(node.Pkg, name, pkgDirs[name].SourceDir, ctx.toolchains())
+				res, err := api.BindEvalConfigIn(node.Pkg, name, pkgDirs[name].RecipeDir, ctx.toolchains())
 				if err != nil {
 					return err
 				}
@@ -258,7 +254,7 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 		var opts map[string]*api.Option
 		var entries []*api.KConfigEntry
 		if node.Pkg != nil {
-			res, err := api.BindEvalConfigIn(node.Pkg, name, pkgDirs[name].SourceDir, ctx.toolchains())
+			res, err := api.BindEvalConfigIn(node.Pkg, name, pkgDirs[name].RecipeDir, ctx.toolchains())
 			if err != nil {
 				return err
 			}
@@ -300,7 +296,7 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 			if isLocalSourceLink(node) {
 				return fmt.Errorf("linked package %s declares KConfig; linked sources do not support KConfig", name)
 			}
-			sourceDir := pkgDirs[name].SourceDir
+			sourceDir := pkgDirs[name].RecipeDir
 			if node.IsLocal() && node.HasOwnGit() {
 				sourceDir = ExpectedPackageSourceDir(ctx, name, node)
 			}

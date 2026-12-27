@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-13
-- **Related:** [ADR-0005](0005-host-packages-and-target-outputs.md), [ADR-0006](0006-multi-unit-builds.md), [ADR-0009](0009-pure-declarative-onbuild.md), [DD-34](../DESIGN_DECISIONS.md)
+- **Related:** [ADR-0005](0005-host-packages-and-target-outputs.md), [ADR-0006](0006-multi-unit-builds.md), [ADR-0009](0009-pure-declarative-onbuild.md)
 
 ## Context
 

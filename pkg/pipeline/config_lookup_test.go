@@ -32,7 +32,7 @@ func TestDeclareTargetsCrossPackageConfig(t *testing.T) {
 		"//reader": reader,
 	}}, staticFacts: &staticPackageFacts{options: map[string]map[string]*api.Option{"//owner": ownerOpts}}}
 	srcDir := t.TempDir()
-	dirs := &api.PkgDirs{SourceDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key")}
+	dirs := &api.PkgDirs{RecipeDir: srcDir, BuildDir: filepath.Join(srcDir, "build", "key")}
 
 	buildCtx, err := DeclareTargets(ctx, "//reader", dirs, testToolchain(), map[string]any{api.OptimizationOptionName: "2"})
 	if err != nil {
@@ -168,7 +168,7 @@ func TestGlobalOptionSetExportDefineFalseSuppressesGlobalMacro(t *testing.T) {
 	rctx.DepGraph.Roots = []string{"//app"}
 	rctx.DepGraph.Packages = map[string]*resolver.PackageNode{"//app": root, "//lib": lib}
 	rctx.DepGraph.Order = []string{"//lib", "//app"}
-	if err := Configure(rctx); err != nil {
+	if err := ApplyConfigured(rctx); err != nil {
 		t.Fatal(err)
 	}
 	if len(rctx.globalMacroDefines) != 1 || rctx.globalMacroDefines[0] != "CONFIG_ABI_CAP=64" {
@@ -216,7 +216,7 @@ func TestOnConfigureDepsDerivationPrecedenceAndConflicts(t *testing.T) {
 		"//app":        app,
 	}
 	rctx.DepGraph.Order = []string{"sdk/mod/leaf", "//mid", "//app"}
-	if err := Configure(rctx); err != nil {
+	if err := ApplyConfigured(rctx); err != nil {
 		t.Fatal(err)
 	}
 	needed := map[string]bool{"sdk/mod/leaf": true, "//mid": true, "//app": true}
@@ -310,7 +310,7 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	rctx.DepGraph = r.Graph()
 	rctx.Config.Entries["//firmware"] = &config.EntryConfig{Options: map[string]any{"enable_radio": true}}
 
-	if err := Configure(rctx); err != nil {
+	if err := ApplyConfigured(rctx); err != nil {
 		t.Fatal(err)
 	}
 	needed, err := resolveNeeded(rctx, false, false)
@@ -322,12 +322,12 @@ func TestConvergeFilterDepsSeesParentDerivedOptionsAndRootOverride(t *testing.T)
 	}
 
 	rctx.Config = emptyConfig()
-	rctx.Config.Root = "//target-app"
+	rctx.Config.Roots = []string{"//target-app"}
 	board.Deps = []string{"sdk/mod/radio"}
 	if err := r.UpdateOrder(); err != nil {
 		t.Fatal(err)
 	}
-	if err := Configure(rctx); err != nil {
+	if err := ApplyConfigured(rctx); err != nil {
 		t.Fatal(err)
 	}
 	needed2, err := resolveNeeded(rctx, false, false)
@@ -390,7 +390,7 @@ func TestOnConfigureDepsHasOptionHeterogeneousBoard(t *testing.T) {
 	}
 	rctx.DepGraph.Order = []string{"//leaf", "//app"}
 
-	if err := Configure(rctx); err != nil {
+	if err := ApplyConfigured(rctx); err != nil {
 		t.Fatal(err)
 	}
 	needed := map[string]bool{"//leaf": true, "//app": true}
@@ -444,7 +444,7 @@ func TestOnConfigureDepsIsExplicitDistinguishesDefaultFromExplicit(t *testing.T)
 		if explicitFalse {
 			rctx.Config.Entries["//sys"] = &config.EntryConfig{Options: map[string]any{"lvgl": false}}
 		}
-		if err := Configure(rctx); err != nil {
+		if err := ApplyConfigured(rctx); err != nil {
 			t.Fatal(err)
 		}
 		needed := map[string]bool{"//sys": true, "//app": true}

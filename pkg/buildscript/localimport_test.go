@@ -52,9 +52,9 @@ func loadTargetFlags(t *testing.T, src Source) []string {
 	var pkg *api.Package
 	var err error
 	if src.IsRemote() {
-		pkg, err = LoadBuildScriptWithTrust(src, func(Source) error { return nil })
+		pkg, err = LoadBuildScript(&src, func(Source) error { return nil })
 	} else {
-		pkg, err = LoadBuildScript(src)
+		pkg, err = LoadBuildScript(&src, nil)
 	}
 	if err != nil {
 		t.Fatal(err)

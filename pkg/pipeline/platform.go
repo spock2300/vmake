@@ -58,10 +58,6 @@ func platformFromValues(values map[string]any) api.Platform {
 	return api.Platform{OS: os, Triple: triple}
 }
 
-func lookupToolchainInfo(name string) config.ToolchainInfo {
-	return lookupToolchainInfoFor(nil, name)
-}
-
 func lookupToolchainInfoFor(mgr *toolchain.Manager, name string) config.ToolchainInfo {
 	if mgr == nil {
 		mgr = toolchain.GetManager()

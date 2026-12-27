@@ -96,9 +96,9 @@ int main(void) { puts("app-ok"); return 0; }
 	tc := &toolchain.Toolchain{Name: "host", Tools: tools}
 	platform := api.Platform{OS: runtime.GOOS}
 	dirs := map[string]*api.PkgDirs{
-		"//hostlib":  {SourceDir: hostLibDir, BuildDir: filepath.Join(hostLibDir, "build")},
-		"//hosttool": {SourceDir: hostToolDir, BuildDir: filepath.Join(hostToolDir, "build")},
-		"//app":      {SourceDir: appDir, BuildDir: filepath.Join(appDir, "build")},
+		"//hostlib":  {RecipeDir: hostLibDir, BuildDir: filepath.Join(hostLibDir, "build")},
+		"//hosttool": {RecipeDir: hostToolDir, BuildDir: filepath.Join(hostToolDir, "build")},
+		"//app":      {RecipeDir: appDir, BuildDir: filepath.Join(appDir, "build")},
 	}
 	hostLibPkg := api.BindNewTestPackage("//hostlib", "")
 	api.NewConfigContextWithPackage("//hostlib", hostLibPkg).SetHostPackage(true)
@@ -122,7 +122,7 @@ int main(void) { puts("app-ok"); return 0; }
 		"//app":      appDir,
 	} {
 		spec := env.Packages[name]
-		spec.SrcCodeDir = srcDir
+		spec.SourceDir = srcDir
 		spec.Platform = platform
 		env.Packages[name] = spec
 	}

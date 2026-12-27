@@ -2,7 +2,6 @@ package build
 
 import (
 	"encoding/hex"
-	"strings"
 	"testing"
 )
 
@@ -18,27 +17,19 @@ func TestKeyDir(t *testing.T) {
 	}
 }
 
-func TestMemberDir(t *testing.T) {
-	cases := []struct{ member, want string }{
-		{"", "root"},
-		{"nested/member", "nested-member-5c350e13f056ef00"},
-		{"a:b*c?", "a-b-c-7b7479d14aa89289"},
-		{"-..-", "member-41d77d2f14e8e370"},
+func TestIsBuildKeyDir(t *testing.T) {
+	if !IsBuildKeyDir("761fa64b39dfa101") {
+		t.Error("expected 16-hex key dir to match")
 	}
-	for _, c := range cases {
-		if got := MemberDir(c.member); got != c.want {
-			t.Errorf("MemberDir(%q) = %q, want %q", c.member, got, c.want)
+	for _, bad := range []string{
+		"",
+		"abc",
+		"761fa64b39dfa10z",
+		"761fa64b39dfa1018158230bb18f2784f5503d08d8b81918e33fb2614d1fb386",
+	} {
+		if IsBuildKeyDir(bad) {
+			t.Errorf("IsBuildKeyDir(%q) = true, want false", bad)
 		}
-	}
-	if MemberDir("Foo") == MemberDir("foo") {
-		t.Error("member names differing only by case must stay distinct")
-	}
-	long := MemberDir(strings.Repeat("x", 200))
-	if len(long) > 41 {
-		t.Errorf("MemberDir(200 x) = %q, want a name of at most 41 characters", long)
-	}
-	if strings.HasPrefix(long, ".") || strings.HasSuffix(long, ".") || strings.HasSuffix(long, "-") {
-		t.Errorf("MemberDir(200 x) = %q, want a portable name", long)
 	}
 }
 

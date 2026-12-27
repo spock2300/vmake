@@ -778,10 +778,6 @@ func (m *SourceManager) invalidateState(root string) error {
 	return nil
 }
 
-func (m *SourceManager) ClearPatchState(root string) error {
-	return m.invalidateState(root)
-}
-
 func (m *SourceManager) FinishPatchSet(root, hash string) error {
 	if err := m.validateManagedPath(root); err != nil {
 		return err

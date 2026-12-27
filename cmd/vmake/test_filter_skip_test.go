@@ -90,7 +90,7 @@ func TestVmakeTestSetSkipParallelAndSourceRequires(t *testing.T) {
 
 	writeCLIFiles(t, dir, map[string]string{
 		"vmake.json":           `{"roots":["//tests"]}`,
-		"configs/default.json": `{"version":"1","root":"//tests"}`,
+		"configs/default.json": `{"version":"1","roots":["//tests"]}`,
 		"baredep/build.go": `package main
 import "github.com/spock2300/vmake/pkg/api"
 func Main(p *api.Package) {

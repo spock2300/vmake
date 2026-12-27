@@ -9,7 +9,7 @@ import (
 
 func TestStrictAndAuditAgreeOnNodes(t *testing.T) {
 	target := func(name string, kind api.TargetKind, deps ...string) *api.Target {
-		target := api.NewTargetRegistry().Target(name)
+		target := api.BindNewTestTarget(name)
 		target.SetKind(kind)
 		target.AddDeps(deps...)
 		return target

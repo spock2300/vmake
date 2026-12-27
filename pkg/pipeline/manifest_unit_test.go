@@ -278,9 +278,9 @@ func TestWriteManifestShapes(t *testing.T) {
 
 	result := &BuildResult{
 		PkgDirs: map[string]*api.PkgDirs{
-			"//":       {SourceDir: project},
-			"//linked": {SourceDir: filepath.Join(project, "linked")},
-			"repo/mod": {SourceDir: filepath.Join(project, "repo")},
+			"//":       {RecipeDir: project},
+			"//linked": {RecipeDir: filepath.Join(project, "linked")},
+			"repo/mod": {RecipeDir: filepath.Join(project, "repo")},
 		},
 		InstalledVersions: map[string]string{
 			"official/reg": "2.0.0",

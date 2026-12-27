@@ -15,8 +15,8 @@ func TestHostFactsAndPerUnitKConfigArtifacts(t *testing.T) {
 		"configs/default.json": `{
 			"version":"1",
 			"units":{
-				"alpha":{"root":"//alpha","entries":{"//alpha":{"options":{"flavor":"alpha_flavor"},"kconfig":"CONFIG_MODE=\"alpha\"\n"}}},
-				"beta":{"root":"//beta","entries":{"//beta":{"options":{"flavor":"beta_flavor"},"kconfig":"CONFIG_MODE=\"beta\"\n"}}}
+				"alpha":{"roots":["//alpha"],"entries":{"//alpha":{"options":{"flavor":"alpha_flavor"},"kconfig":"CONFIG_MODE=\"alpha\"\n"}}},
+				"beta":{"roots":["//beta"],"entries":{"//beta":{"options":{"flavor":"beta_flavor"},"kconfig":"CONFIG_MODE=\"beta\"\n"}}}
 			}
 		}`,
 	})

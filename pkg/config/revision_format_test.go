@@ -10,7 +10,7 @@ import (
 
 const formatSkuBase = `{
   "version": "1",
-  "root": "//app",
+  "roots": ["//app"],
   "entries": {
     "//app": {
       "options": {
@@ -38,7 +38,7 @@ const formatFactoryTest = `{
       "install": false
     },
     "firmware": {
-      "root": "//firmware"
+      "roots": ["//firmware"]
     }
   }
 }
@@ -61,7 +61,7 @@ const formatFactoryAfterAdd = `{
       "install": false
     },
     "firmware": {
-      "root": "//firmware"
+      "roots": ["//firmware"]
     }
   }
 }

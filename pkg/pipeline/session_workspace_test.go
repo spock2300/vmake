@@ -37,7 +37,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 	if err := os.WriteFile(filepath.Join(patchDir, "change.patch"), []byte(patch), 0644); err != nil {
 		t.Fatal(err)
 	}
-	api.BindSetPackageIdentity(node.Pkg, "", "//app", patchDir)
+	node.Pkg = api.BindNewTestPackage("//app", patchDir)
 	node.Pkg.AddPatches("change.patch")
 	patchHash, err := repo.PatchSetHash(node.Pkg)
 	if err != nil {
@@ -54,7 +54,8 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		node.Kind = resolver.SourceKindNative
 		node.Source = buildscript.NewSource(pkgID, filepath.Join(upstream, "build.go"), upstream, true)
 		node.Source.Container = pkgID
-		api.BindSetPackageIdentity(node.Pkg, "", pkgID, patchDir)
+		node.Pkg = api.BindNewTestPackage(pkgID, patchDir)
+		node.Pkg.AddPatches("change.patch")
 		s.ctx.DepGraph.Packages[pkgID] = node
 		s.ctx.DepGraph.Order = []string{pkgID}
 		s.needed = map[string]bool{pkgID: true}
@@ -210,8 +211,8 @@ func TestSessionWorkspaceRebindKeepsSingleTree(t *testing.T) {
 			if s.pkgDirs[pkgID].BuildDir == oldDirs.BuildDir {
 				t.Fatal("toolchain change did not move the build directory")
 			}
-			if s.pkgDirs[pkgID].SourceDir != oldDirs.SourceDir {
-				t.Fatalf("single tree moved: %s -> %s", oldDirs.SourceDir, s.pkgDirs[pkgID].SourceDir)
+			if s.pkgDirs[pkgID].RecipeDir != oldDirs.RecipeDir {
+				t.Fatalf("single tree moved: %s -> %s", oldDirs.RecipeDir, s.pkgDirs[pkgID].RecipeDir)
 			}
 			if data, err := os.ReadFile(filepath.Join(seed, "nested", "input.c")); err != nil || string(data) != "int value = 1;\n" {
 				t.Fatalf("source seed changed: %q, %v", data, err)
@@ -323,8 +324,8 @@ func nativeSiblingBindingFixture(t *testing.T, configSource string) (*buildPhase
 	node.Source = buildscript.NewSource(name, filepath.Join(packageRoot, "build.go"), packageRoot, true)
 	node.Source.Container = owner
 	node.Source.RelPath = member
-	api.BindSetPackageIdentity(node.Pkg, "native", "root/member", packageRoot)
-	s.srcCodeDirs[name] = "../shared"
+	node.Pkg = api.BindNewTestPackage(name, packageRoot)
+	s.sourceDirs[name] = "../shared"
 	s.containerVersions[owner] = "1.0.0"
 	s.containerTrees[owner] = filepath.Join(tree, "src")
 	s.containerCommits[owner] = "commit"
@@ -393,7 +394,7 @@ func TestSessionNativeSiblingKConfigRebindBeforeOnBuild(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(afterSpec.SrcDir, afterSpec.ConfigPath)); err != nil {
 				t.Fatalf("Kconfig missing in the working tree: %v", err)
 			}
-			if _, err := os.Stat(filepath.Join(s.srcCodeDirs[name], "generated.h")); err != nil {
+			if _, err := os.Stat(filepath.Join(s.sourceDirs[name], "generated.h")); err != nil {
 				t.Fatalf("generated.h missing in the working tree: %v", err)
 			}
 			if info, err := os.Stat(oldConfig); err != nil || !info.ModTime().Equal(mtime) {
@@ -405,7 +406,7 @@ func TestSessionNativeSiblingKConfigRebindBeforeOnBuild(t *testing.T) {
 
 func TestSessionNativeKConfigRebaseErrorStopsOnBuild(t *testing.T) {
 	s, _, _, name := nativeSiblingBindingFixture(t, "seed")
-	s.pkgDirs[name].SourceDir = filepath.Dir(s.pkgDirs[name].SourceDir)
+	s.pkgDirs[name].RecipeDir = filepath.Dir(s.pkgDirs[name].RecipeDir)
 	switchWorkspaceToolchain(t, s)
 	called := false
 	s.ctx.DepGraph.Packages[name].Pkg.OnBuild(func(*api.BuildContext) { called = true })

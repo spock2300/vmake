@@ -21,7 +21,7 @@ extension plugin commands appear here too. For plugin details, run
     `vmake config list` - List project configuration files and the active selection
     `vmake config use <profile>` - Select an existing configuration in .vmake/local.json
   `vmake deps [--config <value> -c]` - Manage project dependencies, graph, pins, working trees and .vmake/vmake.lock
-    `vmake deps check [--json --locked --offline --set <value> -s]` - Verify DAG acyclicity, internal/ visibility, and header boundaries
+    `vmake deps check [--json --locked --offline --set <value> -s --unit <value>]` - Verify DAG acyclicity, internal/ visibility, and header boundaries
     `vmake deps fetch [pkg...] [--all --json --offline]` - Materialize locked dependency sources into .vmake_deps/ without building
     `vmake deps graph [--all --format <value> --json --locked --offline --set <value> -s --targets --unit <value>]` - Print the unified package or target dependency graph
     `vmake deps pin <pkg>@<version|commit> [--dry-run --json]` - Pin a dependency version or commit in .vmake/project.json and vmake.lock
@@ -31,7 +31,7 @@ extension plugin commands appear here too. For plugin details, run
     `vmake deps unpin <pkg> [--json]` - Remove a dependency pin from .vmake/project.json
     `vmake deps update [pkg[@version|commit]...] [--dry-run --json --prune --refresh-repos]` - Re-resolve dependencies and rewrite vmake.lock
   `vmake distclean [--purge-sources]` - Deep clean all build artifacts
-  `vmake doctor [--config <value> -c --toolchain <value>]` - Diagnose host capabilities and build.go patterns
+  `vmake doctor [--config <value> -c --toolchain <value>]` - Diagnose host capabilities, toolchains, manifests, and installed skill
   `vmake ext` - Manage extension repositories
     `vmake ext add <name> <git-url>` - Add an extension repository
     `vmake ext list` - List extension repositories and plugins

@@ -547,7 +547,7 @@ func (p *MultiUnitPlan) installOutputs() (build.InstallOutputs, error) {
 					return nil, p.unitError(name, err)
 				}
 				selected := u.Plan != nil && u.Plan.closures.Install.Has(pkg+":"+key)
-				if err := outputs.Record(placement, info.SourceDir, selected); err != nil {
+				if err := outputs.Record(placement, info.RecipeDir, selected); err != nil {
 					return nil, p.unitError(name, err)
 				}
 			}
@@ -639,11 +639,11 @@ func (p *MultiUnitPlan) prepareSharedSources() error {
 			}
 			if rootDir := sharedSrc.pkgDirs[name]; rootDir != nil {
 				uSrc.pkgDirs[name] = &api.PkgDirs{
-					SourceDir: rootDir.SourceDir,
+					RecipeDir: rootDir.RecipeDir,
 				}
 			}
-			if raw := sharedSrc.srcCodeDirs[name]; raw != "" {
-				uSrc.srcCodeDirs[name] = raw
+			if raw := sharedSrc.sourceDirs[name]; raw != "" {
+				uSrc.sourceDirs[name] = raw
 			}
 			if inBuild {
 				if err := uSrc.setPackageLayout(name); err != nil {

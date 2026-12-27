@@ -19,7 +19,7 @@ func testBuildFacts(t *testing.T, pkg *api.Package, name, workDir string) api.Bi
 		Phase:     api.BindPhaseBuild,
 		Name:      name,
 		Package:   pkg,
-		Dirs:      api.PkgDirs{SourceDir: srcDir, BuildDir: buildDir, InstallDir: filepath.Join(buildDir, "install")},
+		Dirs:      api.PkgDirs{RecipeDir: srcDir, BuildDir: buildDir, StagingDir: filepath.Join(buildDir, "install")},
 		Platform:  api.Platform{OS: "none"},
 		Toolchain: &toolchain.Toolchain{Name: "test"},
 	}
