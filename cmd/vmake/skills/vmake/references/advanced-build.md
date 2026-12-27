@@ -19,7 +19,7 @@ t := ctx.Target("mylib").
     AddDeps("//math", "official/zlib")          // Target & package dependencies
 ```
 
-- **Public vs private propagation (`AddDeps` vs `AddPrivateDeps`)**: `AddPublicIncludes`, `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` (plus `RemovePublic*` / `Public*`) propagate transitively along public `AddDeps` edges. Use `AddPrivateDeps` when a target needs a dependency's headers/defines/flags for its own compilation without leaking them to upstream consumers: Hop-2+ compile-time `Public*` and header boundary permissions are cut off (public wins on diamonds; unauthorized `#include` fails with `undeclared header dependency`), while link-time `PublicLdFlags`/`PublicLinks` and C++ linker detection still propagate. Concrete `.a`/`.o` linking stays non-transitive on both `AddDeps` and `AddPrivateDeps`. Prefer `AddPublic*` over `AddGlobal*` whenever flags/defines belong to a library's consumers rather than the whole workspace (global flags rotate every non-host package's `BuildDir`).
+- **Public vs private propagation (`AddDeps` vs `AddPrivateDeps`)**: `AddPublicIncludes`, `AddPublicIncludeFiles` (basename `path.Match` rules restricting both compile-time header boundary checks and `--install-type sdk` header installation; `@`-prefixed filters rejected on both), `AddPublicDefines`, `AddPublicCFlags`, `AddPublicCxxFlags`, `AddPublicLdFlags`, and `AddPublicLinks` (plus `RemovePublic*` / `Public*`) propagate transitively along public `AddDeps` edges. Use `AddPrivateDeps` when a target needs a dependency's headers/defines/flags for its own compilation without leaking them to upstream consumers: Hop-2+ compile-time `Public*` and header boundary permissions are cut off (public wins on diamonds; unauthorized `#include` fails with `undeclared header dependency`), while link-time `PublicLdFlags`/`PublicLinks` and C++ linker detection still propagate. Concrete `.a`/`.o` linking stays non-transitive on both `AddDeps` and `AddPrivateDeps`. Prefer `AddPublic*` over `AddGlobal*` whenever flags/defines belong to a library's consumers rather than the whole workspace (global flags rotate every non-host package's `BuildDir`).
 - **On-demand targets (`SetDefault(false)`) & `pkg:*` boundary**: `SetDefault(false)` excludes a target from default build roots and from `pkg:*` / `UseRequires()` (along with `SetTest(true)`), but builds it automatically whenever an active target references it explicitly (`AddDeps`, `AddPrivateDeps`, `AddObjectInputs`, `UseTargetOutput`, or cross-unit `@unit:pkg:target`). Non-test targets cannot explicitly depend on `SetTest(true)` targets. Non-test on-demand helpers referenced only by test targets build under `vmake test` / `vmake build --tests` and are excluded from the install closure (never installed by `vmake build --tests -i`, intra-unit or cross-unit).
 - **Declarative `.o` composition (`AddObjectInputs`)**: Instead of a `TargetVoid` callback running `ld -r` / `objcopy`, declare internal `TargetObject`s with `SetDefault(false).SetLinkable(false)` (isolated warnings/flags per component) and absorb them into a `TargetObject` (relocatable `cc -r -nostdlib` link with curated driver/ABI flags, combinable with `SetKeepGlobalSymbols`/`SetSymbolPrefix`) or `TargetStatic` (`ar rcs`) via `AddObjectInputs(...)`. Zero own source files are valid; cross-package object inputs require direct `AddRequires`, `internal/` visibility, and matching host/target nature (`from.Host == to.Host`). Object inputs never propagate compile-time `Public*` or header permissions.
 
@@ -58,8 +58,8 @@ gen.AddOutputs(ctx.BuildPath("offsets.h")).
     })
 ```
 - **Non-linkable objects/archives (`SetLinkable(false)`)**: Compiles a `TargetObject` or `TargetStatic` and exposes its output via `t.UseTargetOutput(...)` or `AddObjectInputs(...)` without automatically linking its `.o`/`.a` into downstream `TargetBinary`/`TargetShared` targets.
-- **Grouping `TargetVoid` targets (link forwarding)**: A `TargetVoid` with no `SetBuildFunc`, no `AddOutputs`, and no `AddProvidedLibs` acts as a grouping target: it forwards its dependencies' link artifacts (and C++ linker detection) to downstream consumers, recursively through nested grouping `TargetVoid` targets and stopping at concrete targets. It may still declare `AddPublicIncludes`/`AddPublicDefines`/`AddPublic*` to act as an abstract interface facade (header direct-include transparency still requires no own `PublicIncludes`), or use `AddPrivateDeps` as a link-only facade that hides members' headers/compile flags while forwarding link artifacts and link flags. Call `SetLinkable(false)` on a grouping `TargetVoid` to suppress link forwarding while keeping ordering and `AddPublic*` propagation.
-- **Opt-in incremental `TargetVoid` (`AddInputs` / `AddOutputs`)**: By default, a reachable `TargetVoid` runs its `SetBuildFunc` once per invocation. Declaring **both** `t.AddInputs(...)` and `t.AddOutputs(...)` (either non-`{output}` primary outputs or `{output}` post-link outputs) enables VMake-managed incremental stamp checking — the callback is skipped only when the action record matches, declared input contents and output size/mtime are unchanged, and no declared post-link command changed. The scheduler auto-creates parent directories for declared `Outputs`.
+- **Grouping `TargetVoid` targets (link forwarding)**: A `TargetVoid` with at least one dependency edge and no `SetBuildFunc`, no `Outputs()` (`AddOutputs`/`AddNamedOutput`), no `AddProvidedLibs`, and no `AddPostLink*` commands acts as a grouping target: it forwards its dependencies' link artifacts (and C++ linker detection) to downstream consumers, recursively through nested grouping `TargetVoid` targets and stopping at concrete targets. It may still declare `AddPublicIncludes`/`AddPublicDefines`/`AddPublic*` to act as an abstract interface facade (header direct-include transparency still requires no own `PublicIncludes`), or use `AddPrivateDeps` as a link-only facade that hides members' headers/compile flags while forwarding link artifacts and link flags. Call `SetLinkable(false)` on a grouping `TargetVoid` to suppress link forwarding while keeping ordering and `AddPublic*` propagation.
+- **Opt-in incremental `TargetVoid` (`AddInputs`/`UseTargetOutput` + `AddOutputs`)**: By default, a reachable `TargetVoid` runs its `SetBuildFunc` once per invocation. Having any `t.Inputs()` (`t.AddInputs(...)` or `t.UseTargetOutput(...)`) **together with** `t.AddOutputs(...)`/`t.AddNamedOutput(...)` (either non-`{output}` primary outputs or `{output}` post-link outputs) enables VMake-managed incremental stamp checking — the callback is skipped only when the action record matches, source/external input contents and build-product/output stat identities are unchanged, and no declared post-link command changed (explicit `AddInputs` without `AddOutputs` is a build error; `UseTargetOutput` without `AddOutputs` runs non-incrementally). The scheduler auto-creates parent directories for declared `Outputs`.
 - **Structured action inputs & tri-state install**: Use `t.AddActionInput(key, value)` for typed parameters (`string`, `bool`, ints, floats, `[]string`) instead of writing scratch files. `TargetVoid` and all host-package targets default to not installing; call `t.SetInstall(true)` on a `TargetVoid` (with optional `SetInstallDir`) to install its declared `Outputs` and record them in `build/vmake-build.json`.
 - **Named outputs, optional outputs & target metadata**:
   - `t.Outputs()` returns a cloned slice of all declared `AddOutputs` and `t.AddNamedOutput(name, path)` entries on any target kind (`AddPostLinkBin`/`AddPostLinkHex` auto-register `"bin"`/`"hex"`, and relative output paths anchor to `BuildDir()`). At build and `inspect` time, non-`{output}` paths on `TargetVoid` become primary outputs (`targets[].outputs`), while `{output}` templates on `TargetVoid` and extra outputs on compiled/linked targets become `targets[].postLinkOutputs`.
@@ -69,19 +69,20 @@ gen.AddOutputs(ctx.BuildPath("offsets.h")).
 
 ## Prebuilt & Third-Party Wrappers
 
-Wrap pre-compiled `.a`/`.so`/`.dll` artifacts (or CMake/Make outputs staged under `StagingDir()`) with `SetPrebuilt(path)`:
+Wrap pre-compiled `.a`/`.so`/`.dll` artifacts (or **local** CMake/Make outputs staged under `BuildDir()/staging` without `ctx.SetStagingDir`) with `SetPrebuilt(path)`:
 
 ```go
 ctx.Target("z").SetKind(api.TargetStatic).
+    AddDeps("z_build").
     SetPrebuilt(ctx.StagingPath("lib", "libz.a")).
     AddPublicIncludes(ctx.StagingPath("include")).
     AddPublicLinks("m")
 ```
 
-For third-party CMake/Make libraries, use the high-level helpers on `act *api.ActionContext` inside a `TargetVoid` `SetBuildFunc`:
+For **remote (`registry`/`native`)** CMake/Make wrappers (or local wrappers calling `ctx.SetStagingDir(...)`), `PkgDirs.StagingDir` is active: a single `TargetVoid` running `act.CMakeInstall()` (named `"z"` to match `libz.a`, or declaring `AddProvidedLibs("z")`) exposes `<StagingDir>/include` and `<StagingDir>/lib` automatically — do not also pass `ctx.StagingPath("include")` to `AddPublicIncludes` on a compiled/prebuilt target in that package (which would self-copy into `<StagingDir>/include`):
 
 ```go
-ctx.Target("z_build").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error {
+ctx.Target("z_build").SetKind(api.TargetVoid).AddProvidedLibs("z").SetBuildFunc(func(act *api.ActionContext) error {
     act.CMakeConfigure("-DBUILD_SHARED_LIBS=OFF") // Fingerprinted in <CMakeBuildDir>/.vmake_configure.json
     act.CMakeBuild()
     act.CMakeInstall()
@@ -133,7 +134,7 @@ vmake build
 Embedded post-link and codegen helpers:
 
 ```go
-t.SetLinkerScript("stm32f4.ld").                // Or t.SetLinkerScript(t.UseTargetOutput("//chip:chip", "linker_script"))
+t.SetLinkerScript("stm32f4.ld").                // Or t.SetLinkerScript(t.UseTargetOutput("//chip:linker", "linker_script"))
     AddPostLinkHex().                           // objcopy -O ihex {output} {output}.hex
     AddPostLinkBin().                           // objcopy -O binary {output} {output}.bin
     AddPostLinkSize().                          // size {output}
@@ -166,7 +167,7 @@ Declare a host tool package at top-level `OnConfig` with `ctx.SetHostPackage(tru
 
 ## Install & Clean
 
-- **Install defaults**: `TargetBinary` → `install/bin/`, `TargetShared` → `install/lib/`, `TargetStatic` → installed only with `--install-type sdk` (default `runtime` skips it). Override with `t.SetInstall(false)` or `t.SetInstallDir("lib/plugins")`.
+- **Install defaults**: `TargetBinary` → `install/bin/`, `TargetShared` → `install/lib/`, `TargetStatic` → installed only with `--install-type sdk` (default `runtime` skips it; `--install-type sdk` also installs `PublicIncludes` filtered by `AddPublicIncludeFiles` into `install/include/` for active `TargetStatic`, `TargetShared`, and `TargetBinary` targets). Override with `t.SetInstall(false)` or `t.SetInstallDir("lib/plugins")`.
 - **`AddInstalls` & `SetInstallFilter`**: Use `ctx.AddInstalls("include", "include")` (and optional `ctx.SetInstallFilter(...)`) in `OnBuild` to stage headers, configs, and extra assets. Installation runs after builds and reuses the invocation's `BuildContext`s without replaying `OnBuild`.
 - **`install/manifest.json`**: Records vmake version, toolchain, mode axes, generation time, and package versions/refs. Multi-unit installs replace the top-level toolchain/axes with a top-level `units[]` carrying `{name, install, toolchain, optimization, debugInfo, assertions, roots?, dependsOn?}` and add a per-package `units[]` attribution (every unit that installed a file from that package); package entries stay one per package. Installed artifact paths, sizes, and SHA-256 hashes live in `build/vmake-build.json`, not the manifest.
 - **Clean**: `vmake clean` runs `OnClean` across all declared units in the active configuration (including currently inactive `install: false` units; `--unit <name>` restricts to named units), removes the active configuration's build outputs and `build/compile_commands.json`, and keeps `.vmake_deps/`, `install/`, and other configurations' `BuildDir`s. `vmake clean --all` removes all configurations' build outputs (including `pkg link` `.vmake_deps` outputs) and `compile_commands.json`, keeping `install/`. `vmake distclean` also removes `install/` (`--purge-sources` deletes `.vmake_deps/`) while keeping `configs/` and `.vmake/`. `clean`, `distclean`, and `pkg clean` remove both `build/vmake-build.json` and `build/vmake-test.json`. With a missing toolchain, `clean --all`/`distclean` still remove outputs and skip toolchain-dependent `OnClean` with a warning; plain `clean` fails its toolchain check.
@@ -175,9 +176,9 @@ Declare a host tool package at top-level `OnConfig` with `ctx.SetHostPackage(tru
 
 Multiple `.go` files (`package main`) in a package directory are merged using the host's `GOOS`/`GOARCH` (`_test.go` and `import "C"` files are excluded).
 
-To share pure-Go helper packages across containers (interpreted by yaegi, no `go build`):
+To share pure-Go helper packages within a container or across containers (interpreted by yaegi, no `go build`, never reads `go.mod` or relative `./...` imports):
 
-- **Provider `vmake.json`**: declare `script.module`, optional `script.root` (default `"."`), and an exact package whitelist in `script.exports` (e.g. `["buildlib/pack"]` or `["."]`; omitted/empty means private).
+- **Provider / intra-container `vmake.json`**: declare `script.module`, optional `script.root` (default `"."`), and (for cross-container sharing) an exact package whitelist in `script.exports` (e.g. `["buildlib/pack"]` or `["."]`; omitted/empty means private to this container; `vendor`/`internal` segments and `<x>/<x>` paths are rejected).
 - **Consumer `vmake.json`**: list allowed direct external containers in `script.imports` (must also appear in `modules`) and import helpers using the provider's `script.module` path.
 - **Boundary & lockfile**: VMake statically checks every import edge before evaluation (`script.exports`, Go `internal/` visibility, host `//go:build` filtering, `repo:<name>` trust) and mounts only authorized files in `moduleFS`. Imported external containers — including pure-helper containers without any `build.go` — are tracked in `vmake.lock` v2, `vmake pkg link`, `install/manifest.json`, and `vmake inspect` (`containers[].scriptModule` and `usages`).
 - **Assets & canonical IDs**: use `ctx.ScriptModuleDir(modulePath)` for static assets inside a helper's container and `ctx.ScriptModulePackage(modulePath, relPkg)` for canonical package IDs (`"//<rel>"` locally or `"<container>/<rel>"` externally). Both work across every execution context.

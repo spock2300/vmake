@@ -55,17 +55,17 @@ func Main(p *api.Package) {
 
 ```bash
 vmake build --install                      # Installs app, core, myplugin + AddInstalls items
-vmake build --install --install-type sdk   # Also installs TargetStatic libraries
+vmake build --install --install-type sdk   # Also installs TargetStatic libraries & PublicIncludes headers
 vmake build --install --prefix /tmp/stage  # Custom prefix outside project root (gets .vmake-install marker)
 vmake clean                                # Runs OnClean + removes active BuildDir & compile_commands.json
-vmake clean --all                          # Removes all configs' BuildDirs (keeps install/ & .vmake_deps/)
+vmake clean --all                          # Removes all configs' BuildDirs & .vmake_deps/out/ (keeps install/ & .vmake_deps/src/)
 vmake distclean                            # Also removes install/ (--purge-sources removes .vmake_deps/)
 ```
 
 ## Key Points
 
 - **`AddInstalls` & `SetInstallFilter`**: Declared in `OnBuild`; installation runs only with `--install`/`-i` after targets finish, reusing the build's `BuildContext`s without replaying `OnBuild`.
-- **Install defaults**: `TargetBinary` → `bin/`, `TargetShared` → `lib/`, `TargetStatic` → `--install-type sdk` only; `TargetVoid` and host targets default to not installing (`t.SetInstall(true)` opts a `TargetVoid` in).
+- **Install defaults**: `TargetBinary` → `bin/`, `TargetShared` → `lib/`, `TargetStatic` (and `PublicIncludes` headers) → `--install-type sdk` only; `TargetVoid` and host targets default to not installing (`t.SetInstall(true)` opts a `TargetVoid` in).
 - **Layout**: Use `SetInstallDir("lib/plugins")` for a target and `AddInstalls("configs/app.conf.example", "etc/app.conf")` to rename a file. Destinations are prefix-relative `/` paths, with no `..` components, drive letters, UNC paths, backslashes, colons or control characters. Use `"."` for the prefix root. Use real directories and files below the prefix, not symlinks.
 - **Custom `--prefix`**: Redirects the unified atomic installation transaction from `<project>/install` to a new, empty, or `.vmake-install`-marked directory outside the project root (refusing destructive targets such as `/`, `$HOME`, the project root/source tree, or VMake storage directories).
 - **`OnClean`**: VMake already removes `BuildDir()`, `build/compile_commands.json`, `build/vmake-build.json`, and `build/vmake-test.json`. Use `OnClean` only for side effects outside `BuildDir()`. `CleanContext` also exposes `Run`, `Cmd` (with `.Dir(dir)` / `.Env(env)`), and void `Make`.

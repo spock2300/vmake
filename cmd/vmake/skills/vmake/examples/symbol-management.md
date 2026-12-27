@@ -29,7 +29,7 @@ func Main(p *api.Package) {
 			SetKind(api.TargetStatic).
 			AddFiles("src/helper.c")
 
-		ctx.Target("libfoo").
+		ctx.Target("foo").
 			SetKind(api.TargetShared).
 			AddFiles("src/foo.c").
 			AddPublicIncludes("include").

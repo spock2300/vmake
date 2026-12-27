@@ -2,7 +2,9 @@
 
 Covers wrapping an upstream CMake/C library with `SetGit` + `TargetVoid` / `SetPrebuilt`, consuming external packages via `vmake.json`, and local development with `vmake pkg link`.
 
-## 1. Wrapping a CMake Library (Local or Registry Wrapper)
+## 1. Wrapping a Local CMake Library (`SetPrebuilt` + SDK Install)
+
+For a **local** package (without `ctx.SetStagingDir`), `act.CMakeInstall()` stages into `BuildDir()/staging`; expose the archive and headers via a `TargetStatic` `SetPrebuilt` so both local consumers and `vmake build -i --install-type sdk` pick them up:
 
 ```go
 package main
@@ -38,7 +40,7 @@ func Main(p *api.Package) {
 }
 ```
 
-For a **registry** wrapper (or any wrapper calling `ctx.SetStagingDir(...)`) that stages directly into `StagingDir()`, `TargetVoid` can also declare `AddProvidedLibs("somelib")` so consumers link against the staged library automatically. Keep `CMakeBuildDir()` (`BuildDir()/cmake`), `StagingDir()` (remote package install prefix or local `BuildDir()/staging`), and VMake's `SetPrebuilt` publish path (`BuildDir()/libsomelib.a`) distinct.
+For a **remote (`registry`/`native`)** wrapper (or a local wrapper calling `ctx.SetStagingDir(...)`), `PkgDirs.StagingDir` is active: use a single `TargetVoid` with `AddProvidedLibs("somelib")` (and `AddPublicLinks("m")`) so `<StagingDir>/include` and `<StagingDir>/lib/libsomelib.a` propagate automatically — do not pass `ctx.StagingPath("include")` to `AddPublicIncludes` on a `TargetStatic` in a remote/`SetStagingDir` package (which would self-copy into `<StagingDir>/include`). Keep `CMakeBuildDir()` (`BuildDir()/cmake`), `StagingDir()`, and `BuildDir()/libsomelib.a` distinct.
 
 ## 2. Wrapping a Plain C Source Tree (No CMake)
 
@@ -57,7 +59,9 @@ func Main(p *api.Package) {
 		ctx.Target("tinyexpr").
 			SetKind(api.TargetStatic).
 			AddFiles(ctx.SourcePath("tinyexpr.c")).
-			AddPublicIncludeFiles(ctx.SourceDir(), "tinyexpr.h")
+			AddCFlags("-Wno-error=missing-prototypes", "-Wno-error=array-bounds").
+			AddPublicIncludeFiles(ctx.SourceDir(), "tinyexpr.h").
+			AddPublicLinks("m")
 	})
 }
 ```
@@ -98,6 +102,8 @@ func Main(p *api.Package) {
 ```bash
 vmake repo add official https://example.com/official-repo.git
 vmake repo trust official
+vmake repo add --native myrepo https://example.com/myrepo/{name}.git
+vmake repo trust myrepo
 vmake deps status
 vmake deps update official/zlib
 vmake pkg link official/zlib ../zlib-local   # Test local edits without commits/tags

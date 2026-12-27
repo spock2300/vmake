@@ -1,4 +1,4 @@
-# Host Codegen Tools and Multi-Unit Builds
+# Host Codegen Tools (`SetHostPackage`)
 
 Demonstrates building a host code generator with `SetHostPackage(true)` and invoking it via `UseTargetOutput` to produce generated headers before compiling the target application.
 

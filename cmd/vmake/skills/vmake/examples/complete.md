@@ -209,9 +209,9 @@ vmake test
 
 | Category | Methods Used |
 |----------|-------------|
-| Options | Bool, String, Int, Choice, Range, ShowIf, RejectIf, Option/GlobalOption |
+| Options | Bool, String, Int, Choice, Range, ShowIf, Option/GlobalOption |
 | Conditionals | Bool, String, Int, Matches |
-| Targets | Object, Static, Shared, Binary, SetTest(true), Default(false) |
+| Targets | Object, Static, Shared, Binary, SetTest(true), SetDefault(false) |
 | Flags | CxxFlags, LdFlags, Defines |
 | Dependencies | AddDeps, AddLinks |
 | Utilities | AddIncludes, AddPublicIncludes |
@@ -231,5 +231,5 @@ vmake test
 ## See Also
 
 - references/api.md - Full API reference
-- references/gotchas.md - Linker groups, discovery reads, source patching
+- references/gotchas.md - Linker groups, script CWD & timeouts, source patching
 - references/advanced-build.md - Target API, public propagation, and hooks

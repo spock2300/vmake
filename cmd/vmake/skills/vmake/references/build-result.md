@@ -19,11 +19,11 @@
 | `diagnostics` | Parsed error array (`[]` on success): `{severity, code, message, file?, line?, column?, package?, target?, unit?}` (`VMAKE_E_COMPILE`, `VMAKE_E_LINK`, `VMAKE_E_BUILD`, `VMAKE_E_SCRIPT`, `VMAKE_E_SCRIPT_TIMEOUT`, `VMAKE_E_TEST`) |
 | `summary` | Per-invocation counts (present whenever the scheduler produced full/partial results or tests ran; omitted on pre-schedule or post-build install failures) |
 | `configFile`, `configSha256` | Active config path relative to `root` and SHA-256 of exact config bytes |
-| `toolchain`, `optimization`, `debugInfo`, `assertions` | Single-unit resolved toolchain and build axes; omitted at top level on multi-unit builds |
-| `global`, `packages` | Single-unit effective global and package options; omitted at top level on multi-unit builds |
-| `units` | Multi-unit only: topologically ordered `{name, install, roots?, dependsOn?, toolchain, optimization, debugInfo, assertions, global?, packages?, targets}` |
+| `toolchain`, `optimization`, `debugInfo`, `assertions` | Single-unit resolved toolchain and build axes (`debugInfo`/`assertions` omitted at top level when `false`); cleared in favor of `units[]` when a multi-unit build completes |
+| `global`, `packages` | Single-unit effective global and package options (omitted when empty); cleared in favor of `units[]` when a multi-unit build completes (staged/partial multi-unit failures before `Complete` emit top-level fields without `units`) |
+| `units` | Multi-unit completed build phase: topologically ordered `{name, install, roots?, dependsOn?, toolchain, optimization, debugInfo, assertions, global?, packages?, targets}` (`debugInfo`/`assertions` always present per unit) |
 | `vmakeVersion`, `vmakeCommit` | Embedded binary version and short commit (`"dev"`/`"unknown"` when unset) |
-| `compileDatabase` | Absolute path to `build/compile_commands.json` when generated |
+| `compileDatabase` | Absolute path to `build/compile_commands.json` when present on disk (`""` otherwise; always serialized) |
 | `targets` | Completed active targets: `{package, target, kind, outputs, status ("built"\|"up-to-date"\|"skipped"), skipReason?, durationMs, size?: {text, data, bss, total}, unit?}` (failed/partial targets omitted) |
 | `tests` | Always an array (`vmake test` entries for started/skipped default test targets): `{name, package, target, passed, elapsedMs, exitCode, signal?, output?, notRun?, skipReason?, unit?}` |
 | `artifacts` | Files installed by this invocation (`[]` without `--install` or on `test`): `{package, target, buildPath, installPath, size, sha256, unit?}` |
@@ -32,7 +32,7 @@
 
 `summary` includes `durationMs`, `targetsTotal`, `targetsBuilt`, `targetsUpToDate`, optional `targetsSkipped`, `targetsFailed`, `testsFound`, `testsPassed`, `testsFailed`, `filesCompiled`, `filesLinked`, `actionsUpToDate`, `artifactsInstalled`, `changedFiles` (sorted `package:rel/path` of compiled sources), `callbacks` (`TargetVoid` `SetBuildFunc` calls), `externalStages` (`CMake*`/`Make` helper calls), and `noOp`.
 
-- `noOp` is `true` only on a succeeded run where `filesCompiled == 0`, `filesLinked == 0`, and `externalStages == 0` (plain Go `TargetVoid` callbacks may still have run and counted in `targetsBuilt`/`callbacks`); a failed run never reports `noOp: true`.
+- `noOp` is `true` when target builds completed with `filesCompiled == 0`, `filesLinked == 0`, `len(changedFiles) == 0`, and `externalStages == 0` and the report did not end as `"failed"` (plain Go `TargetVoid` callbacks may still have run and counted in `targetsBuilt`/`callbacks`; a `"failed"` run always clears `noOp: false`, whereas a `vmake test` run cancelled during test execution after a no-op build retains `noOp: true`).
 
 ## Diagnostic Extraction & Console Output
 
@@ -41,5 +41,5 @@
 
 ## `vmake test` Execution & Report Rules
 
-- **Platform preflight**: single-unit `vmake test` checks that the effective root platform is host-runnable before compiling (refusing cross/bare-metal targets with `use 'vmake build --tests'` and writing a `failed` `VMAKE_E_TEST` report without compiling); multi-unit `vmake test` checks each default `SetTest(true)` binary target's platform individually (`0` runnable test targets after a clean build succeeds with `Tests succeeded: no test targets`).
+- **Platform preflight**: single-unit `vmake test` preflights before compiling that at least one active root/filtered package is host-runnable (refusing cross-only targets with `use 'vmake build --tests'` and writing a `failed` `VMAKE_E_TEST` report without compiling); multi-unit `vmake test` builds active units first and then checks each active default `SetTest(true)` `TargetBinary` (or `SetSkip` `TargetVoid`) platform post-build (`0` runnable test targets succeeds with `Tests succeeded: no test targets`).
 - **Execution**: test binaries run in their package's `BuildDir()` (concurrently up to `-j` unless `SetTestSerial(true)`), capturing up to 4096 bytes of combined output tail (`...[truncated]` prefix when trimmed). Declarative `SetSkip(reason)` skips compile/run (`exitCode: 0`, `notRun: true`, `skipReason: reason`), and runtime exit code `77` records `notRun: true`, `skipReason: "skipped (exit 77)"` without failing the suite.

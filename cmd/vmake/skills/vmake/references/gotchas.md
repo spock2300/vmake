@@ -17,14 +17,14 @@ ctx.When(api.Eq("mcu", "stm32f405"), func(ctx *api.ConfigContext) {
 
 ## 2. Script Lifecycle, Fixed `RecipeDir()` CWD & Watchdog Cancellation
 
-- **Controlled stdlib & fixed CWD**: every callback (`Main`, `OnConfig`, `OnConfigureDeps`, `OnBuild`, `GenerateFile`, `SetBuildFunc`, `OnClean`, and Kconfig `SetSeed`/`OnRenderText`) executes with CWD fixed at **`RecipeDir()`** and restores CWD on exit. `os.Exit`, `syscall`, `flag`, `testing`, `log` Fatal calls, and `os.File.Chdir` raise a script error; return errors from callbacks and run child processes via `act.Run` / `act.Cmd` (which default to `act.BuildDir()` — override with `act.Cmd(...).Dir(dir)`). Never leave background goroutines running after a callback returns.
+- **Controlled stdlib & fixed CWD**: every callback (`Main`, `OnConfig`, `OnConfigureDeps`, `OnBuild`, `GenerateFile`, `SetBuildFunc`, `OnClean`, and Kconfig `SetSeed`/`OnRenderText`) executes with CWD fixed at **`RecipeDir()`** and restores CWD on exit. `os.Exit`, `syscall`, `flag`, `testing`, `log` Fatal calls, `os.Chdir`, and `os.File.Chdir` raise a script error; return errors from callbacks and run child processes via `act.Run` / `act.Cmd` (which default to `act.BuildDir()` with toolchain-prepended `PATH` — override with `act.Cmd(...).Dir(dir).Env(act.Env())`). Never leave background goroutines running after a callback returns.
 - **Timeouts & signals**: `--script-timeout 30s` bounds each single callback (including child processes, Kconfig hooks, and plugin Cobra hooks; `0` disables). SIGINT/SIGTERM terminates child process groups first and writes a terminal `cancelled` build/test report if a callback does not exit within the grace period; timeouts finalize as `failed` with `VMAKE_E_SCRIPT_TIMEOUT`. External `SIGKILL` or power loss can leave a stale `running` report on disk.
 
 ## 3. Cross-Package Option Reads Inside Incremental `TargetVoid`
 
 Do not scan `ctx.GlobalCFlags()` or `-D` flags to guess another package's options; read `ctx.Bool("//owner:option")` / `String` / `Int` / `Matches` directly in `OnConfigureDeps`, `OnBuild`, or `SetBuildFunc`.
 
-However, cross-package option reads performed *inside* `SetBuildFunc` are **not** automatically tracked in an incremental `TargetVoid` (`AddInputs` + `AddOutputs`) signature. Always bind cross-package decisions into the target's signature during `OnBuild` via `t.AddActionInput(key, val)`:
+However, cross-package option reads performed *inside* `SetBuildFunc` are **not** automatically tracked in an incremental `TargetVoid` (`AddInputs`/`UseTargetOutput` + `AddOutputs`) signature. Always bind cross-package decisions into the target's signature during `OnBuild` via `t.AddActionInput(key, val)`:
 
 ```go
 useFast := ctx.Bool("//chip:fast_clock")

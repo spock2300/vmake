@@ -4,17 +4,21 @@ VMake selects one toolchain per package and resolves its tools internally. Do no
 
 ## Resolution Precedence (Highest to Lowest)
 
-1. **Package override**: `entries.<pkg>.options.toolchain` or `-s [@unit:]//<pkg>:toolchain=<name>`.
-2. **CLI `--toolchain <name>`**: supported on `build`, `rebuild`, `test`, `doctor`, and `check-symbols` (`inspect` rejects `--toolchain` and uses `-s` only).
-3. **Ephemeral global `-s [@unit:]toolchain=<name>`**: last `-s` wins.
-4. **Configuration `global.toolchain`**: set via `vmake config --set [@unit:]toolchain=<name>`.
-5. **Active `ChipProfile.PreferredToolchain`**: declared via `ctx.SetChipProfile(...)` on needed chip packages surviving `FilterDeps` (conflicting active chip profiles error rather than falling back to `host`; explicit toolchain settings bypass conflict checks).
-6. **Built-in `host` fallback**.
+1. **Ephemeral package `-s [@unit:]<pkg>:toolchain=<name>`**: accepts local or external canonical `<pkg>`; requires `<pkg>` to declare a package `toolchain` option (e.g. `ctx.ToolchainOption()`).
+2. **Saved package `entries.<pkg>.options.toolchain`**: works on any package in `configs/*.json` without declaring `ToolchainOption()`.
+3. **`OnConfigureDeps` derived `toolchain`**: `ctx.SetDefault(depPkg, "toolchain", name)`.
+4. **Package-declared `Option("toolchain")` default**: e.g. `ctx.ToolchainOption()` defaults to `"host"` unless overridden.
+5. **Host package (`ctx.SetHostPackage(true)`)**: binds to `"host"` (not overridden by project/CLI `--toolchain`).
+6. **CLI `--toolchain <name>`**: supported on `build`, `rebuild`, `test`, `doctor`, and `check-symbols` (`inspect` rejects `--toolchain` and uses `-s` only).
+7. **Ephemeral global `-s [@unit:]toolchain=<name>`**: last `-s` wins.
+8. **Configuration `global.toolchain`**: set via `vmake config --set [@unit:]toolchain=<name>`.
+9. **Active `ChipProfile.PreferredToolchain`**: declared via `ctx.SetChipProfile(...)` on needed chip packages surviving `FilterDeps` (conflicting active chip profiles error rather than falling back to `host`; explicit toolchain settings bypass conflict checks).
+10. **Built-in `host` fallback**.
 
 ```bash
 vmake build -i -s toolchain=arm-gcc
 vmake inspect --no-targets --toolchain-readiness -s toolchain=arm-gcc
-vmake build -i --toolchain=arm-gcc -s //chip:toolchain=host
+vmake build -i --toolchain=arm-gcc -s //chip:toolchain=host   # requires ctx.ToolchainOption() in //chip
 ```
 
 - `vmake build` auto-installs a registered manifest toolchain on first use; `inspect`, `deps graph|check`, `clean`, and `doctor` never download toolchains (`vmake ext provision <repo>` pre-installs all current-host toolchains in a trusted extension without running plugin code).
@@ -82,12 +86,12 @@ vmake build --toolchain my-gcc
 
 ## Accessing Toolchain Paths Inside `build.go` & Plugins
 
-`github.com/spock2300/vmake/pkg/toolchain` is unmounted from `build.go` and `script.module` helpers (available only to extension plugins, whose `ScriptFS` CWD is the caller's process CWD — plugins must use `ctx.PluginDir`/`ctx.RepoDir` for their own files). Inside `build.go`, use context methods:
+`github.com/spock2300/vmake/pkg/toolchain` is unmounted from `build.go` and `script.module` helpers. Extension plugins receive `toolchain.Toolchain`/`ToolPaths` and `ValidateToolchain`/`ResolveToolchainTools` (without `Manager`/`GetManager`), registering and querying toolchains through `*plugin.Context` (`ctx.RegisterToolchain`, `ctx.GetToolchains`, `ctx.SetOnMissing`; plugin `ScriptFS` CWD is the caller's process CWD, so plugins must use `ctx.PluginDir`/`ctx.RepoDir` for their own files). Inside `build.go`, use context methods:
 
 | Need | Method |
 | --- | --- |
 | Toolchain name (`OnBuild` / `SetBuildFunc` / `OnClean`) | `ctx.ToolchainName()` / `act.ToolchainName()` |
-| Absolute tool path (`SetBuildFunc`) | `act.CC()`, `act.CXX()`, `act.AR()`, `act.ObjCopy()`, `act.NM()`, `act.Size()` |
+| Absolute tool path & prefix (`SetBuildFunc`) | `act.CC()`, `act.CXX()`, `act.AR()`, `act.ObjCopy()`, `act.ObjDump()`, `act.NM()`, `act.Size()`, `act.ToolPrefix()` |
 | Subprocess environment (`SetBuildFunc`) | `act.Env()` (sets `CC`/`CXX`/`AR`/`LD`/`MAKE`, optional `CROSS_COMPILE`/binutils, merged `CFLAGS`/`CXXFLAGS`/`LDFLAGS`, and toolchain-prepended `PATH`) |
 | Managed external builds (`SetBuildFunc`) | `act.CMakeConfigure(...)`, `act.CMakeBuild(...)`, `act.CMakeInstall(...)`, `act.Make(...)` |
 

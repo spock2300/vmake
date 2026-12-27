@@ -54,8 +54,9 @@ tool and its resolved absolute path.
 ## Cross-platform notes
 
 - `target_os` controls artifact naming, linker flags, and CMake settings
-  independently of the host OS; `target_triple` supplies the compiler target
-  (`--host=` and the CMake compiler target). `host` maps to the host OS and
+  independently of the host OS; `target_triple` supplies `TargetTriple()`, the
+  CMake `-DCMAKE_{C,CXX,ASM}_COMPILER_TARGET` triple, cross-target test
+  blocking, and chip/toolchain compatibility checks. `host` maps to the host OS and
   `none` is bare metal; CMake also recognizes `freebsd`, `openbsd`, `netbsd`,
   and `android`. Other values are not aliased.
 - `vmake test` refuses a cross target with

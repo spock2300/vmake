@@ -7,7 +7,7 @@ Go-based C/C++ build system. Build scripts (`build.go`, `package main`, importin
 ## Project Structure
 
 	myproject/
-	├── vmake.json        <- optional root manifest (modules, sources, roots, script, visibility)
+	├── vmake.json        <- container manifest (optional for local-only projects; required for external modules, script.module, exports, visibility)
 	├── build.go          <- buildscript entry (package main)
 	├── src/
 	│   └── main.c
@@ -25,11 +25,11 @@ Go-based C/C++ build system. Build scripts (`build.go`, `package main`, importin
 | 4 | `OnBuild(func(ctx *api.BuildContext))` | Purely declare targets, `WriteBuildFile`/`GenerateFile`, `GenerateConfigDefines`/`GenerateConfigHeader`, `ImportExternalBuildPlan`, and `AddInstalls` (`BuildContext` freezes on return) |
 | 5 | `SetBuildFunc(func(act *api.ActionContext) error)` / `OnClean(func(ctx *api.CleanContext))` | Execute external commands, Make/CMake helpers, `EnsureConfig`, and custom cleanup with resolved `BuildDir()` and absolute toolchain paths |
 
-Scripts run with controlled standard-library bindings in fixed CWD `RecipeDir()` across all package origins (`local`, `native`, and `registry`), restoring cwd on return or panic: `os.Exit`, `syscall`, `flag`, `testing`, `log` Fatal methods, and `os.File.Chdir` raise a script error; use callback errors and `act.Run`/`act.Cmd`. `--script-timeout <duration>` bounds each interpreted callback (including `SetSeed`/`OnRenderText` KConfig hooks and plugin Cobra hooks; `0` disables it). SIGINT/SIGTERM cancels child process groups and finalizes uncooperative build/test callbacks as `cancelled`; timeouts finalize as `failed` with `VMAKE_E_SCRIPT_TIMEOUT`. See [gotchas.md](gotchas.md).
+Scripts run with controlled standard-library bindings in fixed CWD `RecipeDir()` across all package origins (`local`, `native`, and `registry`), restoring cwd on return or panic: `os.Exit`, `syscall`, `flag`, `testing`, `log` Fatal methods, `os.Chdir`, and `os.File.Chdir` raise a script error; use callback errors and `act.Run`/`act.Cmd`. During read-only queries (`inspect`, `deps graph|check`, `check-symbols`), `api.CopyFile`/`CopyDir*`, execution methods on `ActionContext`/`CleanContext`/`Cmd`, and running file generators fail with `read-only inspection` (`WriteBuildFile`/`GenerateFile` declaration in `OnBuild` stays allowed). `--script-timeout <duration>` bounds each interpreted callback (including `SetSeed`/`OnRenderText` KConfig hooks and plugin Cobra hooks; `0` disables it). SIGINT/SIGTERM cancels child process groups and finalizes uncooperative build/test callbacks as `cancelled`; timeouts finalize as `failed` with `VMAKE_E_SCRIPT_TIMEOUT`. See [gotchas.md](gotchas.md).
 
 ## Option Reads & Declarative Conditions
 
-`DepConfigContext`, `BuildContext`, `ActionContext`, and `CleanContext` expose four read-only option value accessors — `Bool(name)`, `String(name)`, `Int(name)`, and `Matches(condition)` — for imperative Go `if`/`switch` logic (`ConfigContext` is pure declaration and has no value readers). `Matches(cond)` on `DepConfigContext`, `BuildContext`, and `ActionContext` evaluates both package-local/global options and same-unit cross-package `"<dep>:<opt>"` predicates (including live non-explicit `DepConfigContext.SetDefault` writes in `OnConfigureDeps`), whereas `CleanContext.Matches` and declarative `api.Condition` consumers (`Package.AddRequiresIf`, `Package.AddSourceRequiresIf`, `ConfigContext.When` / `RejectIf`, and `Option.SetShowIf`) accept package-local or declared-global options only. Declarative `api.Condition` values are constructed with `api.Enabled`, `api.Eq`, `api.Ne`, `api.In`, `api.NotIn` and composed with `api.All`, `api.Any`, `api.Not`.
+`DepConfigContext`, `BuildContext`, `ActionContext`, and `CleanContext` expose four read-only option value accessors — `Bool(name)`, `String(name)`, `Int(name)`, and `Matches(condition)` — for imperative Go `if`/`switch` logic (`ConfigContext` is pure declaration and has no value readers). `DepConfigContext`, `BuildContext`, and `ActionContext` evaluate own/visible global options and same-unit cross-package `"<pkg>:<opt>"` predicates for any visible package in the dependency graph (including live non-explicit `DepConfigContext.SetDefault` writes in `OnConfigureDeps`). `CleanContext` (`Bool`/`String`/`Int`/`Matches`), `ConfigContext.When` / `RejectIf`, and `Option.SetShowIf` accept this package's declared options plus built-in and other packages' visible `GlobalOption`s (rejecting `<pkg>:<opt>`), while `Package.AddRequiresIf`, `Package.AddRequiresBy`, and `Package.AddSourceRequiresIf` require options declared in this package's own `OnConfig` (source-only `AddSourceRequiresIf` packages also see visible globals). Declarative `api.Condition` values are constructed with `api.Enabled`, `api.Eq`, `api.Ne`, `api.In`, `api.NotIn` and composed with `api.All`, `api.Any`, `api.Not`.
 
 All fluent setters return the receiver for chaining. All variadic string-list methods take `...string` — spread slices normally (`flags...`). Package IDs use `/` (`//lib`, `official/zlib`), target references use `:` (`//lib:utils`, `@boot://app:elf`).
 
@@ -57,14 +57,14 @@ Passed to `func Main(p *api.Package)`.
 | `SetDescription` | `(desc string) *Package` | Package description |
 | `SetLicense` | `(license string) *Package` | License identifier |
 | `AddVersion` | `(version, ref string) *Package` | Map semver version to Git tag/branch/commit ref |
-| `SetSubmodules` | `(v bool) *Package` | Initialize Git submodules when materializing `SetGit` |
+| `SetSubmodules` | `(v bool) *Package` | Initialize Git submodules when materializing `SetGit` or a remote `native` container |
 | `AddPatches` | `(paths ...string) *Package` | Append Git patch files relative to `RecipeDir()` (applied in order via `git apply --3way` to managed `SetGit`/remote trees) |
 | `Patches` | `() []string` | Cloned slice of declared patch paths |
 | `AddRequires` | `(deps ...string) *Package` | Unconditional package dependencies (pure canonical package IDs only; version constraints live in `vmake.json` `modules`/`sources`) |
-| `AddRequiresIf` | `(condition Condition, deps ...string) *Package` | Conditional package dependencies (local or declared-global option conditions only) |
-| `AddRequiresBy` | `(option string, cases ...RequireCase) *Package` | String/choice dispatch over `api.Case`, `api.Cases`, `api.Default` |
+| `AddRequiresIf` | `(condition Condition, deps ...string) *Package` | Conditional package dependencies (options declared in this package's own `OnConfig` only) |
+| `AddRequiresBy` | `(option string, cases ...RequireCase) *Package` | String/choice dispatch over `api.Case`, `api.Cases`, `api.Default` (option declared in own `OnConfig`) |
 | `AddSourceRequires` | `(deps ...string) *Package` | Materialize `SetGit`/linked upstream source trees for `ctx.DepSourceDir` / `ctx.LookupDepSourceDir` without activating those packages or their transitive dependencies in the build/target graph |
-| `AddSourceRequiresIf` | `(condition Condition, deps ...string) *Package` | Conditional form of `AddSourceRequires` (local or declared-global option conditions only) |
+| `AddSourceRequiresIf` | `(condition Condition, deps ...string) *Package` | Conditional form of `AddSourceRequires` (options declared in own `OnConfig`, plus visible globals on source-only packages) |
 | `RecipeDir` | `() string` | Directory containing `build.go` (package directory for local/native; wrapper directory under `$VMAKE_HOME/repos/...` for registry) |
 | `RecipePath` | `(elem ...string) string` | Join path elements under `RecipeDir()` |
 | `ScriptModuleDir` | `(modulePath string) string` | Absolute root directory of a mounted `script.module` |
@@ -81,7 +81,7 @@ Pure declaration context in `OnConfig` (no option value readers).
 | `Option` | `(name string) *Option` | Declare or retrieve a package option (top-level `OnConfig` only; disallowed inside `When`) |
 | `LookupOption` | `(name string) (*Option, bool)` | Look up an option already declared on this `ConfigContext` |
 | `GlobalOption` | `(name string) *Option` | Declare or retrieve a global option (top-level `OnConfig` only; sets `IsGlobal() == true`, leaves `Group() == ""`) |
-| `ToolchainOption` | `() *Option` | Declare/retrieve the auto-populated global `toolchain` choice option (top-level `OnConfig` only) |
+| `ToolchainOption` | `() *Option` | Declare/retrieve a package-local `toolchain` `OptionChoice` (`IsGlobal() == false`, default `"host"`, values `Toolchains()`; top-level `OnConfig` only) |
 | `Toolchains` | `() []string` | Registered toolchain names |
 | `KConfig` | `(name string) *KConfigEntry` | Declare the package's KConfig entry (top-level `OnConfig` only; at most one per package) |
 | `SetChipProfile` | `(profile ChipProfile) *ConfigContext` | Declare the package's `api.ChipProfile` (top-level `OnConfig` only; mutually exclusive with `SetHostPackage`) |
@@ -116,7 +116,7 @@ All setters return `*Option` for chaining. `SetDefault`, `SetValues`, and `SetRa
 | `SetShowIf` | `(c Condition) *Option` | Conditional TUI visibility predicate (exported as `showIf` in `vmake inspect`) |
 | `SetGroup` | `(group string) *Option` | UI display group (`""` by default, including on `GlobalOption`; `"Global"` is reserved and rejected) |
 | `SetMacroName` | `(name string) *Option` | Override emitted `CONFIG_<NAME>` macro name (fixed C identifier or single-`%s`/`%v` identifier template) |
-| `SetExportDefine` | `(export bool) *Option` | Enable/disable automatic global `-DCONFIG_<NAME>` export on a `GlobalOption` (default `true`) |
+| `SetExportDefine` | `(export bool) *Option` | Enable/disable automatic global `-DCONFIG_<NAME>` export on a `GlobalOption` (default `true`; `false` also hides the `GlobalOption` from remote packages that did not redeclare it and from `<pkg>:<opt>` global fallback; built-in globals do not auto-export unless `SetMacroName` is set) |
 | `SetInternal` | `(internal bool) *Option` | Restrict option to its owning container (`GlobalOption` cannot be internal) |
 | `SetAdvanced` | `(advanced bool) *Option` | Collapse unmodified default-valued option in TUI by default (`a` toggles); always overridable via CLI/configs |
 
@@ -132,7 +132,7 @@ Passed to `OnConfigureDeps` in topological parent-before-dependency order after 
 |--------|-----------|-------------|
 | `Bool` / `String` / `Int` / `Matches` | `(name string) ...` / `(c Condition) bool` | Strict read-only option accessors (accepts own `<option>` and same-unit `<pkg>:<option>`) |
 | `RequireUnit` | `(units ...string) *DepConfigContext` | Activate named sibling build units dynamically before deriving cross-unit defaults |
-| `HasOption` | `(depPkg, option string) bool` | Report whether directly required `depPkg` (or `"@<unit>:<pkg>"` after `RequireUnit`) declares `option` |
+| `HasOption` | `(depPkg, option string) bool` | Report whether active reachable (direct or transitive) `depPkg` — or `"@<unit>:<pkg>"` after `ConfigContext`/`DepConfigContext` `RequireUnit` — declares a visible non-global package `option` |
 | `IsExplicit` | `(depPkg, option string) bool` | Report whether `option` on `depPkg` was explicitly set in config JSON or CLI `-s` |
 | `SetDefault` | `(depPkg, option string, val any) *DepConfigContext` | Derive default value on `depPkg` when not explicitly overridden; immediately visible to subsequent `ctx.Bool("<depPkg>:<option>")` / `String` / `Int` / `Matches` reads in `OnConfigureDeps` |
 | `PackageName` | `() string` | Canonical package name |
@@ -154,7 +154,7 @@ Pure declaration context in `OnBuild`; **frozen when `OnBuild` returns** (mutati
 | `Bool` / `String` / `Int` / `Matches` | `(name string) ...` / `(c Condition) bool` | Strict read-only option accessors (accepts own `<option>` and same-unit `<pkg>:<option>`) |
 | `OptionSource` | `(name string) string` | Configuration provenance label for `option` or `pkg:option` |
 | `GenerateConfigDefines` | `(importPkgs ...string) *BuildContext` | Emit `-DCONFIG_*` defines across all targets in this package (optionally merging options from canonical `importPkgs` first) |
-| `GenerateConfigHeader` | `(importPkgs ...string) *BuildContext` | Emit `generated/autoconf.h` and add `generated/` to package target includes (optionally merging `importPkgs`) |
+| `GenerateConfigHeader` | `(importPkgs ...string) *BuildContext` | Emit `BuildDir()/generated/autoconf.h` and add `BuildDir()/generated` to package target includes (optionally merging `importPkgs`) |
 | `KConfigResult` | `(name string) (*KConfigResult, bool)` | Resolved values, symbol types, `.config` text, `autoconf.h` text, and warnings for a built-in `SetRoot` KConfig entry |
 | `BuildPath` | `(elem ...string) string` | Path under the package build directory (returns symbolic `$builddir/...` when layout is not yet bound during unmaterialized inspection) |
 | `WriteBuildFile` | `(relPath string, content any) string` | Declaratively register a `string`/`[]byte` file under `BuildDir()` (written if changed during build execution) and return `BuildPath(relPath)` |
@@ -202,10 +202,10 @@ Void-return execution helpers (`Run`, `Make`, `CMakeConfigure`, `CMakeBuild`, `C
 | `GlobalCFlags` / `GlobalCxxFlags` / `GlobalLdFlags` / `GlobalLinks` | `() []string` | Effective global flag and link slices |
 | `MergedCFlags` / `MergedCxxFlags` / `MergedLdFlags` | `(extra ...string) string` | Space-joined, quoted merged visibility + global + `extra` flags |
 | `Env` | `() map[string]string` | Toolchain environment map with resolved absolute tool paths, `CROSS_COMPILE`, merged `CFLAGS`/`CXXFLAGS`/`LDFLAGS`, and toolchain-prepended `PATH` |
-| `Run` | `(name string, args ...string)` | Execute command in `BuildDir()` with `Env()` (void; script error on failure) |
-| `Cmd` | `(name string, args ...string) *Cmd` | Fluent command builder defaulting to `BuildDir()` and `Env()` |
+| `Run` | `(name string, args ...string)` | Execute command in `BuildDir()` with toolchain-prepended `PATH` (resolves configured toolchain tool names; void, script error on failure; does not auto-inject `Env()`) |
+| `Cmd` | `(name string, args ...string) *Cmd` | Fluent command builder defaulting to `BuildDir()` and toolchain-prepended `PATH` (call `.Env(act.Env())` to inject full `Env()`) |
 | `Make` | `(args ...string)` | Run `make` in `BuildDir()` with `Env()` and session `-j` jobs budget (void; script error on failure) |
-| `EnsureConfig` | `(srcDir string) bool` | Generate/patch KConfig `.config` via `make <preset>` when missing or empty (returns `true` if generated) |
+| `EnsureConfig` | `(srcDir string) bool` | Materialize/update KConfig `.config` via `make <preset>` (returns `false` when profile has saved `kconfig` text; runs `make <preset>` once per build when a preset is configured, skipping an existing non-empty `.config` only on unconfigured default-preset fallback) |
 | `CMakeConfigure` / `CMakeBuild` / `CMakeInstall` | `(args ...string)` | Managed CMake configure (fingerprinted in `<CMakeBuildDir>/.vmake_configure.json`), parallel build, and install (into `StagingDir()`) stages (void) |
 | `CMakeBuildDir` | `() string` | Resolved CMake `-B` build directory (`BuildDir()/cmake` default) |
 | `CMakeGlobalFlagsArgs` | `() []string` | Visibility + global flag arguments for manual CMake calls (`CMakeConfigure` includes them automatically) |
@@ -247,7 +247,7 @@ Passed to `OnClean` during `vmake clean` before VMake removes `BuildDir()`.
 | `SourceDir` / `SourcePath` | `() string` / `(elem ...string) string` | Upstream/package source tree and path join helper |
 | `ToolchainName` / `TargetOS` / `TargetTriple` | `() string` | Selected toolchain name, target OS, and target triple |
 | `PackageName` | `() string` | Canonical package name |
-| `Bool` / `String` / `Int` / `Matches` | `(name string) ...` / `(c Condition) bool` | Strict read-only option accessors for this package's options (cross-package `<pkg>:<opt>` reads are rejected in `OnClean`) |
+| `Bool` / `String` / `Int` / `Matches` | `(name string) ...` / `(c Condition) bool` | Strict read-only option accessors for own and visible global options (cross-package `<pkg>:<opt>` reads are rejected in `OnClean`) |
 | `Run` | `(name string, args ...string)` | Execute command in `BuildDir()` (void; script error on failure) |
 | `Cmd` | `(name string, args ...string) *Cmd` | Fluent command builder (`.Dir`, `.Env`, `.Run`, `.TryRun`, `.Output`, `.TryOutput`) |
 | `Make` | `(args ...string)` | Run `make` in `BuildDir()` (void; script error on failure) |
@@ -271,14 +271,14 @@ All setters return `*Target` for chaining (`UseTargetOutput` and `UseOptionalTar
 | `SetTestTimeout` | `(seconds int) *Target` | Per-target test execution timeout in seconds (`0` = unlimited; `--test-timeout` overrides when non-zero) |
 | `SetLinkable` | `(linkable bool) *Target` | Default `true`; `false` suppresses auto-linking on `TargetObject`/`TargetStatic` and link forwarding on grouping `TargetVoid` |
 | `AddFiles` / `RemoveFiles` | `(files ...string) *Target` | Add source files/globs (`RecipeDir()`-relative or absolute); `RemoveFiles` excludes matching patterns from glob expansion |
-| `AddIncludes` / `AddPublicIncludes` | `(dirs ...string) *Target` | Private `-I` dirs and public `-I` dirs propagated along `AddDeps` |
-| `AddPublicIncludeFiles` | `(dir string, patterns ...string) *Target` | Propagate `dir` as a public include and filter `--install-type sdk` installed headers from `dir` by `path.Match` `patterns` |
+| `AddIncludes` / `AddPublicIncludes` | `(dirs ...string) *Target` | Private `-I` dirs and public `-I` dirs propagated along `AddDeps` (`@`-prefixed filters rejected) |
+| `AddPublicIncludeFiles` | `(dir string, patterns ...string) *Target` | Propagate `dir` as a public include and restrict both compile-time header boundary checks and `--install-type sdk` installed headers under `dir` to basename `path.Match` `patterns` (no `/` or `@` prefix) |
 | `AddDefines` / `AddPublicDefines` | `(defines ...string) *Target` | Private `-D` defines and public `-D` defines propagated along `AddDeps` |
 | `AddCFlags` / `AddPublicCFlags` | `(flags ...string) *Target` | Private and public C compiler flags |
 | `AddCxxFlags` / `AddPublicCxxFlags` | `(flags ...string) *Target` | Private and public C++ compiler flags |
 | `AddLdFlags` / `AddPublicLdFlags` | `(flags ...string) *Target` | Private and public linker flags |
 | `AddLinks` / `AddPublicLinks` | `(libs ...string) *Target` | Private and public `-l` link libraries |
-| `AddProvidedLibs` | `(libs ...string) *Target` | Libraries provided from `StagingDir()` by a wrapper target (e.g. `"ssl"`, `"crypto"`) |
+| `AddProvidedLibs` | `(libs ...string) *Target` | Libraries provided from `StagingDir()` by a wrapper target (e.g. `"ssl"`, `"crypto"`; automatic on remote packages, requires explicit `ctx.SetStagingDir(...)` on local `TargetVoid` wrappers) |
 | `AddDeps` | `(targets ...string) *Target` | Public target dependencies (`"local"`, `"//pkg:target"`, `"//pkg:*"`, `"//pkg"`, `"official/zlib"`); propagates compile and link `Public*` |
 | `AddPrivateDeps` | `(targets ...string) *Target` | Private target dependencies: Hop-1 `Public*` applies to this target, cutting off Hop-2+ compile `Public*` and header permissions while keeping link `PublicLdFlags`/`PublicLinks` and C++ linker detection |
 | `AddObjectInputs` | `(targets ...string) *Target` | Absorb concrete `TargetObject` `.o` outputs into a `TargetObject` (`cc -r -nostdlib`) or `TargetStatic` (`ar`) without propagating compile `Public*` |
@@ -290,8 +290,8 @@ All setters return `*Target` for chaining (`UseTargetOutput` and `UseOptionalTar
 | `UseTargetOutput` | `(ref string, name ...string) string` | Wire `AddPrivateDeps` (or cross-unit `unitDep`) + `AddInputs` and return the resolved/symbolic output path for same-package, directly required cross-package, or `@<unit>:<pkg>:<target>` targets |
 | `UseOptionalTargetOutput` | `(ref string, name ...string) string` | Like `UseTargetOutput`, returning `""` with no edge/input only when the requested named output is absent on a valid target |
 | `SetMeta` | `(key string, value any) *Target` | Attach structured target metadata (`string`, `bool`, or `int`), readable via `ctx.TargetMeta` and `vmake inspect` `targets[].meta` |
-| `AddActionInput` | `(key string, value any) *Target` | Include typed parameter (`string`, `bool`, ints, floats, `[]string`) in incremental action signatures and `--explain` |
-| `SetPrebuilt` | `(path string) *Target` | Publish an existing pre-compiled artifact instead of compiling sources |
+| `AddActionInput` | `(key string, value any) *Target` | Include typed parameter (`string`, `bool`, ints, floats, `[]string`) in incremental action signatures and `--explain` (fatal on empty or duplicate key) |
+| `SetPrebuilt` | `(path string) *Target` | Publish an existing pre-compiled artifact instead of compiling sources (fatal on double-set) |
 | `SetInstall` | `(install bool) *Target` | Override default install policy (ordinary non-host C/C++ targets default `true`; `TargetVoid` and host targets default `false`; `SetInstall(true)` on `TargetVoid` installs declared `Outputs`) |
 | `SetInstallDir` | `(dir string) *Target` | Prefix-relative `/` install subdirectory (`.` selects prefix root; `""` restores kind default) |
 | `SetLinkerScript` | `(path string) *Target` | Pass `-T <path>` on `TargetBinary` (fatal on double-set) |
@@ -319,14 +319,14 @@ All removers take `...string` (spread slices with `flags...`) and perform immedi
 ## KConfig (`*api.KConfigEntry`, `api.KConfigResult`, `api.RenderResult`, `api.Diagnostic`)
 
 Created via `ctx.KConfig(name)` in top-level `OnConfig`. Supports two modes:
-1. **Built-in parser (`SetRoot`)**: VMake evaluates the `Kconfig` tree directly, renders it in `vmake config`, and exposes `ctx.KConfigResult(name)` / `act.KConfigResult(name)` (`$(shell,...)` disabled unless `SetAllowShell(true)`; `source` files confined to the repo root).
+1. **Built-in parser (`SetRoot`)**: VMake evaluates the `Kconfig` tree directly, renders it in `vmake config`, and exposes `ctx.KConfigResult(name)` / `act.KConfigResult(name)` (`$(shell,...)` disabled unless `SetAllowShell(true)`; `source` files and symlinks confined to the resolved `SetRoot` directory).
 2. **External menuconfig / defconfig presets**: `AddPreset` / `SetDefaultPreset` / `SetMenuconfigCmd`, materialized via `act.EnsureConfig(act.SourceDir())` inside `SetBuildFunc`.
 
 | `KConfigEntry` Method | Signature | Description |
 |-----------------------|-----------|-------------|
 | `SetDescription` | `(desc string) *KConfigEntry` | Entry description |
 | `SetSrcDir` | `(dir string) *KConfigEntry` | KConfig source directory (relative to package source root or absolute) |
-| `SetRoot` | `(dir string) *KConfigEntry` | Enable built-in `pkg/kconfig` evaluation rooted at `<dir>/Kconfig` |
+| `SetRoot` | `(dir string) *KConfigEntry` | Enable built-in `pkg/kconfig` evaluation rooted at non-empty `<dir>/Kconfig` (relative to KConfig source directory, e.g. `"."`) |
 | `SetConfigPath` | `(path string) *KConfigEntry` | Relative `.config` path inside the KConfig source directory (`SourceDir()` or `SetSrcDir`, default `".config"`; symlink escapes/loops rejected) |
 | `SetBuildConfigPath` | `(path string) *KConfigEntry` | Place per-unit generated KConfig file at relative path inside `BuildDir()` |
 | `SetPrefix` | `(prefix string) *KConfigEntry` | Symbol prefix in `.config` / `autoconf.h` (default `"CONFIG_"`) |
@@ -429,8 +429,8 @@ const (
 | `Default` | `(deps ...string) RequireCase` | Fallback branch for `AddRequiresBy` |
 | `TargetFilename` | `(kind TargetKind, name, targetOS string) string` | Platform-specific primary artifact filename (`PrefixFor` + `name` + `ExtFor`) |
 | `HostExeName` | `(name string) string` | Host executable filename (appends `.exe` on Windows hosts) |
-| `CopyFile` | `(src, dest string) error` | Copy a single file (refuses self-copy) |
-| `CopyDir` | `(src, dest string) error` | Recursively copy directory (skips `.git`) |
-| `CopyDirWithFilter` | `(src, dest string, filter CopyFilter) error` | Copy directory entries accepted by `filter` |
-| `CopyDirIfExists` | `(src, dst string) error` | Copy directory when `src` exists; no-op when absent |
-| `MatchPatterns` | `(patterns []string, name string) bool` | Report whether `name` matches any `filepath.Match` pattern |
+| `CopyFile` | `(src, dest string) error` | Copy a single file (refuses self-copy; denied during read-only inspection) |
+| `CopyDir` | `(src, dest string) error` | Recursively copy directory (skips `.git`; denied during read-only inspection) |
+| `CopyDirWithFilter` | `(src, dest string, filter CopyFilter) error` | Copy directory entries accepted by `filter` (denied during read-only inspection) |
+| `CopyDirIfExists` | `(src, dst string) error` | Copy directory when `src` exists; no-op when absent (denied during read-only inspection) |
+| `MatchPatterns` | `(patterns []string, name string) bool` | Report whether slash-normalized `name` matches any `path.Match` pattern |

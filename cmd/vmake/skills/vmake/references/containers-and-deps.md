@@ -6,14 +6,14 @@ VMake separates **module containers** (versioning, distribution, trust, and chec
 
 | Type | Canonical ID / Manifest | Characteristics |
 | --- | --- | --- |
-| **Root Manifest** | `vmake.json` | Declares `roots`, `dev_roots`, `exports`, `repos`, `modules`, `sources`, `script`, and root-only `visibility` |
+| **Root Manifest** | `vmake.json` | Declares `roots`, `dev_roots`, `exports`, `repos`, `modules`, `sources`, `script`, and root-only `visibility` (unknown top-level fields rejected; required whenever external `modules`, `script.module`, `exports`, or `visibility` are used) |
 | **Local Package** | `"//"` or `"//<rel/path>"` | Path relative to workspace root (e.g. `"//libs/math"`), loaded lazily from `roots` and `AddRequires*` |
-| **Native Module Container** | `<repo>/<module>` (members `<repo>/<module>[/<rel/path>]`) | Git repo registered via `vmake repo add --native` (or `vmake.json` `repos`); root `build.go` is optional; intra-container `"//<rel/path>"` anchors to the owning container |
+| **Native Module Container** | `<repo>/<module>` (members `<repo>/<module>[/<rel/path>]`) | Git repo registered via `vmake repo add --native` (or `vmake.json` `repos`) with a root `build.go` and/or `vmake.json` (`vmake.json` required when root `build.go` is omitted or when declaring `exports`, `modules`, `sources`, `repos`, or `script`); intra-container `"//<rel/path>"` anchors to the owning container |
 | **Registry Package** | `<repo>/<pkg>` (container `<repo>`) | Wrapper `build.go` under `$VMAKE_HOME/repos/<repo>/packages/<first-char>/<pkg>/`; declare `"<repo>": "*"` in `modules` and optional version constraint in `sources` |
 | **Independent Upstream Source (`SetGit`)** | Any package calling `p.SetGit(...)` | Materializes under `.vmake_deps/src/<canonical-key>/src` via `SourceStore` as `ctx.SourceDir()`; locks in `vmake.lock` `sources` |
 | **Local Source Link** | `.vmake/local.json` | `vmake pkg link <target> <git-worktree-root>` for native containers, registry packages, native `SetGit` members, or local `SetGit` packages |
 
-All container/package path segments enforce portable rules across platforms: empty/`.`/`..`, backslashes, control characters, Windows-invalid characters (`<>:"|?*`), trailing dots/spaces, and Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`9`, `LPT1`–`9`) are rejected.
+All container/package path segments enforce a strict portable ASCII allowlist (`[A-Za-z0-9._-]`) per segment: empty/`.`/`..`, trailing dots, spaces, non-ASCII or other punctuation characters, and Windows reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`9`, `LPT1`–`9`, with or without extensions) are rejected.
 
 ## Root Manifest (`vmake.json`)
 
@@ -34,12 +34,12 @@ All container/package path segments enforce portable rules across platforms: emp
 - **`dev_roots`**: local-only entry packages used when this container is the root workspace and `roots` is omitted; ignored when consumed externally.
 - **`exports`**: optional 1-to-1 public package whitelist (`{"hal": "//drivers/hal"}`). When present, external consumers can only depend on or configure `<container>/<exportName>`; when omitted, all non-`internal/` members are importable.
 - **`repos`**: optional self-contained native repo templates (`{"myrepo": {"native": "https://.../myrepo/{name}.git"}}`); global `$VMAKE_HOME/repos` overrides, and trust is still required (`vmake repo trust myrepo --url <template>`).
-- **`modules`**: external container constraints (`"*"` for registries, semver constraint or `{"version": "..."}` for native containers, or `{"path": "../sdk"}` for unlocked local path containers).
-- **`sources`**: optional semver constraints for `SetGit` upstream sources.
+- **`modules`**: required external container map (`"*"` for registries, semver constraint or 40-hex commit SHA — string or `{"version": "..."}` — for native containers, or `{"path": "../sdk"}` for unlocked local path containers). Every external package or `script.imports` container referenced by a container must be declared in that container's `vmake.json` `"modules"`.
+- **`sources`**: optional semver constraints or exact 40-hex commit SHAs for `SetGit` upstream sources.
 - **`visibility`** (workspace root `vmake.json` only; ignored in external containers; invalid schemas fail closed everywhere with `VMAKE_E_VISIBILITY_CONFIG`):
   - **Schema**: required `default` (`"allow"` | `"deny"`), optional non-nested `groups` (`name -> []pattern`), and `rules` (`[{name, from, allow?, deny?}]`). Package patterns: exact (`//app`, `hl/sdk/sys`), subtree (`//board/...`, `hl/sdk/...`), `//...` (all local packages including `//`), `...` (all workspace packages), and `group:<name>`.
   - **Evaluation**: checked per active unit on post-`FilterDeps` direct edges (normalizing `AddRequires*`, `AddDeps`, `AddPrivateDeps`, `AddObjectInputs`, `UseRequires`, `UseTargetOutput`, cross-unit outputs, and `SetTest(true)` edges to `from -> to` package pairs; same-package edges exempt). With zero matching rules, local sources use `default` and remote sources are exempt; with matching rules, **every** matching rule must pass (`deny` beats `allow`; omitted `allow` checks `deny` only, while `allow: []` denies all).
-  - **Enforcement & preflight order**: `build`, `rebuild`, `test`, `check-symbols`, `deps check`, and `config check` fail pre-compile with `VMAKE_E_VISIBILITY`; `inspect` and `deps graph` exit 0 with sorted `error` diagnostics. Package-level edges are checked before source fetch/patches/lockfile/`build/` creation, and target-level edges right after `OnBuild` — a visibility rejection never writes `vmake.lock`, `build/compile_commands.json`, or build/test reports.
+  - **Enforcement & preflight order**: `build`, `rebuild`, `test`, `check-symbols`, `deps check`, and `config check` fail pre-compile with `VMAKE_E_VISIBILITY`; `inspect` (and `inspect --batch`) exits 0 with sorted `VMAKE_E_VISIBILITY` `error` diagnostics (`deps graph` omits visibility checks). Package-level edges are checked before source fetch/patches/lockfile/`build/` creation, and target-level edges right after `OnBuild` — a visibility rejection never writes `vmake.lock`, `build/compile_commands.json`, or build/test reports.
 
 ## Package Edges vs Target Edges & Architecture Boundaries
 
