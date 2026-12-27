@@ -39,9 +39,40 @@ func (p PackageSpec) publishSourceDir() string {
 	return p.recipeDir()
 }
 
+func layoutHasInfo(layout *PackageLayout) bool {
+	return layout != nil && (layout.Dirs.RecipeDir != "" || layout.Ready || layout.BuildKey != "")
+}
+
+// ApplyExplicitStagingDir synchronizes an explicitly configured staging
+// directory from bc onto spec.Info without attaching bc to spec. When
+// spec.Info is nil, it initializes Info from spec.Layout.PkgInfo() if layout
+// carries package info; pre-existing spec.Info fields other than StagingDir
+// are preserved (cloned before mutation). Default/non-explicit staging
+// directories leave spec untouched.
+func ApplyExplicitStagingDir(spec *PackageSpec, bc *api.BuildContext) bool {
+	if spec == nil || !api.BindBuildContextHasExplicitStagingDir(bc) {
+		return false
+	}
+	dir := bc.StagingDir()
+	if dir == "" {
+		return false
+	}
+	if spec.Info == nil {
+		if !layoutHasInfo(spec.Layout) {
+			return false
+		}
+		spec.Info = spec.Layout.PkgInfo()
+	} else {
+		cloned := *spec.Info
+		spec.Info = &cloned
+	}
+	spec.Info.StagingDir = dir
+	return true
+}
+
 func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defaultPlatform api.Platform) PackageSpec {
 	if spec.Info == nil {
-		if spec.Layout != nil && (spec.Layout.Dirs.RecipeDir != "" || spec.Layout.Ready || spec.Layout.BuildKey != "") {
+		if layoutHasInfo(spec.Layout) {
 			spec.Info = spec.Layout.PkgInfo()
 		} else {
 			var ctxRecipe, ctxSource, pkgRecipe string
@@ -61,11 +92,7 @@ func normalizePackageSpec(name string, spec PackageSpec, graph *BuildGraph, defa
 			spec.SourceDir = srcDir
 		}
 	}
-	if spec.Info != nil && spec.BuildCtx != nil && api.BindBuildContextHasExplicitStagingDir(spec.BuildCtx) {
-		if stagingDir := spec.BuildCtx.StagingDir(); stagingDir != "" {
-			spec.Info.StagingDir = stagingDir
-		}
-	}
+	ApplyExplicitStagingDir(&spec, spec.BuildCtx)
 	if spec.Platform.OS == "" && spec.Platform.Triple == "" {
 		switch {
 		case spec.Layout != nil && (spec.Layout.Platform.OS != "" || spec.Layout.Platform.Triple != ""):

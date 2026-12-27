@@ -53,12 +53,7 @@ func auditBoundaries(ctx *RuntimeContext, in *Inspection, graph *UnifiedGraph, r
 	specs := auditPackageSpecs(ctx, in.layouts)
 	for name, bc := range graph.declaredCtxs {
 		spec := specs[name]
-		if spec.Layout == nil || !api.BindBuildContextHasExplicitStagingDir(bc) {
-			continue
-		}
-		if dir := bc.StagingDir(); dir != "" {
-			spec.Info = spec.Layout.PkgInfo()
-			spec.Info.StagingDir = dir
+		if build.ApplyExplicitStagingDir(&spec, bc) {
 			specs[name] = spec
 		}
 	}
