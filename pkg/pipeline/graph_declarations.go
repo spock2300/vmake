@@ -50,7 +50,19 @@ func (d *declarationSet) snapshot() GraphFacts {
 }
 
 func auditBoundaries(ctx *RuntimeContext, in *Inspection, graph *UnifiedGraph, rootDir string) []build.BoundaryViolation {
-	return build.CheckExistingBuildBoundaries(graph.buildGraph, auditPackageSpecs(ctx, in.layouts), rootDir)
+	specs := auditPackageSpecs(ctx, in.layouts)
+	for name, bc := range graph.declaredCtxs {
+		spec := specs[name]
+		if spec.Layout == nil || !api.BindBuildContextHasExplicitStagingDir(bc) {
+			continue
+		}
+		if dir := bc.StagingDir(); dir != "" {
+			spec.Info = spec.Layout.PkgInfo()
+			spec.Info.StagingDir = dir
+			specs[name] = spec
+		}
+	}
+	return build.CheckExistingBuildBoundaries(graph.buildGraph, specs, rootDir)
 }
 
 func (d *declarationSet) declaredTarget(pkgName, targetName string) *api.Target {

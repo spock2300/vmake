@@ -831,3 +831,286 @@ func Main(p *api.Package) {
 		t.Errorf("inspect containers[acme/sdkb] usages = %v, want packages+scripts", usagesByID["acme/sdkb"])
 	}
 }
+
+func TestDepsCheckExplicitStagingDir(t *testing.T) {
+	dir := canonicalTempDir(t)
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//app"]}`,
+		"lib/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.SetStagingDir(ctx.RecipePath("custom"))
+		ctx.Target("lib").SetKind(api.TargetVoid)
+	})
+}`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//lib")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetStatic).AddFiles("app.c").AddDeps("//lib:lib")
+	})
+}`,
+		"lib/custom/include/pub.h": "",
+		"lib/custom/private.h":     "",
+	})
+	for _, tc := range []struct {
+		header string
+		public bool
+	}{
+		{"include/pub.h", true},
+		{"private.h", false},
+	} {
+		t.Run(tc.header, func(t *testing.T) {
+			writeCLIFiles(t, dir, map[string]string{"app/app.c": "#include \"../lib/custom/" + tc.header + "\"\n"})
+			stdout, stderr, code := runInspectCommand(t, dir, "deps", "check", "--json")
+			var env depsCheckEnvelope
+			if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+				t.Fatalf("decode deps check: %v\n%s\n%s", err, stdout, stderr)
+			}
+			if tc.public {
+				if code != 0 || env.Status != "ok" || len(env.Issues) != 0 {
+					t.Fatalf("expected public staging header, exit %d: %+v", code, env)
+				}
+				return
+			}
+			if code == 0 || len(env.Issues) != 1 || env.Issues[0].Kind != "header-boundary" ||
+				!strings.Contains(env.Issues[0].Message, "private header inclusion") || !strings.Contains(env.Issues[0].Message, "//app:app") {
+				t.Fatalf("expected one private header violation, exit %d: %+v", code, env)
+			}
+		})
+	}
+}
+
+func inspectProjectBuildDirs(t *testing.T, projectDir string, names ...string) map[string]string {
+	t.Helper()
+	stdout, stderr, code := runInspectCommand(t, projectDir, "inspect")
+	if code != 0 {
+		t.Fatalf("inspect exit %d: %s\n%s", code, stdout, stderr)
+	}
+	doc := decodeInspectEnvelope(t, stdout)
+	if doc.Status != "ok" || doc.Data == nil {
+		t.Fatalf("inspect status=%q data=%v: %s", doc.Status, doc.Data != nil, stdout)
+	}
+	dirs := make(map[string]string, len(names))
+	for _, name := range names {
+		pkg := inspectPackageNamed(t, doc.Data, name)
+		if pkg.BuildDir == "" {
+			t.Fatalf("inspect package %s has no buildDir: %s", name, stdout)
+		}
+		rel, err := filepath.Rel(projectDir, pkg.BuildDir)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			t.Fatalf("package %s buildDir %q is outside %s: %v", name, pkg.BuildDir, projectDir, err)
+		}
+		dirs[name] = filepath.ToSlash(rel)
+	}
+	return dirs
+}
+
+func TestDepsCheckExplicitStagingDirRelativeAndDepfile(t *testing.T) {
+	dir := canonicalTempDir(t)
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//app"]}`,
+		"lib/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.SetStagingDir("staging")
+		ctx.Target("lib").SetKind(api.TargetVoid)
+	})
+}`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//lib")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetStatic).AddFiles("app.c").AddDeps("//lib:lib")
+	})
+}`,
+	})
+	dirs := inspectProjectBuildDirs(t, dir, "//lib", "//app")
+	stagingRel := filepath.ToSlash(filepath.Join(dirs["//lib"], "staging"))
+	writeCLIFiles(t, dir, map[string]string{
+		stagingRel + "/include/pub.h": "",
+		stagingRel + "/private.h":     "",
+	})
+	sourceFor := func(header string) string {
+		return "#include \"../" + stagingRel + "/" + header + "\"\n"
+	}
+	for _, tc := range []struct {
+		header string
+		public bool
+	}{
+		{"include/pub.h", true},
+		{"private.h", false},
+	} {
+		t.Run(tc.header, func(t *testing.T) {
+			writeCLIFiles(t, dir, map[string]string{"app/app.c": sourceFor(tc.header)})
+			stdout, stderr, code := runInspectCommand(t, dir, "deps", "check", "--json")
+			var env depsCheckEnvelope
+			if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+				t.Fatalf("decode deps check: %v\n%s\n%s", err, stdout, stderr)
+			}
+			if tc.public {
+				if code != 0 || env.Status != "ok" || len(env.Issues) != 0 {
+					t.Fatalf("expected public relative staging header, exit %d: %+v", code, env)
+				}
+				return
+			}
+			if code == 0 || len(env.Issues) != 1 || env.Issues[0].Kind != "header-boundary" ||
+				!strings.Contains(env.Issues[0].Message, "private header inclusion") || !strings.Contains(env.Issues[0].Message, "//app:app") {
+				t.Fatalf("expected one private header violation, exit %d: %+v", code, env)
+			}
+		})
+	}
+
+	t.Run("depfile", func(t *testing.T) {
+		if !hasHostCC() {
+			t.Skip("no host C compiler; static fallback above covers relative staging")
+		}
+		writeCLIFiles(t, dir, map[string]string{"app/app.c": sourceFor("include/pub.h")})
+		stdout, stderr, code := runInspectCommand(t, dir, "build")
+		if code != 0 {
+			t.Fatalf("build with public staging header failed, exit %d: %s\n%s", code, stdout, stderr)
+		}
+		appBuildDir := filepath.Join(dir, filepath.FromSlash(dirs["//app"]))
+		depFiles, err := filepath.Glob(filepath.Join(appBuildDir, "object", "*", "*.d"))
+		if err != nil || len(depFiles) != 1 {
+			t.Fatalf("expected one compiler .d under %s, got %v (err=%v)", appBuildDir, depFiles, err)
+		}
+		// The .d lists only the public header. Switching app.c to a private include
+		// must still pass only if deps check consumes the .d instead of static #include.
+		writeCLIFiles(t, dir, map[string]string{"app/app.c": sourceFor("private.h")})
+		stdout, stderr, code = runInspectCommand(t, dir, "deps", "check", "--json")
+		var env depsCheckEnvelope
+		if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+			t.Fatalf("decode deps check after build: %v\n%s\n%s", err, stdout, stderr)
+		}
+		if code != 0 || env.Status != "ok" || len(env.Issues) != 0 {
+			t.Fatalf("expected .d-backed public staging header, exit %d: %+v", code, env)
+		}
+		privateAbs := filepath.Join(dir, filepath.FromSlash(stagingRel), "private.h")
+		if err := os.WriteFile(depFiles[0], []byte("app.o: "+privateAbs+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		stdout, stderr, code = runInspectCommand(t, dir, "deps", "check", "--json")
+		if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+			t.Fatalf("decode deps check after .d update: %v\n%s\n%s", err, stdout, stderr)
+		}
+		if code == 0 || len(env.Issues) != 1 || env.Issues[0].Kind != "header-boundary" ||
+			!strings.Contains(env.Issues[0].Message, "private header inclusion") || !strings.Contains(env.Issues[0].Message, "//app:app") {
+			t.Fatalf("expected one private header violation from .d, exit %d: %+v", code, env)
+		}
+	})
+}
+
+func TestDepsCheckExplicitStagingDirNotDirectDep(t *testing.T) {
+	libScript := `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.SetStagingDir(ctx.RecipePath("custom"))
+		ctx.Target("lib").SetKind(api.TargetVoid)
+	})
+}`
+	t.Run("transitive", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json":               `{"roots":["//app"]}`,
+			"lib/build.go":             libScript,
+			"lib/custom/include/pub.h": "",
+			"mid/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//lib")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("mid").SetKind(api.TargetStatic).AddFiles("mid.c").AddDeps("//lib:lib")
+	})
+}`,
+			"mid/mid.c": "int mid(void) { return 0; }\n",
+			"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//mid")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetStatic).AddFiles("app.c").AddDeps("//mid:mid")
+	})
+}`,
+			"app/app.c": "#include \"../lib/custom/include/pub.h\"\n",
+		})
+		stdout, stderr, code := runInspectCommand(t, dir, "deps", "check", "--json")
+		var env depsCheckEnvelope
+		if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+			t.Fatalf("decode deps check: %v\n%s\n%s", err, stdout, stderr)
+		}
+		if code == 0 || len(env.Issues) != 1 || env.Issues[0].Kind != "header-boundary" ||
+			!strings.Contains(env.Issues[0].Message, "transitive header inclusion") ||
+			!strings.Contains(env.Issues[0].Message, "//lib") || !strings.Contains(env.Issues[0].Message, "//app:app") {
+			t.Fatalf("expected transitive staging header rejection, exit %d: %+v", code, env)
+		}
+	})
+	t.Run("undeclared", func(t *testing.T) {
+		dir := canonicalTempDir(t)
+		writeCLIFiles(t, dir, map[string]string{
+			"vmake.json":               `{"roots":["//app","//lib"]}`,
+			"lib/build.go":             libScript,
+			"lib/custom/include/pub.h": "",
+			"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetStatic).AddFiles("app.c")
+	})
+}`,
+			"app/app.c": "#include \"../lib/custom/include/pub.h\"\n",
+		})
+		stdout, stderr, code := runInspectCommand(t, dir, "deps", "check", "--json")
+		var env depsCheckEnvelope
+		if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+			t.Fatalf("decode deps check: %v\n%s\n%s", err, stdout, stderr)
+		}
+		if code == 0 || len(env.Issues) != 1 || env.Issues[0].Kind != "header-boundary" ||
+			!strings.Contains(env.Issues[0].Message, "undeclared header dependency") ||
+			!strings.Contains(env.Issues[0].Message, "//lib") || !strings.Contains(env.Issues[0].Message, "//app:app") {
+			t.Fatalf("expected undeclared staging header rejection, exit %d: %+v", code, env)
+		}
+	})
+}
+
+func TestDepsCheckDefaultStagingDirRemainsPrivate(t *testing.T) {
+	dir := canonicalTempDir(t)
+	writeCLIFiles(t, dir, map[string]string{
+		"vmake.json": `{"roots":["//app"]}`,
+		"lib/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("lib").SetKind(api.TargetVoid)
+	})
+}`,
+		"app/build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {
+	p.AddRequires("//lib")
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("app").SetKind(api.TargetStatic).AddFiles("app.c").AddDeps("//lib:lib")
+	})
+}`,
+	})
+	libRel := inspectProjectBuildDirs(t, dir, "//lib")["//lib"]
+	stagingRel := filepath.ToSlash(filepath.Join(libRel, "staging"))
+	writeCLIFiles(t, dir, map[string]string{
+		stagingRel + "/include/pub.h": "",
+		"app/app.c":                   "#include \"../" + stagingRel + "/include/pub.h\"\n",
+	})
+	stdout, stderr, code := runInspectCommand(t, dir, "deps", "check", "--json")
+	var env depsCheckEnvelope
+	if err := json.Unmarshal([]byte(stdout), &env); err != nil {
+		t.Fatalf("decode deps check: %v\n%s\n%s", err, stdout, stderr)
+	}
+	if code == 0 || len(env.Issues) != 1 || env.Issues[0].Kind != "header-boundary" ||
+		!strings.Contains(env.Issues[0].Message, "private header inclusion") || !strings.Contains(env.Issues[0].Message, "//app:app") {
+		t.Fatalf("expected non-explicit default staging header to stay private, exit %d: %+v", code, env)
+	}
+}
