@@ -27,14 +27,12 @@ func (s *Scheduler) finalizeTarget(resolved *ResolvedTarget, pkgInfo *PkgInfo, o
 	if len(api.BindTargetPostLinkDeps(target)) > 0 && len(api.BindTargetPostLinkSteps(target)) == 0 {
 		return false, fmt.Errorf("target %s: AddPostLinkDeps requires at least one post-link step (use AddInputs/AddOutputs for TargetVoid incremental tracking)", resolved.Node.FullName)
 	}
-	if actions := api.BindTargetExternalActions(target); len(actions) > 0 {
-		return s.finalizeExternalActions(resolved, pkgInfo, actions)
-	}
 	if target.Kind() == api.TargetVoid {
 		hasInputs := len(target.Inputs()) > 0
+		hasActionInputs := len(api.BindTargetActionInputs(target)) > 0
 		hasOutputs := len(api.BindTargetVoidOutputs(target)) > 0 || len(api.BindTargetPostLinkOutputs(target)) > 0
-		if (hasInputs && hasOutputs) || (api.BindTargetHasExplicitInputs(target) && !hasOutputs) {
-			return s.finalizeIncrementalVoid(resolved, pkgInfo, nil)
+		if ((hasInputs || hasActionInputs) && hasOutputs) || ((api.BindTargetHasExplicitInputs(target) || hasActionInputs) && !hasOutputs) {
+			return s.finalizeIncrementalVoid(resolved, pkgInfo)
 		}
 		if err := s.buildVoidTarget(resolved); err != nil {
 			return false, err
@@ -366,10 +364,10 @@ func (s *Scheduler) expandTargetInputs(targetName, pkgName string, declaredDeps 
 	return unique(inputs), nil
 }
 
-func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *PkgInfo, externalOutputs []string) (bool, error) {
+func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *PkgInfo) (bool, error) {
 	target := resolved.Node.Target
 	hasVoidOutputs := len(api.BindTargetVoidOutputs(target)) > 0 || len(api.BindTargetPostLinkOutputs(target)) > 0
-	if externalOutputs == nil && (len(target.Inputs()) == 0 || !hasVoidOutputs) {
+	if (len(target.Inputs()) == 0 && len(api.BindTargetActionInputs(target)) == 0) || !hasVoidOutputs {
 		return false, fmt.Errorf("target %s: TargetVoid incremental tracking requires both AddInputs and AddOutputs", resolved.Node.FullName)
 	}
 	buildDir := pkgInfo.EffectiveBuildDir()
@@ -377,7 +375,6 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 	if err != nil {
 		return false, err
 	}
-	inputs = append(inputs, externalOutputs...)
 	for _, dep := range api.BindTargetPostLinkDeps(target) {
 		resolvedDep, err := s.expandTargetInput(buildDir, dep)
 		if err != nil {
@@ -437,6 +434,9 @@ func (s *Scheduler) finalizeIncrementalVoid(resolved *ResolvedTarget, pkgInfo *P
 			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := verifyVoidOutputs(target, pkgInfo); err != nil {
 			return nil, err
 		}
 		if err := verifyPostLinkOutputs(target, pkgInfo, resolved.OutputPath); err != nil {

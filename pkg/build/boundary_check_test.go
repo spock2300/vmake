@@ -1,6 +1,7 @@
 package build
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -839,5 +840,131 @@ func TestHeaderBoundaryPublicIncludeRuleWhitelist(t *testing.T) {
 	}, pkgMeta, pkgDirs)
 	if err := sBad.BuildAll(); err == nil || !strings.Contains(err.Error(), "private header inclusion") {
 		t.Fatalf("expected non-whitelisted header in public include dir to be rejected as private, got %v", err)
+	}
+}
+
+func TestCrossPackageAbsoluteAndBuildOutputInputsEnforcement(t *testing.T) {
+	root := t.TempDir()
+	writeTestFiles(t, root, map[string]string{
+		"lib/data.txt":   "secret\n",
+		"board/spec.dts": "/ {};\n",
+		"sdk/dt/gen.txt": "dt\n",
+		"app/in.txt":     "app\n",
+	})
+	libDir := filepath.Join(root, "lib")
+	boardDir := filepath.Join(root, "board")
+	sdkDir := filepath.Join(root, "sdk", "dt")
+	appDir := filepath.Join(root, "app")
+
+	pkgDirs := map[string]string{
+		"//lib":   libDir,
+		"//board": boardDir,
+		"sdk/dt":  sdkDir,
+		"//app":   appDir,
+	}
+	specs := testPackageSpecsFromDirs(pkgDirs)
+
+	// 1. Cross-package parent-relative ../ input is rejected.
+	relEscapeGraph, err := NewBuildGraph(map[string]map[string]*api.Target{
+		"//lib": {"lib": api.BindNewTestTarget("lib").SetKind(api.TargetVoid)},
+		"//app": {
+			"gen": api.BindNewTestTarget("gen").
+				SetKind(api.TargetVoid).
+				AddInputs("../lib/data.txt").
+				AddOutputs("$builddir/out.txt"),
+		},
+	}, map[string]PkgBuildMeta{
+		"//lib": {Container: "//", VisPath: "@local/lib"},
+		"//app": {Container: "//", VisPath: "@local/app"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations := CheckExistingBuildBoundaries(relEscapeGraph, specs, root)
+	if len(violations) == 0 || !strings.Contains(violations[0].Message, "cross-package relative input:") {
+		t.Fatalf("cross-package relative input violations = %+v, want cross-package relative input", violations)
+	}
+
+	// 2. Raw cross-package BuildDir input is rejected even with declared package dependency.
+	libBuildFile := filepath.Join(libDir, "build", "k1", "rustc_cfg")
+	rawBuildOutGraph, err := NewBuildGraph(map[string]map[string]*api.Target{
+		"//lib": {"lib": api.BindNewTestTarget("lib").SetKind(api.TargetVoid)},
+		"//app": {
+			"gen": api.BindNewTestTarget("gen").
+				SetKind(api.TargetVoid).
+				AddDeps("//lib:lib").
+				AddInputs(libBuildFile).
+				AddOutputs("$builddir/out.txt"),
+		},
+	}, map[string]PkgBuildMeta{
+		"//lib": {Container: "//", VisPath: "@local/lib"},
+		"//app": {Container: "//", VisPath: "@local/app", Deps: []string{"//lib"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations = CheckExistingBuildBoundaries(rawBuildOutGraph, specs, root)
+	if len(violations) == 0 || !strings.Contains(violations[0].Message, "cross-package build output input:") {
+		t.Fatalf("raw cross-package build output violations = %+v, want cross-package build output input", violations)
+	}
+
+	// 3. Static non-build-product file watch (e.g. top-down DTS spec) and UseTargetOutput-consumed build output succeed.
+	libProducer := api.BindNewTestTarget("cfg").
+		SetKind(api.TargetVoid).
+		AddNamedOutput("rustc_cfg", libBuildFile)
+	appPkg := api.NewPackage()
+	if err := api.BindInitScriptPackage(appPkg, "//app", appDir, "", nil, func(p *api.Package) {
+		p.OnBuild(func(ctx *api.BuildContext) {
+			gen := ctx.Target("gen").SetKind(api.TargetVoid)
+			consumedPath := gen.UseTargetOutput("//lib:cfg", "rustc_cfg")
+			gen.AddInputs(consumedPath).AddOutputs("$builddir/out.txt")
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	appRes, err := api.BindEvalBuild(api.BindBuildInput{
+		WorkDir: appDir,
+		Facts: api.BindPhaseFacts{
+			Phase:               api.BindPhaseBuild,
+			Name:                "//app",
+			Package:             appPkg,
+			Dirs:                api.PkgDirs{RecipeDir: appDir, BuildDir: filepath.Join(appDir, "build", "k1")},
+			Platform:            api.Platform{OS: runtime.GOOS},
+			CompilerIndependent: true,
+		},
+		Callbacks: api.BindBuildCallbacks{
+			TargetOutput: func(_ *api.BuildContext, _ *api.Target, ref, name string) (string, error) {
+				if ref == "//lib:cfg" && name == "rustc_cfg" {
+					return libBuildFile, nil
+				}
+				return "", fmt.Errorf("unexpected ref %s (%s)", ref, name)
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	okGraph, err := NewBuildGraph(map[string]map[string]*api.Target{
+		"//lib":   {"cfg": libProducer},
+		"//board": {"board": api.BindNewTestTarget("board").SetKind(api.TargetVoid).AddDeps("sdk/dt:gen")},
+		"sdk/dt": {
+			"gen": api.BindNewTestTarget("gen").
+				SetKind(api.TargetVoid).
+				AddInputs(filepath.Join(boardDir, "spec.dts")).
+				AddOutputs("$builddir/dt.h"),
+		},
+		"//app": appRes.Targets,
+	}, map[string]PkgBuildMeta{
+		"//lib":   {Container: "//", VisPath: "@local/lib"},
+		"//board": {Container: "//", VisPath: "@local/board", Deps: []string{"sdk/dt"}},
+		"sdk/dt":  {Container: "sdk", VisPath: "sdk/dt", Linked: true},
+		"//app":   {Container: "//", VisPath: "@local/app", Deps: []string{"//lib"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if violations = CheckExistingBuildBoundaries(okGraph, specs, root); len(violations) != 0 {
+		t.Fatalf("expected authorized inputs to pass, got %+v", violations)
 	}
 }

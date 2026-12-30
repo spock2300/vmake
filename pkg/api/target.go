@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
-	"github.com/spock2300/vmake/pkg/externalplan"
 )
 
 type PostLinkStep struct {
@@ -66,7 +65,6 @@ type Target struct {
 	meta              map[string]any
 	actionInputs      map[string]any
 	genRules          []GenRule
-	externalActions   []externalplan.Action
 }
 
 func (t *Target) requireMutable(op string) {

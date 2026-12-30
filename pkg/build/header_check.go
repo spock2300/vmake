@@ -279,6 +279,27 @@ func (a *headerAuditor) hasDirectSourceDep(fromPkg, toPkg string) bool {
 	return slices.Contains(a.env.Graph.PkgMeta[fromPkg].SourceDeps, toPkg)
 }
 
+func (a *headerAuditor) isPkgBuildProduct(pkgName, absPath string) bool {
+	spec, ok := a.env.Packages[pkgName]
+	if !ok || absPath == "" {
+		return false
+	}
+	for _, p := range a.pathVariants(absPath) {
+		if spec.Info != nil && buildProductPath(spec.Info, spec.Info.RecipeDir, p) {
+			return true
+		}
+		if bctx := spec.BuildCtx; bctx != nil {
+			bdirs := api.BindBuildContextDirs(bctx)
+			for _, dir := range []string{bdirs.BuildDir, bdirs.StagingDir} {
+				if cleanDir := cleanAbs(dir); cleanDir != "" && hasPathPrefix(p, cleanDir) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 func (a *headerAuditor) populateHeaderBoundaries(node *BuildNode, resolved *ResolvedTarget) {
 	resolved.DeclaredDepPkgs = make(map[string]bool)
 	resolved.DirectDepPkgs = make(map[string]bool)
@@ -568,8 +589,20 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 		}
 	}
 
+	consumed := make(map[string]bool)
+	for _, raw := range api.BindTargetConsumedOutputs(t) {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		consumed[raw] = true
+		for _, p := range a.pathVariants(cleanAbs(resolvePkgPath(sourceDir, buildDir, raw))) {
+			consumed[p] = true
+		}
+	}
+
 	for _, raw := range t.Inputs() {
-		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) || strings.HasPrefix(raw, api.BindTargetOutputTokenPrefix()) {
+		if strings.TrimSpace(raw) == "" || strings.HasPrefix(raw, api.BindBuildDirToken()) ||
+			strings.HasPrefix(raw, api.BindTargetOutputTokenPrefix()) || consumed[raw] {
 			continue
 		}
 		if hasGlobMeta(raw) {
@@ -591,12 +624,22 @@ func (a *headerAuditor) checkTargetDeclaredPaths(resolved *ResolvedTarget, sourc
 			}
 			continue
 		}
-		if !isParentRelative(raw) {
+		if isParentRelative(raw) {
+			if _, owner := crossOwner(raw); owner != "" {
+				return fmt.Errorf(
+					"cross-package relative input: target %s AddInputs(%q) escapes into package %q (use UseTargetOutput or DepSourceDir instead of ../)",
+					node.FullName, raw, owner,
+				)
+			}
 			continue
 		}
-		if _, owner := crossOwner(raw); owner != "" {
+		abs, owner := crossOwner(raw)
+		if owner == "" || consumed[abs] {
+			continue
+		}
+		if a.isPkgBuildProduct(owner, abs) {
 			return fmt.Errorf(
-				"cross-package relative input: target %s AddInputs(%q) escapes into package %q (use UseTargetOutput or DepSourceDir instead of ../)",
+				"cross-package build output input: target %s AddInputs(%q) points into build directory of package %q (use AddNamedOutput and UseTargetOutput)",
 				node.FullName, raw, owner,
 			)
 		}

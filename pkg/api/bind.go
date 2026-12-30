@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/spock2300/vmake/pkg/externalplan"
 	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
@@ -876,13 +875,6 @@ func BindTargetUnitDeps(t *Target) []CrossUnitOutputEdge {
 		return nil
 	}
 	return append([]CrossUnitOutputEdge(nil), t.unitDeps...)
-}
-
-func BindTargetExternalActions(t *Target) []externalplan.Action {
-	if t == nil || len(t.externalActions) == 0 {
-		return nil
-	}
-	return cloneExternalActions(t.externalActions)
 }
 
 func BindTargetInstallState(t *Target) BindTargetInstallMode {

@@ -53,7 +53,7 @@
 
 - **`BuildKey`（决定 `BuildDir` 轮换）**：唯一来源于 `pipeline.LayoutFacts`（构建期与巡检期布局求值严格共享同一组输入），覆盖格式版本、工具链身份（含工具可执行文件指纹）、构建轴（`opt`/`dbg`/`assert`）、包有效选项、有序全局 flags、物化源码 commit，以及 `SetBuildConfigPath` 的有效 Kconfig 输入；**远程包**额外包含版本号与补丁集哈希。配置文件名、`description` 与 `build.go` 文本不进入 `BuildKey`。
 - **补丁与源码恢复**：补丁仅应用于 `.vmake_deps/src/<canonical-key>/src` 托管工作树（普通本地包、`pkg link` 与本地路径容器拒绝打补丁）。同一锁定 commit 下补丁集变化执行本地 `git checkout --force --detach` + `git clean -fdx` 后重打补丁，并在 `state.json` 记录 `patchesApplied`；本地 `SetGit` 包补丁变化会重置源码树但不轮换本地 `BuildDir`。
-- **编译/链接与 `TargetVoid` 签名**：记录有序命令、工具身份与有效环境（含 `VMAKE_ENV_EXTRA`）。源文件、`.d` 头文件、链接脚本、`AddPostLinkDeps` 按**内容 SHA-256** 校验；`.o`、依赖库、包内 prebuilt 源与输出按 `size/mtime/mode` 校验。`object/<objDir>` 按 `(target, source)` 摘要前 16 位隔离；Windows GNU 长参数使用 `state/rsp/rsp-<hash>.rsp`。链接与全部 `AddPostLink*` 作为单一原子动作提交（有后处理的 prebuilt 先复制再改写）。`TargetVoid` 默认每会话执行一次（`CMakeConfigure` 由 `.vmake_configure.json` 指纹缓存）；同时声明 `AddInputs` + `AddOutputs` 时启用 VMake 增量并记录去注释 AST 摘要 `ScriptDigest`（`--explain` 区分脚本变更与输入变更）。
+- **编译/链接与 `TargetVoid` 签名**：记录有序命令、工具身份与有效环境（含 `VMAKE_ENV_EXTRA`）。源文件、`.d` 头文件、链接脚本、`AddPostLinkDeps` 按**内容 SHA-256** 校验；`.o`、依赖库、包内 prebuilt 源与输出按 `size/mtime/mode` 校验。`object/<objDir>` 按 `(target, source)` 摘要前 16 位隔离；Windows GNU 长参数使用 `state/rsp/rsp-<hash>.rsp`。链接与全部 `AddPostLink*` 作为单一原子动作提交（有后处理的 prebuilt 先复制再改写）。`TargetVoid` 默认每会话执行一次（`CMakeConfigure` 由 `.vmake_configure.json` 指纹缓存）；同时声明 `AddInputs`/`UseTargetOutput`/`AddActionInput` + `AddOutputs`/`AddNamedOutput` 时启用 VMake 增量并记录去注释 AST 摘要 `ScriptDigest`（`--explain` 区分脚本变更与输入变更）。
 
 ## 4. 存储布局、锁层级与并发隔离
 
@@ -137,7 +137,6 @@ $VMAKE_HOME/
 | `pkg/kconfig/` | 纯标准库 Kconfig 语法解析、求值、`.config` 渲染与外部编辑保护 |
 | `pkg/pipeline/` | `LoadedWorkspace`、1..N 构建/巡检/清理/安装/测试编排、可见性预检、`PackageLayout` 与清单恢复 |
 | `pkg/build/` | 双层目标图（`BuildTargetGraph`）、`BuildKey`、串行 `Scheduler`、动作签名、`.d` 头文件审计与事务安装 |
-| `pkg/externalplan/` | `ImportExternalBuildPlan` JSON 契约校验、令牌降级与增量动作规格（[ADR-0014](adr/0014-external-build-plan-contract.md)） |
 | `pkg/buildreport/` | `vmake-build.json` / `vmake-test.json`（`schemaVersion: 2`）生成与编译器/脚本诊断提取 |
 | `pkg/catalog/` | `pkg search` / `pkg show` 只读包目录检索（支持无根 `build.go` 的原生容器） |
 | `pkg/symcheck/` | `vmake check-symbols` ELF 动态符号与版本脚本审计 |

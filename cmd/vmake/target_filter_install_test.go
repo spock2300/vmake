@@ -288,3 +288,98 @@ func Main(p *api.Package) {
 		t.Fatalf("partially unmatched multi-unit filter accepted: code=%d stdout=%s stderr=%s", code, out, stderr)
 	}
 }
+
+func TestTestCommandRejectsBuildOnlyFlags(t *testing.T) {
+	root, state := canonicalTempDir(t), canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{"vmake.json": `{"roots":["//"]}`, "build.go": `package main
+import "github.com/spock2300/vmake/pkg/api"
+func Main(p *api.Package) {}`})
+	for _, flag := range []string{"--install", "--prefix", "--tests"} {
+		out, stderr, code := runCLI(t, root, state, nil, "test", flag, "val")
+		if code == 0 || !strings.Contains(out+stderr, "unknown flag: "+flag) {
+			t.Fatalf("%s: %d %s%s", flag, code, out, stderr)
+		}
+	}
+	for _, flag := range []string{"--package", "--target"} {
+		out, stderr, code := runCLI(t, root, state, nil, "test", flag, "//app:one")
+		if code == 0 || !strings.Contains(out+stderr, "matched no active targets") {
+			t.Fatalf("%s: %d %s%s", flag, code, out, stderr)
+		}
+	}
+}
+
+func TestBuildFilterFlagsSelectPackageAndTarget(t *testing.T) {
+	root := canonicalTempDir(t)
+	state := canonicalTempDir(t)
+	writeCLIFiles(t, root, map[string]string{
+		"vmake.json":           `{"roots":["//a","//b"]}`,
+		"configs/default.json": `{"version":"1","entries":{}}`,
+		"a/build.go": `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("one").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(` + "`" + filepath.ToSlash(filepath.Join(root, "a-ran")) + "`" + `, []byte("1"), 0644) })
+		ctx.Target("two").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(` + "`" + filepath.ToSlash(filepath.Join(root, "a-two-ran")) + "`" + `, []byte("1"), 0644) })
+	})
+}
+`,
+		"b/build.go": `package main
+import (
+	"os"
+	"github.com/spock2300/vmake/pkg/api"
+)
+func Main(p *api.Package) {
+	p.OnBuild(func(ctx *api.BuildContext) {
+		ctx.Target("other").SetKind(api.TargetVoid).SetBuildFunc(func(act *api.ActionContext) error { return os.WriteFile(` + "`" + filepath.ToSlash(filepath.Join(root, "b-ran")) + "`" + `, []byte("1"), 0644) })
+	})
+}
+`,
+	})
+
+	if out, stderr, code := runCLI(t, root, state, nil, "build", "--target", "//a:one"); code != 0 {
+		t.Fatalf("filtered build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	for _, name := range []string{"a-ran", "a-two-ran", "b-ran"} {
+		_, err := os.Stat(filepath.Join(root, name))
+		if name == "a-ran" {
+			if err != nil {
+				t.Fatalf("selected target did not run: %v", err)
+			}
+		} else if !os.IsNotExist(err) {
+			t.Fatalf("unselected %s ran or stat failed: %v", name, err)
+		}
+	}
+	var report struct {
+		Targets []struct {
+			Package string `json:"package"`
+			Target  string `json:"target"`
+		} `json:"targets"`
+	}
+	data, err := os.ReadFile(filepath.Join(root, "build", "vmake-build.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Targets) != 1 || report.Targets[0].Package != "//a" || report.Targets[0].Target != "one" {
+		t.Fatalf("filtered build report targets = %+v", report.Targets)
+	}
+
+	if out, stderr, code := runCLI(t, root, state, nil, []string{}...); code != 0 {
+		t.Fatalf("default build failed code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+	for _, name := range []string{"a-two-ran", "b-ran"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatalf("default build missed %s after filtered build: %v", name, err)
+		}
+	}
+
+	out, stderr, code := runCLI(t, root, state, nil, "build", "--target", "//a:missing")
+	if code == 0 || !strings.Contains(out+stderr, "matched no active targets") {
+		t.Fatalf("unknown filter accepted: code=%d stdout=%s stderr=%s", code, out, stderr)
+	}
+}

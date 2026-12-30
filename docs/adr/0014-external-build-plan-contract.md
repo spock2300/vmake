@@ -1,8 +1,12 @@
 # ADR-0014: 外部构建计划契约与动作签名归属
 
-- **Status:** Accepted
-- **Date:** 2026-12-14
-- **Related:** [ADR-0009](0009-pure-declarative-onbuild.md)、[ADR-0012](0012-artifact-consistency-and-declaration-purity.md)
+- **Status:** Superseded by VMake 2.0 `script.exports` helpers and unified incremental `TargetVoid` ([ADR-0004](0004-cross-container-script-helpers.md), [ADR-0017](0017-v2-closed-loop-script-contract-and-positive-allowlist.md))
+- **Date:** 2026-12-14 (Superseded 2026-12-30)
+- **Related:** [ADR-0004](0004-cross-container-script-helpers.md)、[ADR-0009](0009-pure-declarative-onbuild.md)、[ADR-0012](0012-artifact-consistency-and-declaration-purity.md)、[ADR-0017](0017-v2-closed-loop-script-contract-and-positive-allowlist.md)
+
+## 演进说明（2026-12-30）
+
+在 VMake 2.0 闭环脚本契约与跨容器**脚本辅助包**（`script.exports`）成熟后，异构语言编译器（如 Rust `rustc`）、硬件描述（如 Go-DTS）及外部元构建求值产物（如 GN 导出的 JSON 计划）均可在领域容器的纯 Go **脚本辅助包**中于 `OnBuild` 期直接解析，并统一降级为原生 `Target` 与单一增量 `TargetVoid`（`AddInputs` / `AddActionInput` + `AddOutputs` / `AddNamedOutput` + `SetBuildFunc(act.Cmd)`）。核心引擎移除 `pkg/externalplan`、`BuildContext.ImportExternalBuildPlan` 与独立的 `external_action.go` 执行分叉，消除平行 JSON 目标 DSL 与双轨 `TargetVoid` 状态机。
 
 ## 背景
 

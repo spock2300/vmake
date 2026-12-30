@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/toolchain"
 )
 
 func TestVoidCallbackRunsEachSessionWithoutInvalidatingUnchangedNativeInputs(t *testing.T) {
@@ -81,4 +82,97 @@ func TestVoidCallbackRunsEachSessionWithoutInvalidatingUnchangedNativeInputs(t *
 	value = 2
 	build(3, 2, "2")
 	build(4, 2, "2")
+}
+
+func TestIncrementalVoidWithActionInputsOnlyAndOutputVerification(t *testing.T) {
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	outPath := filepath.Join(buildDir, "gen", "stamp.txt")
+	runs := 0
+	emitOutput := true
+
+	runBuild := func(tag string) error {
+		gen := makeTargetWithDeps("stamp").
+			SetKind(api.TargetVoid).
+			AddActionInput("tag", tag).
+			AddOutputs(outPath).
+			SetBuildFunc(func(*api.ActionContext) error {
+				runs++
+				if !emitOutput {
+					return nil
+				}
+				return os.WriteFile(outPath, []byte(tag), 0644)
+			})
+		graph, err := NewBuildGraph(map[string]map[string]*api.Target{
+			"p": {"stamp": gen},
+		}, map[string]PkgBuildMeta{"p": {Container: "//"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirs := map[string]*api.PkgDirs{"p": {RecipeDir: dir, BuildDir: buildDir}}
+		env := testBuildEnv(dirs, testBuildPackages(dirs), nil, NewSession(nil), dir)
+		pkgSpec := env.Packages["p"]
+		pkgSpec.CompilerIndependent = true
+		env.Packages["p"] = pkgSpec
+		hostTC := toolchain.Toolchain{Name: "host"}
+		job := testBuildJob(graph, &hostTC, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
+		_, err = job.Run()
+		return err
+	}
+
+	if err := runBuild("v1"); err != nil {
+		t.Fatalf("first build: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("runs = %d, want 1", runs)
+	}
+	if data, err := os.ReadFile(outPath); err != nil || string(data) != "v1" {
+		t.Fatalf("output = %q, %v", data, err)
+	}
+
+	if err := runBuild("v1"); err != nil {
+		t.Fatalf("cached build: %v", err)
+	}
+	if runs != 1 {
+		t.Fatalf("cached build reran: runs = %d, want 1", runs)
+	}
+
+	if err := runBuild("v2"); err != nil {
+		t.Fatalf("changed action input build: %v", err)
+	}
+	if runs != 2 {
+		t.Fatalf("changed action input runs = %d, want 2", runs)
+	}
+	if data, err := os.ReadFile(outPath); err != nil || string(data) != "v2" {
+		t.Fatalf("updated output = %q, %v", data, err)
+	}
+
+	if err := os.Remove(outPath); err != nil {
+		t.Fatal(err)
+	}
+	emitOutput = false
+	if err := runBuild("v3"); err == nil || !strings.Contains(err.Error(), "declared void output") {
+		t.Fatalf("missing output error = %v, want declared void output", err)
+	}
+
+	missingOutputsTarget := api.BindNewTestTarget("bad").
+		SetKind(api.TargetVoid).
+		AddActionInput("tag", "v1").
+		SetBuildFunc(func(_ *api.ActionContext) error { return nil })
+	badGraph, err := NewBuildGraph(map[string]map[string]*api.Target{
+		"p": {"bad": missingOutputsTarget},
+	}, map[string]PkgBuildMeta{"p": {Container: "//"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := map[string]*api.PkgDirs{"p": {RecipeDir: dir, BuildDir: buildDir}}
+	env := testBuildEnv(dirs, testBuildPackages(dirs), nil, NewSession(nil), dir)
+	pkgSpec := env.Packages["p"]
+	pkgSpec.CompilerIndependent = true
+	env.Packages["p"] = pkgSpec
+	hostTC := toolchain.Toolchain{Name: "host"}
+	badJob := testBuildJob(badGraph, &hostTC, env, api.ResolveBuildAxes(nil), api.Platform{OS: runtime.GOOS}, false)
+	if _, err := badJob.Run(); err == nil || !strings.Contains(err.Error(), "TargetVoid incremental tracking requires both AddInputs and AddOutputs") {
+		t.Fatalf("AddActionInput without AddOutputs err = %v, want incremental tracking error", err)
+	}
 }
