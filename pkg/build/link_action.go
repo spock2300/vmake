@@ -66,7 +66,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 			}, policy, workDir)
 		case api.TargetStatic:
 			objects := selectStaticArchiveInputs(objs, resolved.ObjectInputs, resolved.DepArtifacts)
-			linkCommand = prof.linker.staticCommand(objects, resolved.OutputPath, workDir)
+			linkCommand, err = prof.linker.staticCommand(objects, resolved.OutputPath, workDir)
 		case api.TargetShared:
 			flags := append([]string{}, resolved.AllLdFlags...)
 			for _, link := range resolved.AllLinks {
@@ -78,7 +78,7 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 			if inErr != nil {
 				return nil, inErr
 			}
-			linkCommand = prof.linker.objectCommand(inputs, resolved.AllCFlags, resolved.AllLdFlags, resolved.OutputPath, workDir)
+			linkCommand, err = prof.linker.objectCommand(inputs, resolved.AllCFlags, resolved.AllLdFlags, resolved.OutputPath, workDir)
 		default:
 			return nil, fmt.Errorf("target %s has unknown kind %q", resolved.Node.FullName, target.Kind())
 		}
@@ -92,7 +92,10 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 				s.hashes.evict(workDir, libraries)
 			}
 		}
-		linkCommand = linkCommandForHost(runtime.GOOS, workDir, resolveWorkPath(workDir, info.RspDir()), linkCommand)
+		linkCommand, err = linkCommandForHost(runtime.GOOS, workDir, resolveWorkPath(workDir, info.RspDir()), linkCommand)
+		if err != nil {
+			return nil, err
+		}
 		if importLibrary := resolved.Placement.ImportLib; importLibrary != "" {
 			action.Outputs = append(action.Outputs, importLibrary)
 		}
@@ -125,13 +128,17 @@ func (s *Scheduler) planLink(resolved *ResolvedTarget, objs []string) (*plannedA
 	return action, nil
 }
 
-func linkCommandForHost(hostOS, workDir, rspDir string, command commandSpec) commandSpec {
+func linkCommandForHost(hostOS, workDir, rspDir string, command commandSpec) (commandSpec, error) {
 	dir := responseFileDir(hostOS, rspDir)
 	if dir == "" || len(command.Args) == 0 {
-		return command
+		return command, nil
 	}
 	file := responseFileFor(dir, command.Args)
-	return commandSpec{Program: command.Program, Args: []string{responseFileArg(hostOS, workDir, file)}, response: file}
+	rspArg, err := responseFileArg(hostOS, workDir, file)
+	if err != nil {
+		return commandSpec{}, err
+	}
+	return commandSpec{Program: command.Program, Args: []string{rspArg}, response: file}, nil
 }
 
 // buildProductPath reports whether path was produced by the package's build.

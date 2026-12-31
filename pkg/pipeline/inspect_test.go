@@ -226,7 +226,7 @@ func TestInspectLocalGitWithMaterializedTree(t *testing.T) {
 	if err := s.selectPackageSource("//dep"); err != nil {
 		t.Fatal(err)
 	}
-	s.pkgDirs["//dep"] = makeLocalPkgDirs(dep.Source.Dir, localPkgKeyFromParts("cc-key", s.cfg.axesKey(), nil, "", s.sourceCommits["//dep"]))
+	s.pkgDirs["//dep"] = makeLocalPkgDirs(s.ctx.Paths.ProjectDir, "//dep", dep.Source.Dir, localPkgKeyFromParts("cc-key", s.cfg.axesKey(), nil, "", s.sourceCommits["//dep"]))
 	if err := s.preparePackageWorkspace("//dep"); err != nil {
 		t.Fatal(err)
 	}
@@ -239,8 +239,9 @@ func TestInspectLocalGitWithMaterializedTree(t *testing.T) {
 	if dirs == nil || dirs.BuildDir == "" {
 		t.Fatalf("materialized local git directories = %+v, want a computed build key", dirs)
 	}
-	if !strings.HasPrefix(dirs.BuildDir, filepath.Join(dep.Source.Dir, "build")+string(filepath.Separator)) {
-		t.Fatalf("materialized local git BuildDir = %s, want under %s", dirs.BuildDir, filepath.Join(dep.Source.Dir, "build"))
+	wantBase := build.LocalBuildBase(s.ctx.Paths.ProjectDir, "//dep")
+	if !strings.HasPrefix(dirs.BuildDir, wantBase+string(filepath.Separator)) {
+		t.Fatalf("materialized local git BuildDir = %s, want under %s", dirs.BuildDir, wantBase)
 	}
 }
 

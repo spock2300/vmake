@@ -156,7 +156,7 @@ func TestCleanPackagesSkipsUnresolvedPackageToolchain(t *testing.T) {
 		t.Fatal("inspection does not report //")
 	}
 	active := view.Dirs.BuildDir
-	otherDecoy := filepath.Join(otherDir, "build", "other-configuration")
+	otherDecoy := filepath.Join(build.LocalBuildBase(root, "//other"), "0123456789abcdef")
 	for _, dir := range []string{active, otherDecoy} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
@@ -346,14 +346,16 @@ func TestRemainingBuildDirectoriesCountsOtherConfigurations(t *testing.T) {
 	r.Graph().Packages["//extra"] = newLocalNode(extraDir, "//extra")
 	r.Graph().Order = []string{"//app", "//extra"}
 	ctx := &RuntimeContext{Resolver: r, DepGraph: r.Graph()}
+	appBase := build.LocalBuildBase(root, "//app")
+	extraBase := build.LocalBuildBase(root, "//extra")
 	dirs := map[string]*api.PkgDirs{
-		"//app": {RecipeDir: appDir, BuildDir: filepath.Join(appDir, "build", "0123456789abcdef")},
+		"//app": {RecipeDir: appDir, BuildDir: filepath.Join(appBase, "0123456789abcdef")},
 	}
 	for _, dir := range []string{
-		filepath.Join(appDir, "build", "0123456789abcdef"),
-		filepath.Join(appDir, "build", "fedcba9876543210"),
-		filepath.Join(appDir, "build", "notes"),
-		filepath.Join(extraDir, "build", "1111111111111111"),
+		filepath.Join(appBase, "0123456789abcdef"),
+		filepath.Join(appBase, "fedcba9876543210"),
+		filepath.Join(appBase, "notes"),
+		filepath.Join(extraBase, "1111111111111111"),
 	} {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)

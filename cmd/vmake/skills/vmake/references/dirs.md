@@ -18,7 +18,7 @@ Every package across `local`, `native`, and `registry` origins separates four di
 
 Build directories use the **first 16 hex characters** of the full 64-hex SHA-256 `BuildKey` (`<keyDir>`, e.g. `build/69970c4f511b8711/`) to allow variant coexistence within Windows `MAX_PATH`:
 
-- **Local packages (including local `SetGit`)**: `<RecipeDir>/build/<keyDir>/`
+- **Local packages (including local `SetGit`)**: root `"//"` uses `<projectRoot>/build/<keyDir>/`; non-root local packages `"//<rel>"` use `<projectRoot>/build/_pkgs/<slug-12hex>/<keyDir>/` (bounded depth, keeping package source directories clean)
 - **Remote packages (`native` and `registry`)**: `.vmake_deps/out/<canonical-key>/<keyDir>/{build,install}/` (`<canonical-key>` is `<repo>/<pkg>` for registry packages and `<repo>/<module>__<segment>` for native members; `//` and `//root` use distinct digests). Registry packages materialize at `.vmake_deps/src/<repo>/<pkg>/src` (with sibling `state.json`); non-`SetGit` native members share one container checkout at `.vmake_deps/src/<repo>/<module>/src[/<rel/path>]`, while native members with their own `SetGit` materialize upstream sources at `.vmake_deps/src/<repo>/<module>__<segment>/src` and keep `RecipeDir()` in the container tree.
 - **Compilation database**: merged across all active units at `<projectRoot>/build/compile_commands.json`.
 - **Global storage & Git cache**: `$VMAKE_HOME` (default `~/.vmake`: `repos/`, `extensions/`, `toolchains/`, `trust.json` v2) and `$VMAKE_CACHE` (default `$VMAKE_HOME/cache`, holding shared bare Git caches at `<VMAKE_CACHE>/git/<urlhash>.git` with `vmake-cache.json` `"layout": 2`; `VMAKE_GIT_CACHE=off` disables object caching).
@@ -30,12 +30,12 @@ Build directories use the **first 16 hex characters** of the full 64-hex SHA-256
   - **Host packages (`SetHostPackage(true)`)**: fixed host axes (`opt=2;dbg=off;assert=on`) and toolchain-only global flags (plus `SetDefaultVisibilityHidden()` when set on the host package), so target SKU/axis/project-global-flag switches do **not** rotate host `BuildDir`. Tool identity uses `no-compiler:...` when `SetCompilerIndependent(true)` is set, `host:<GOOS>/<GOARCH>` for void-only host packages, or the resolved host compiler toolchain when non-void targets exist.
 - **Does NOT rotate `BuildKey` (action-level)**:
   - Editing `build.go` comments or target `AddFiles`/`AddCFlags`/`AddDefines`/commands (captured by per-action signatures; `AddBinHeader` hashes its input path and bytes in the generated header's first line).
-  - Local `SetGit` patch-only edits (restores and re-applies patches in `.vmake_deps/src/local/<segment>/src` without rotating `<RecipeDir>/build/<keyDir>`).
+  - Local `SetGit` patch-only edits (restores and re-applies patches in `.vmake_deps/src/local/<segment>/src` without rotating the package's `BuildDir`).
   - Configuration filename and `description`.
 
 ### `pkg link` Directory Behavior
 
-`vmake pkg link` treats the linked worktree as an `InPlace` `SourceDir()` without moving outputs: linked local `SetGit` packages keep `<RecipeDir>/build/<keyDir>/`, and linked native/registry packages keep `.vmake_deps/out/<canonical-key>/<keyDir>/`. Linking deletes any prior `.vmake_deps/src/<canonical-key>/{src,state.json}` while keeping `out/` and sibling sources; `pkg unlink` restores lock-based materialization on the next build.
+`vmake pkg link` treats the linked worktree as an `InPlace` `SourceDir()` without moving outputs: linked local `SetGit` packages keep their `<projectRoot>/build/.../<keyDir>/` output directory, and linked native/registry packages keep `.vmake_deps/out/<canonical-key>/<keyDir>/`. Linking deletes any prior `.vmake_deps/src/<canonical-key>/{src,state.json}` while keeping `out/` and sibling sources; `pkg unlink` restores lock-based materialization on the next build.
 
 ## Action Working Directories & CMake Staging
 

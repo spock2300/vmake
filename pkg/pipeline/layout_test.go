@@ -10,26 +10,47 @@ import (
 
 func TestLayoutForLocalExactPaths(t *testing.T) {
 	material := LayoutFacts{Commit: "abc", FlagsHash: "flags"}
-	layout, err := layoutFor(layoutInput{
-		Local:     true,
-		RecipeDir: "/src/pkg",
-		CCKey:     "/usr/bin/cc@1",
-		AxesKey:   "opt=0;dbg=on;assert=on",
-		Options:   map[string]any{"x": 1},
-		Facts:     material,
-		Ready:     true,
+	wantKey := build.BuildKey("/usr/bin/cc@1", "opt=0;dbg=on;assert=on", map[string]any{"x": 1}, build.JoinKeyExtra("", "abc", "flags", ""))
+
+	rootLayout, err := layoutFor(layoutInput{
+		Local:      true,
+		ProjectDir: "/src",
+		PkgName:    "//",
+		RecipeDir:  "/src",
+		CCKey:      "/usr/bin/cc@1",
+		AxesKey:    "opt=0;dbg=on;assert=on",
+		Options:    map[string]any{"x": 1},
+		Facts:      material,
+		Ready:      true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantKey := build.BuildKey("/usr/bin/cc@1", "opt=0;dbg=on;assert=on", map[string]any{"x": 1}, build.JoinKeyExtra("", "abc", "flags", ""))
+	if want := filepath.Join("/src", "build", wantKey[:16]); rootLayout.Dirs.BuildDir != want {
+		t.Errorf("root BuildDir = %q, want %q", rootLayout.Dirs.BuildDir, want)
+	}
+
+	layout, err := layoutFor(layoutInput{
+		Local:      true,
+		ProjectDir: "/src",
+		PkgName:    "//pkg",
+		RecipeDir:  "/src/pkg",
+		CCKey:      "/usr/bin/cc@1",
+		AxesKey:    "opt=0;dbg=on;assert=on",
+		Options:    map[string]any{"x": 1},
+		Facts:      material,
+		Ready:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if layout.BuildKey != wantKey {
 		t.Fatalf("BuildKey = %q, want %q", layout.BuildKey, wantKey)
 	}
 	if layout.Dirs.RecipeDir != "/src/pkg" {
 		t.Errorf("SourceDir = %q", layout.Dirs.RecipeDir)
 	}
-	if want := filepath.Join("/src/pkg", "build", wantKey[:16]); layout.Dirs.BuildDir != want {
+	if want := filepath.Join("/src", "build", build.LocalPackagesBuildRoot, build.LocalPkgDir("pkg"), wantKey[:16]); layout.Dirs.BuildDir != want {
 		t.Errorf("BuildDir = %q, want %q", layout.Dirs.BuildDir, want)
 	}
 	if layout.Dirs.StagingDir != "" {
@@ -163,7 +184,7 @@ func TestRemoteLayoutFitsWindowsPathBudget(t *testing.T) {
 	project := "C:/" + strings.Repeat("p", 60)
 	layout, err := layoutFor(layoutInput{
 		RecipeDir:  project + "/.vmake_deps/src/vendor/sdk/src/nested/member",
-		OutputBase: project + "/.vmake_deps/out/vendor/sdk__nested-member-0123456789abcdef",
+		OutputBase: project + "/.vmake_deps/out/vendor/sdk__nested-membe-0123456789ab",
 		CCKey:      "cc",
 		AxesKey:    "opt=2;dbg=off;assert=off",
 		Options:    map[string]any{"x": 1},

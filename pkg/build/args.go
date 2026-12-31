@@ -38,6 +38,10 @@ func BuildCompileArgs(opts *CompileOptions, objPath, src string, flags []string,
 }
 
 func buildCompileArgParts(opts *CompileOptions, objPath, src string, flags []string, depPath string) compileArgParts {
+	return buildCompileArgPartsResolved(opts, objPath, src, flags, depPath, "")
+}
+
+func buildCompileArgPartsResolved(opts *CompileOptions, objPath, src string, flags []string, depPath, asmDepPath string) compileArgParts {
 	prefix := []string{"-c"}
 	if opts.Language == "asm" {
 		prefix = append(prefix, "-x", "assembler")
@@ -54,7 +58,10 @@ func buildCompileArgParts(opts *CompileOptions, objPath, src string, flags []str
 		} else {
 			prefix = append(prefix, "\u002dMMD", "-MP", "-MF", depPath)
 			if opts.Language == "asm-cpp" {
-				prefix = append(prefix, "-Xassembler", "--MD", "-Xassembler", depPath+".as")
+				if asmDepPath == "" {
+					asmDepPath = depPath + ".as"
+				}
+				prefix = append(prefix, "-Xassembler", "--MD", "-Xassembler", asmDepPath)
 			}
 		}
 	}
@@ -83,9 +90,31 @@ func appendCompileOptions(args []string, opts *CompileOptions, flags []string) [
 	if scoped {
 		args = append(args, "--start-no-unused-arguments")
 	}
+	for _, pm := range opts.PrefixMaps {
+		if !hasUserPrefixMapOverride(flags, pm) {
+			args = append(args, "-ffile-prefix-map="+pm)
+		}
+	}
 	args = append(args, flags...)
 	if scoped {
 		args = append(args, "--end-no-unused-arguments")
 	}
 	return args
+}
+
+func hasUserPrefixMapOverride(flags []string, mapping string) bool {
+	oldPrefix, _, ok := strings.Cut(mapping, "=")
+	if !ok || oldPrefix == "" {
+		return false
+	}
+	for _, flag := range flags {
+		for _, prefix := range []string{"-ffile-prefix-map=", "-fmacro-prefix-map=", "-fdebug-prefix-map="} {
+			if rest, has := strings.CutPrefix(flag, prefix); has {
+				if userOld, _, valid := strings.Cut(rest, "="); valid && userOld == oldPrefix {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

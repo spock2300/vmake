@@ -345,7 +345,10 @@ func TestRelocatableLinkFlagsAndObjectCommand(t *testing.T) {
 	}
 
 	linker := &Linker{ccPath: "/usr/bin/clang"}
-	cmd := linker.objectCommand([]string{"a.o", "b.o"}, cflags, ldflags, "out.o", "/work")
+	cmd, err := linker.objectCommand([]string{"a.o", "b.o"}, cflags, ldflags, "out.o", "/work")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if cmd.Program != "/usr/bin/clang" {
 		t.Fatalf("Program = %q, want /usr/bin/clang", cmd.Program)
 	}

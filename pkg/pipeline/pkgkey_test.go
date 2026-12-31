@@ -46,25 +46,27 @@ func TestLocalPkgDirsExactKey(t *testing.T) {
 	opts := map[string]any{"x": 1}
 	for _, commit := range []string{"", "abc123"} {
 		layout, err := layoutFor(layoutInput{
-			Local:     true,
-			RecipeDir: "/script",
-			CCKey:     "cc",
-			AxesKey:   "opt=0;dbg=on;assert=on",
-			Options:   opts,
-			Facts:     LayoutFacts{Commit: commit, FlagsHash: "flags"},
-			Ready:     true,
+			Local:      true,
+			ProjectDir: "/proj",
+			PkgName:    "//sub",
+			RecipeDir:  "/proj/sub",
+			CCKey:      "cc",
+			AxesKey:    "opt=0;dbg=on;assert=on",
+			Options:    opts,
+			Facts:      LayoutFacts{Commit: commit, FlagsHash: "flags"},
+			Ready:      true,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
 		wantKey := build.BuildKey("cc", "opt=0;dbg=on;assert=on", opts, build.JoinKeyExtra("", commit, "flags", ""))
-		if layout.Dirs.RecipeDir != "/script" {
+		if layout.Dirs.RecipeDir != "/proj/sub" {
 			t.Errorf("commit %q: SourceDir = %q", commit, layout.Dirs.RecipeDir)
 		}
 		if layout.Dirs.StagingDir != "" {
 			t.Errorf("commit %q: local InstallDir = %q, want empty", commit, layout.Dirs.StagingDir)
 		}
-		if want := filepath.Join("/script", "build", build.KeyDir(wantKey)); layout.Dirs.BuildDir != want {
+		if want := build.LocalBuildDir("/proj", "//sub", wantKey); layout.Dirs.BuildDir != want {
 			t.Errorf("commit %q: BuildDir = %q, want %q", commit, layout.Dirs.BuildDir, want)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/spock2300/vmake/pkg/api"
+	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/buildscript"
 	"github.com/spock2300/vmake/pkg/config"
 	"github.com/spock2300/vmake/pkg/resolver"
@@ -121,8 +122,11 @@ func TestRemainingBuildDirectoriesAndStaleDatabase(t *testing.T) {
 	staleLocalKey := "2222222222222222"
 	activeRemoteKey := "3333333333333333"
 	staleRemoteKey := "4444444444444444"
-	touchFile(t, filepath.Join(localDir, "build", activeLocalKey, "x"), "x")
-	touchFile(t, filepath.Join(localDir, "build", staleLocalKey, "x"), "x")
+	localBuildBase := build.LocalBuildBase(root, "//pkgA")
+	unloadedBuildBase := build.LocalBuildBase(root, "//unloaded")
+	touchFile(t, filepath.Join(localBuildBase, activeLocalKey, "x"), "x")
+	touchFile(t, filepath.Join(localBuildBase, staleLocalKey, "x"), "x")
+	touchFile(t, filepath.Join(unloadedBuildBase, "6666666666666666", "x"), "x")
 	touchFile(t, filepath.Join(root, ".vmake_deps", "out", "owner", activeRemoteKey, "build", "x"), "x")
 	touchFile(t, filepath.Join(root, ".vmake_deps", "out", "owner", staleRemoteKey, "build", "x"), "x")
 	_ = remoteBuild
@@ -147,17 +151,17 @@ func TestRemainingBuildDirectoriesAndStaleDatabase(t *testing.T) {
 	remaining := RemainingBuildDirectories(ctx, func(name string) *api.PkgDirs {
 		switch name {
 		case "//pkgA":
-			return &api.PkgDirs{BuildDir: filepath.Join(localDir, "build", activeLocalKey)}
+			return &api.PkgDirs{BuildDir: filepath.Join(localBuildBase, activeLocalKey)}
 		case "repo/mod":
 			return &api.PkgDirs{BuildDir: filepath.Join(root, ".vmake_deps", "out", "owner", activeRemoteKey, "build")}
 		}
 		return nil
 	})
-	if remaining != 2 {
-		t.Fatalf("RemainingBuildDirectories = %d, want 2", remaining)
+	if remaining != 3 {
+		t.Fatalf("RemainingBuildDirectories = %d, want 3", remaining)
 	}
-	if got := RemainingBuildDirectories(ctx, nil); got != 2 {
-		t.Fatalf("RemainingBuildDirectories without active remote dirs = %d, want 2", got)
+	if got := RemainingBuildDirectories(ctx, nil); got != 3 {
+		t.Fatalf("RemainingBuildDirectories without active remote dirs = %d, want 3", got)
 	}
 	compileDB := filepath.Join(root, "build", "compile_commands.json")
 	touchFile(t, compileDB, "[]")
@@ -174,6 +178,8 @@ func TestCleanAllPackages(t *testing.T) {
 	pkgDir := filepath.Join(root, "pkgA")
 	touchFile(t, filepath.Join(pkgDir, "build.go"), "package main\n")
 	key := "5555555555555555"
+	centralPkgBase := build.LocalBuildBase(root, "//pkgA")
+	touchFile(t, filepath.Join(centralPkgBase, key, "central.o"), "obj")
 	touchFile(t, filepath.Join(pkgDir, "build", key, "obj.o"), "obj")
 	touchFile(t, filepath.Join(root, "vmake.json"), `{"roots":["//nested"]}`)
 	touchFile(t, filepath.Join(root, "nested", "build.go"), "package main\n")
@@ -182,6 +188,9 @@ func TestCleanAllPackages(t *testing.T) {
 	ctx := &RuntimeContext{WorkDir: root, Paths: &Paths{ProjectDir: root, DepsDir: filepath.Join(root, ".vmake_deps"), CacheDir: filepath.Join(root, "cache")}}
 	if err := RunCleanUnits(ctx, CleanOptions{ProjectOpened: true, CleanAll: true}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(centralPkgBase, key)); !os.IsNotExist(err) {
+		t.Fatalf("clean --all kept centralized subpackage build dir: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(pkgDir, "build", key)); !os.IsNotExist(err) {
 		t.Fatalf("clean --all kept package build dir: %v", err)

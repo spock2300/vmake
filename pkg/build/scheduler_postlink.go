@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -20,7 +21,11 @@ func (s *Scheduler) postLinkCommands(prof *toolProfile, target *api.Target, work
 		if tool == "" {
 			return nil, fmt.Errorf("post-link tool not found: %s", step.Tool)
 		}
-		commands = append(commands, commandSpec{Program: tool, Args: expandPostLinkArgs(step.Args, workDir, outputPath)})
+		args, err := expandPostLinkArgsHost(runtime.GOOS, step.Args, workDir, outputPath)
+		if err != nil {
+			return nil, err
+		}
+		commands = append(commands, commandSpec{Program: tool, Args: args})
 	}
 	return commands, nil
 }

@@ -35,7 +35,7 @@ func TestOwnerRefFromSourceKeyPreservesDoubleUnderscoreNames(t *testing.T) {
 	for _, rel := range []string{
 		"src/official/zlib/src",
 		"src/" + memberKey + "/src",
-		"src/local/root-0123456789abcdef/src",
+		"src/" + CanonicalSourceKey("//") + "/src",
 		"out/myrepo/out__only/0123456789abcdef",
 	} {
 		if err := os.MkdirAll(filepath.Join(depsDir, filepath.FromSlash(rel)), 0o755); err != nil {

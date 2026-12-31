@@ -90,7 +90,7 @@ func canonicalActionInputsDigest(inputs map[string]any) (string, error) {
 
 func pathKey(path string) string {
 	hash := sha256.Sum256([]byte(filepath.ToSlash(filepath.Clean(path))))
-	return digestDir(hex.EncodeToString(hash[:]))
+	return shortDigestDir(hex.EncodeToString(hash[:]))
 }
 
 func environmentSignature(overrides map[string]string) (string, error) {

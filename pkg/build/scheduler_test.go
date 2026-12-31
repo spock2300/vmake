@@ -479,7 +479,7 @@ func TestObjectPathIdentityAndReadableName(t *testing.T) {
 			t.Fatal(err)
 		}
 		parts := strings.Split(filepath.ToSlash(got), "/")
-		if len(parts) != 3 || parts[0] != "object" || len(parts[1]) != 16 || parts[2] != "foo.o" {
+		if len(parts) != 3 || parts[0] != "obj" || len(parts[1]) != shortDigestLen || parts[2] != "foo.o" {
 			t.Fatalf("unexpected object layout: %s", got)
 		}
 		if seen[got] {
@@ -502,8 +502,8 @@ func TestObjectPathFitsWindowsPathBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if objDir := strings.SplitN(filepath.ToSlash(obj), "/", 3)[1]; len(objDir) != keyDirLen {
-		t.Fatalf("object directory %q must stay a %d-hex projection", objDir, keyDirLen)
+	if objDir := strings.SplitN(filepath.ToSlash(obj), "/", 3)[1]; len(objDir) != shortDigestLen {
+		t.Fatalf("object directory %q must stay a %d-hex projection", objDir, shortDigestLen)
 	}
 	for _, path := range []string{
 		filepath.Join(buildDir, obj),

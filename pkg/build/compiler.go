@@ -20,13 +20,14 @@ type Compiler struct {
 }
 
 type CompileOptions struct {
-	Includes []string
-	Defines  []string
-	CFlags   []string
-	CxxFlags []string
-	Language string
-	clang    bool
-	rspDir   string
+	Includes   []string
+	Defines    []string
+	CFlags     []string
+	CxxFlags   []string
+	PrefixMaps []string
+	Language   string
+	clang      bool
+	rspDir     string
 }
 
 func NewCompiler(tools *ResolvedTools) *Compiler {

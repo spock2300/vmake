@@ -30,7 +30,7 @@ func (c *Compiler) planCompile(src, objPath string, opts *CompileOptions, workDi
 }
 
 func (c *Compiler) planCompileHost(hostOS, src, objPath string, opts *CompileOptions, workDir string) (compilePlan, error) {
-	sourceArg, err := compileSourcePathFor(hostOS, workDir, src)
+	sourceArg, err := compileSourceArgFor(hostOS, workDir, src)
 	if err != nil {
 		return compilePlan{}, err
 	}
@@ -42,23 +42,50 @@ func (c *Compiler) planCompileHost(hostOS, src, objPath string, opts *CompileOpt
 		Asm:     commandOpts.Language == "asm" || commandOpts.Language == "asm-cpp",
 	}
 	compiler, flags := selectCompilerAndFlags(c.ccPath, c.cxxPath, commandOpts.CFlags, commandOpts.CxxFlags, &commandOpts)
+	displayParts, err := compileArgPartsForHost(hostOS, &commandOpts, objPath, sourceArg, flags, "", workDir)
+	if err != nil {
+		return compilePlan{}, err
+	}
 
 	if commandOpts.clang && plan.Asm {
 		asmSource := sourceArg
 		if commandOpts.Language == "asm-cpp" {
 			intermediate := objPath + ".s"
 			ppDep := plan.DepPath + ".pp"
+			ppDepArg, err := checkedCommandPathFor(hostOS, workDir, ppDep, "-MF")
+			if err != nil {
+				return compilePlan{}, err
+			}
+			intermediateArg, err := checkedCommandPathFor(hostOS, workDir, intermediate, "-o")
+			if err != nil {
+				return compilePlan{}, err
+			}
+			mtArg, err := checkedCommandPathFor(hostOS, workDir, objPath, "-MT")
+			if err != nil {
+				return compilePlan{}, err
+			}
 			ppOpts := commandOpts
-			ppOpts.Includes = commandPathsFor(hostOS, workDir, opts.Includes)
+			ppOpts.Includes, err = checkedCommandPathsFor(hostOS, workDir, opts.Includes, "-I")
+			if err != nil {
+				return compilePlan{}, err
+			}
+			ppFlags, err := checkedCommandFlagsFor(hostOS, workDir, flags)
+			if err != nil {
+				return compilePlan{}, err
+			}
 			parts := compileArgParts{
-				prefix:  []string{"-E", "-x", "assembler-with-cpp", "-MMD", "-MP", "-MF", commandPathFor(hostOS, workDir, ppDep), "-MT", commandPathFor(hostOS, workDir, objPath), "-o", commandPathFor(hostOS, workDir, intermediate)},
-				options: appendCompileOptions(nil, &ppOpts, commandFlagsFor(hostOS, workDir, flags)),
+				prefix:  []string{"-E", "-x", "assembler-with-cpp", "-MMD", "-MP", "-MF", ppDepArg, "-MT", mtArg, "-o", intermediateArg},
+				options: appendCompileOptions(nil, &ppOpts, ppFlags),
 				suffix:  []string{sourceArg},
 			}
-			plan.Commands = append(plan.Commands, compileCommandForHost(hostOS, c.ccPath, parts, workDir, opts.rspDir))
+			ppCmd, err := compileCommandForHost(hostOS, c.ccPath, parts, workDir, opts.rspDir)
+			if err != nil {
+				return compilePlan{}, err
+			}
+			plan.Commands = append(plan.Commands, ppCmd)
 			plan.DepFiles = []string{ppDep}
 			plan.Intermediate = intermediate
-			asmSource = commandPathFor(hostOS, workDir, intermediate)
+			asmSource = intermediateArg
 		}
 
 		asmOpts := commandOpts
@@ -68,15 +95,31 @@ func (c *Compiler) planCompileHost(hostOS, src, objPath string, opts *CompileOpt
 			asmDep = plan.DepPath + ".as"
 			plan.DepFiles = append(plan.DepFiles, asmDep)
 		}
-		plan.Commands = append(plan.Commands, compileCommandForHost(hostOS, c.ccPath, compileArgPartsFor(hostOS, &asmOpts, objPath, asmSource, flags, asmDep, workDir), workDir, opts.rspDir))
+		asmParts, err := compileArgPartsForHost(hostOS, &asmOpts, objPath, asmSource, flags, asmDep, workDir)
+		if err != nil {
+			return compilePlan{}, err
+		}
+		asmCmd, err := compileCommandForHost(hostOS, c.ccPath, asmParts, workDir, opts.rspDir)
+		if err != nil {
+			return compilePlan{}, err
+		}
+		plan.Commands = append(plan.Commands, asmCmd)
 		plan.ValidateObject = true
 
-		plan.Display = commandSpec{Program: c.ccPath, Args: compileArgPartsFor(hostOS, &commandOpts, objPath, sourceArg, flags, "", workDir).args()}
+		plan.Display = commandSpec{Program: compiler, Args: displayParts.args()}
 		return plan, nil
 	}
 
-	plan.Commands = []commandSpec{compileCommandForHost(hostOS, compiler, compileArgPartsFor(hostOS, &commandOpts, objPath, sourceArg, flags, plan.DepPath, workDir), workDir, opts.rspDir)}
-	plan.Display = commandSpec{Program: compiler, Args: compileArgPartsFor(hostOS, &commandOpts, objPath, sourceArg, flags, "", workDir).args()}
+	parts, err := compileArgPartsForHost(hostOS, &commandOpts, objPath, sourceArg, flags, plan.DepPath, workDir)
+	if err != nil {
+		return compilePlan{}, err
+	}
+	cmd, err := compileCommandForHost(hostOS, compiler, parts, workDir, opts.rspDir)
+	if err != nil {
+		return compilePlan{}, err
+	}
+	plan.Commands = []commandSpec{cmd}
+	plan.Display = commandSpec{Program: compiler, Args: displayParts.args()}
 
 	if plan.Asm {
 		plan.DepFiles = []string{plan.DepPath}
@@ -125,27 +168,65 @@ func (c *Compiler) executeCompilePlan(ctx context.Context, plan compilePlan, src
 	return deps, nil
 }
 
-func compileArgPartsFor(hostOS string, opts *CompileOptions, objPath, sourceArg string, flags []string, depPath, dir string) compileArgParts {
+func compileArgPartsForHost(hostOS string, opts *CompileOptions, objPath, sourceArg string, flags []string, depPath, dir string) (compileArgParts, error) {
 	commandOpts := *opts
-	commandOpts.Includes = commandPathsFor(hostOS, dir, opts.Includes)
-	return buildCompileArgParts(&commandOpts, commandPathFor(hostOS, dir, objPath), sourceArg, commandFlagsFor(hostOS, dir, flags), commandPathFor(hostOS, dir, depPath))
+	var err error
+	commandOpts.Includes, err = checkedCommandPathsFor(hostOS, dir, opts.Includes, "-I")
+	if err != nil {
+		return compileArgParts{}, err
+	}
+	checkedFlags, err := checkedCommandFlagsFor(hostOS, dir, flags)
+	if err != nil {
+		return compileArgParts{}, err
+	}
+	objArg, err := checkedCommandPathFor(hostOS, dir, objPath, "-o")
+	if err != nil {
+		return compileArgParts{}, err
+	}
+	depArg := ""
+	asmDepArg := ""
+	if depPath != "" {
+		depName := "-MF"
+		if commandOpts.Language == "asm" {
+			depName = "--MD"
+		}
+		depArg, err = checkedCommandPathFor(hostOS, dir, depPath, depName)
+		if err != nil {
+			return compileArgParts{}, err
+		}
+		if commandOpts.Language == "asm-cpp" {
+			asmDepArg, err = checkedCommandPathFor(hostOS, dir, depPath+".as", "--MD")
+			if err != nil {
+				return compileArgParts{}, err
+			}
+		}
+	}
+	return buildCompileArgPartsResolved(&commandOpts, objArg, sourceArg, checkedFlags, depArg, asmDepArg), nil
 }
 
-func compileCommandForHost(hostOS, program string, parts compileArgParts, workDir, rspDir string) commandSpec {
+func compileCommandForHost(hostOS, program string, parts compileArgParts, workDir, rspDir string) (commandSpec, error) {
 	spec := commandSpec{Program: program, Args: parts.args()}
 	dir := responseFileDir(hostOS, rspDir)
 	if dir == "" {
-		return spec
+		return spec, nil
 	}
 	if len(parts.options) > 0 {
 		file := responseFileFor(dir, parts.options)
-		spec.Args = append(append(append([]string{}, parts.prefix...), responseFileArg(hostOS, workDir, file)), parts.suffix...)
+		rspArg, err := responseFileArg(hostOS, workDir, file)
+		if err != nil {
+			return commandSpec{}, err
+		}
+		spec.Args = append(append(append([]string{}, parts.prefix...), rspArg), parts.suffix...)
 		spec.response = file
 	}
 	if commandLineUnits(program, spec.Args) > safeInlineCommandUnits {
 		file := responseFileFor(dir, parts.args())
-		spec.Args = []string{responseFileArg(hostOS, workDir, file)}
+		rspArg, err := responseFileArg(hostOS, workDir, file)
+		if err != nil {
+			return commandSpec{}, err
+		}
+		spec.Args = []string{rspArg}
 		spec.response = file
 	}
-	return spec
+	return spec, nil
 }

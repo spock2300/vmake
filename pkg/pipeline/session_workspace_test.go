@@ -106,7 +106,7 @@ func workspaceBindingFixture(t *testing.T, remote bool) (*buildPhaseState, *api.
 		if err := s.selectPackageSource(pkgID); err != nil {
 			t.Fatal(err)
 		}
-		s.pkgDirs[pkgID] = makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], flagsHash, s.sourceCommits[pkgID]))
+		s.pkgDirs[pkgID] = makeLocalPkgDirs(projectRootForLocal(s.ctx, node), pkgID, node.Source.Dir, localPkgKeyFromParts(tools.CCKey(), s.cfg.axesKey(), s.allPkgOptions[pkgID], flagsHash, s.sourceCommits[pkgID]))
 		configRoot = filepath.Join(s.sourceSeeds[pkgID], "nested")
 	}
 	k := (&api.KConfigEntry{}).SetSrcDir(configRoot).SetConfigPath(".config")

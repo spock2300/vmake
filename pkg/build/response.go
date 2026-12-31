@@ -59,13 +59,17 @@ func responseFileFor(dir string, args []string) *responseFile {
 	content := formatResponseArgs(args)
 	sum := sha256.Sum256([]byte(content))
 	return &responseFile{
-		path:    filepath.Join(dir, "rsp-"+digestDir(hex.EncodeToString(sum[:]))+".rsp"),
+		path:    filepath.Join(dir, shortDigestDir(hex.EncodeToString(sum[:]))+".rsp"),
 		content: content,
 	}
 }
 
-func responseFileArg(hostOS, workDir string, file *responseFile) string {
-	return "@" + commandPathFor(hostOS, workDir, file.path)
+func responseFileArg(hostOS, workDir string, file *responseFile) (string, error) {
+	path, err := checkedCommandPathFor(hostOS, workDir, file.path, "@response")
+	if err != nil {
+		return "", err
+	}
+	return "@" + path, nil
 }
 
 // ready checks the file through a read handle, as the compiler will open it.

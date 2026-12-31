@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
@@ -161,18 +162,34 @@ type binaryLinkInput struct {
 }
 
 func (l *Linker) binaryCommand(in binaryLinkInput, policy LinkPolicy, workDir string) (commandSpec, error) {
+	return l.binaryCommandHost(runtime.GOOS, in, policy, workDir)
+}
+
+func (l *Linker) binaryCommandHost(hostOS string, in binaryLinkInput, policy LinkPolicy, workDir string) (commandSpec, error) {
 	if err := policy.Validate(); err != nil {
 		return commandSpec{}, err
 	}
 	if policy.TargetOS == "darwin" {
-		return l.machoBinaryCommand(in, policy.CXX, workDir)
+		return l.machoBinaryCommandHost(hostOS, in, policy.CXX, workDir)
 	}
-	objs := commandPaths(workDir, in.objs)
+	objs, err := checkedCommandPathsFor(hostOS, workDir, in.objs, "link input")
+	if err != nil {
+		return commandSpec{}, err
+	}
 	libs := in.libs
-	ldflags := commandFlags(workDir, in.ldflags)
-	outputPath := commandPath(workDir, in.outputPath)
-	linkerScript := commandPath(workDir, in.linkerScript)
-	policy.VersionScript = commandPath(workDir, policy.VersionScript)
+	ldflags := commandFlagsFor(hostOS, workDir, in.ldflags)
+	outputPath, err := checkedCommandPathFor(hostOS, workDir, in.outputPath, "-o")
+	if err != nil {
+		return commandSpec{}, err
+	}
+	linkerScript, err := checkedCommandPathFor(hostOS, workDir, in.linkerScript, "-T")
+	if err != nil {
+		return commandSpec{}, err
+	}
+	policy.VersionScript, err = checkedCommandPathFor(hostOS, workDir, policy.VersionScript, "--version-script")
+	if err != nil {
+		return commandSpec{}, err
+	}
 	args := []string{"-o", outputPath}
 	if linkerScript != "" {
 		args = append(args, "-T", linkerScript)
@@ -211,14 +228,20 @@ func (l *Linker) binaryCommand(in binaryLinkInput, policy LinkPolicy, workDir st
 	return commandSpec{Program: l.driverPath(policy.CXX), Args: args}, nil
 }
 
-func (l *Linker) machoBinaryCommand(in binaryLinkInput, cxx bool, workDir string) (commandSpec, error) {
+func (l *Linker) machoBinaryCommandHost(hostOS string, in binaryLinkInput, cxx bool, workDir string) (commandSpec, error) {
 	if in.linkerScript != "" {
 		return commandSpec{}, fmt.Errorf("linker scripts are not supported for Mach-O targets")
 	}
-	objs := commandPaths(workDir, in.objs)
+	objs, err := checkedCommandPathsFor(hostOS, workDir, in.objs, "link input")
+	if err != nil {
+		return commandSpec{}, err
+	}
 	libs := in.libs
-	ldflags := commandFlags(workDir, in.ldflags)
-	outputPath := commandPath(workDir, in.outputPath)
+	ldflags := commandFlagsFor(hostOS, workDir, in.ldflags)
+	outputPath, err := checkedCommandPathFor(hostOS, workDir, in.outputPath, "-o")
+	if err != nil {
+		return commandSpec{}, err
+	}
 	args := []string{"-o", outputPath}
 	var objectFiles, staticArchives, dynamicLibs []string
 	for _, path := range objs {
@@ -273,9 +296,21 @@ func machoRPathArgs(dirs []string) []string {
 	return args
 }
 
-func (l *Linker) staticCommand(objs []string, outputPath, workDir string) commandSpec {
-	args := []string{"rcs", commandPath(workDir, outputPath)}
-	return commandSpec{Program: l.arPath, Args: append(args, commandPaths(workDir, objs)...)}
+func (l *Linker) staticCommand(objs []string, outputPath, workDir string) (commandSpec, error) {
+	return l.staticCommandHost(runtime.GOOS, objs, outputPath, workDir)
+}
+
+func (l *Linker) staticCommandHost(hostOS string, objs []string, outputPath, workDir string) (commandSpec, error) {
+	outArg, err := checkedCommandPathFor(hostOS, workDir, outputPath, "archive output")
+	if err != nil {
+		return commandSpec{}, err
+	}
+	objArgs, err := checkedCommandPathsFor(hostOS, workDir, objs, "archive input")
+	if err != nil {
+		return commandSpec{}, err
+	}
+	args := []string{"rcs", outArg}
+	return commandSpec{Program: l.arPath, Args: append(args, objArgs...)}, nil
 }
 
 func hasDarwinInstallName(flags []string) bool {
@@ -295,13 +330,28 @@ func hasDarwinInstallName(flags []string) bool {
 }
 
 func (l *Linker) sharedCommand(objs, ldflags []string, outputPath string, policy LinkPolicy, workDir string) (commandSpec, error) {
+	return l.sharedCommandHost(runtime.GOOS, objs, ldflags, outputPath, policy, workDir)
+}
+
+func (l *Linker) sharedCommandHost(hostOS string, objs, ldflags []string, outputPath string, policy LinkPolicy, workDir string) (commandSpec, error) {
 	if err := policy.Validate(); err != nil {
 		return commandSpec{}, err
 	}
-	objs = commandPaths(workDir, objs)
-	ldflags = commandFlags(workDir, ldflags)
-	outputPath = commandPath(workDir, outputPath)
-	policy.VersionScript = commandPath(workDir, policy.VersionScript)
+	var err error
+	objs, err = checkedCommandPathsFor(hostOS, workDir, objs, "link input")
+	if err != nil {
+		return commandSpec{}, err
+	}
+	ldflags = commandFlagsFor(hostOS, workDir, ldflags)
+	rawOutput := outputPath
+	outputPath, err = checkedCommandPathFor(hostOS, workDir, rawOutput, "-o")
+	if err != nil {
+		return commandSpec{}, err
+	}
+	policy.VersionScript, err = checkedCommandPathFor(hostOS, workDir, policy.VersionScript, "--version-script")
+	if err != nil {
+		return commandSpec{}, err
+	}
 	filtered := make([]string, 0, len(ldflags))
 	for _, flag := range ldflags {
 		if flag != "-pie" && flag != "-no-pie" {
@@ -317,7 +367,11 @@ func (l *Linker) sharedCommand(objs, ldflags []string, outputPath string, policy
 		args = append(args, "-Xlinker", "-install_name", "-Xlinker", "@rpath/"+filepath.Base(outputPath))
 	}
 	if policy.TargetOS == "windows" {
-		args = append(args, "-Wl,--out-implib="+outputPath+".a")
+		implibArg, err := checkedCommandPathFor(hostOS, workDir, rawOutput+".a", "--out-implib")
+		if err != nil {
+			return commandSpec{}, err
+		}
+		args = append(args, "-Wl,--out-implib="+implibArg)
 	}
 	if vs := policy.versionScriptFlag(); vs != "" {
 		args = append(args, vs)
@@ -398,12 +452,24 @@ func relocatableLinkFlags(flagGroups ...[]string) []string {
 	return out
 }
 
-func (l *Linker) objectCommand(objs, cflags, ldflags []string, outputPath, workDir string) commandSpec {
+func (l *Linker) objectCommand(objs, cflags, ldflags []string, outputPath, workDir string) (commandSpec, error) {
+	return l.objectCommandHost(runtime.GOOS, objs, cflags, ldflags, outputPath, workDir)
+}
+
+func (l *Linker) objectCommandHost(hostOS string, objs, cflags, ldflags []string, outputPath, workDir string) (commandSpec, error) {
+	outArg, err := checkedCommandPathFor(hostOS, workDir, outputPath, "-o")
+	if err != nil {
+		return commandSpec{}, err
+	}
+	objArgs, err := checkedCommandPathsFor(hostOS, workDir, objs, "link input")
+	if err != nil {
+		return commandSpec{}, err
+	}
 	args := []string{"-r", "-nostdlib"}
-	driverFlags := commandFlags(workDir, relocatableLinkFlags(cflags, ldflags))
+	driverFlags := commandFlagsFor(hostOS, workDir, relocatableLinkFlags(cflags, ldflags))
 	args = append(args, driverFlags...)
-	args = append(args, "-o", commandPath(workDir, outputPath))
-	return commandSpec{Program: l.ccPath, Args: append(args, commandPaths(workDir, objs)...)}
+	args = append(args, "-o", outArg)
+	return commandSpec{Program: l.ccPath, Args: append(args, objArgs...)}, nil
 }
 
 func (l *Linker) execute(ctx context.Context, command commandSpec, outputPath, workDir string, archive bool) error {

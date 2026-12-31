@@ -34,8 +34,8 @@
   "build_files": [
     {
       "path": "compile_commands.json",
-      "size": 6187,
-      "hash": "477fd9ee4cc40d420bf0c967ba4302f10c3a62584d37a429ee202617ea67118a"
+      "size": 6559,
+      "hash": "2a0abdd65e6a3efc7044bcb3a60b0c82003f56d8102de8c51911ac88e8e77c63"
     }
   ],
   "source_tree_hash": "de325246c11d2effdb8867fc8fd811d5a746bf86432dbd8fd899c9e0f0664b5b",

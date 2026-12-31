@@ -1,9 +1,44 @@
 package pathseg
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
+
+const (
+	CompactSlugMaxLen      = 12
+	CompactSlugDigestBytes = 6
+	CompactSlugDigestHex   = CompactSlugDigestBytes * 2
+)
+
+// CompactSlug maps a relative package or member path to a bounded, portable
+// directory segment (<slug>-<12hex>, <= 25 chars) safe on Windows and Unix.
+func CompactSlug(rel, emptyPrefix string) string {
+	rel = strings.Trim(filepath.ToSlash(rel), "/")
+	if rel == "." {
+		rel = ""
+	}
+	sum := sha256.Sum256([]byte(rel))
+	var b strings.Builder
+	for _, r := range rel {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	prefix := strings.TrimRight(b.String(), ".")
+	if len(prefix) > CompactSlugMaxLen {
+		prefix = strings.TrimRight(prefix[:CompactSlugMaxLen], ".")
+	}
+	if prefix == "" {
+		prefix = emptyPrefix
+	}
+	return prefix + "-" + hex.EncodeToString(sum[:CompactSlugDigestBytes])
+}
 
 // Validate checks one portable path segment shared by package IDs, container
 // IDs and source keys. The rules are platform-independent so a project accepted

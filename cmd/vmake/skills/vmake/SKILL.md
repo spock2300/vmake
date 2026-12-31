@@ -21,7 +21,7 @@ Five rules prevent the expensive misunderstandings:
 1. **Compilers are resolved, never inherited.** Do not `export PATH`, `CC`, `CXX`, `AR`, or `LD` to make a build pass. VMake invokes the resolved toolchain by absolute path (including in CMake stages); the built-in `host` still reads `PATH`. Missing compiler → `vmake toolchain list`, a `toolchain.json`, or an extension. See [references/toolchains.md](references/toolchains.md).
 2. **Flag order is private target → build axes → global → public.** Build mode is three independent built-in global options — `optimization` (`0`–`3`, `s`), `debug_info` (`on`/`off`), and `assertions` (`on`/`off` → `NDEBUG`) — with no `mode` preset and no `--mode` flag. Global flags are buffered per declaring package and contributed only if that package survives `FilterDeps` (applying workspace-wide to needed non-host packages). See [references/options-and-flags.md](references/options-and-flags.md).
 3. **Only some changes rotate the BuildKey.** With `SetBuildConfigPath`, the artifact path and effective Kconfig inputs rotate the key, not the unit name or leftover `.config`. For ordinary packages, global flags (including `SetDefaultVisibilityHidden`), mode axes, toolchain, package options, local `SetGit` commit, active `pkg link` path, and remote version/commit/patch rotate `BuildDir()`. Host packages (`SetHostPackage(true)`) use the host default axes and the toolchain-global-flags hash, so project global flags and mode axes do not rotate their `BuildDir()`. For the tool identity, `SetCompilerIndependent(true)` takes precedence; otherwise a void-only host package uses `host:<GOOS>/<GOARCH>` and a host package with non-void targets uses its resolved host-compatible toolchain. `SetDefaultVisibilityHidden` still rotates a host package's key. Target flags/defines/files are action signatures and rebuild in place; normal `build.go` edits do not need `vmake distclean`. `install/` keeps old artifacts until `vmake build -i`. See [references/dirs.md](references/dirs.md).
-4. **`-g` is host-side data.** DWARF grows the ELF, not the flashed image; source-level debugging needs `-g`, and a `.map` file holds addresses only (no lines or variables). Rebuilt images still differ if embedded `__FILE__` paths change.
+4. **`-g` is host-side data.** DWARF grows the ELF, not the flashed image; source-level debugging needs `-g`, and a `.map` file holds addresses only (no lines or variables). VMake injects `-ffile-prefix-map` for project and external package roots so `__FILE__` and DWARF paths stay workspace- or package-relative.
 5. **Model the project as a dependency graph and extend through hooks.** VMake executes a two-level DAG — package graph (`AddRequires` / `AddRequiresIf` / `AddRequiresBy`) then target DAG (`AddDeps` / `UseRequires` / `UseTargetOutput`). Place every custom step in its matching lifecycle or declarative hook so VMake orders and caches it instead of wrapping builds in external shell scripts or imperative `OnBuild` glue.
 
 ## Lifecycle & Dependency-Graph Model
@@ -99,11 +99,11 @@ myproject/
 ├── configs/        # Tracked configurations (configs/default.json, SKU profiles)
 ├── .vmake/         # project.json (default_config & pins), local.json (local cursor & links), vmake.lock (v2)
 ├── .vmake_deps/    # Materialized external containers & SetGit trees
-├── build/          # compile_commands.json, vmake-build/test.json; root "//" outputs at build/<keyDir>/
+├── build/          # compile_commands.json, vmake-build/test.json; root "//" at build/<keyDir>/, "//<rel>" at build/_pkgs/<slug>/<keyDir>/
 └── install/        # Staging: bin/, lib/, include/, manifest.json
 ```
 
-Local packages (including local `SetGit`) write `<RecipeDir>/build/<keyDir>/` (root `"//"` writes `build/<keyDir>/`; `"//lib"` writes `lib/build/<keyDir>/`); remote registry and native packages write their per-package build and install output under `.vmake_deps/out/<canonical-key>/<keyDir>/{build,install}`.
+Local packages (including local `SetGit`) write under `<projectRoot>/build/`: root `"//"` writes `build/<keyDir>/` and non-root local packages `"//<rel>"` write `build/_pkgs/<slug-12hex>/<keyDir>/`; remote registry and native packages write their per-package build and install output under `.vmake_deps/out/<canonical-key>/<keyDir>/{build,install}`.
 
 ## Core Invariants
 

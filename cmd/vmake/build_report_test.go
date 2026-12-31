@@ -583,7 +583,7 @@ func TestBuildReportV2LinkFailure(t *testing.T) {
 			t.Fatalf("link summary does not name the unresolved symbol: %q", report.Error)
 		}
 	}
-	if strings.Contains(report.Error, "/object/") || strings.Contains(report.Error, filepath.Join(project, "build")) {
+	if strings.Contains(report.Error, "/obj/") || strings.Contains(report.Error, "/object/") || strings.Contains(report.Error, filepath.Join(project, "build")) {
 		t.Fatalf("link summary leaked build-key paths: %q", report.Error)
 	}
 }

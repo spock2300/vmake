@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spock2300/vmake/pkg/build"
 )
 
 func TestMultiUnitInstallPrefix(t *testing.T) {
@@ -261,8 +263,10 @@ func Main(p *api.Package) {
 	}
 
 	// 2. clean --unit app cleans ONLY app, preserving boot's build dir
-	bootBuildEntries, _ := os.ReadDir(filepath.Join(dir, "boot", "build"))
-	appBuildEntries, _ := os.ReadDir(filepath.Join(dir, "app", "build"))
+	bootBase := build.LocalBuildBase(dir, "//boot")
+	appBase := build.LocalBuildBase(dir, "//app")
+	bootBuildEntries, _ := os.ReadDir(bootBase)
+	appBuildEntries, _ := os.ReadDir(appBase)
 	if len(bootBuildEntries) == 0 || len(appBuildEntries) == 0 {
 		t.Fatalf("expected build dirs before clean: boot=%d app=%d", len(bootBuildEntries), len(appBuildEntries))
 	}
@@ -270,8 +274,8 @@ func Main(p *api.Package) {
 	if code != 0 {
 		t.Fatalf("clean --unit app failed (code=%d): %s %s", code, stdout, stderr)
 	}
-	bootBuildAfter, _ := os.ReadDir(filepath.Join(dir, "boot", "build"))
-	appBuildAfter, _ := os.ReadDir(filepath.Join(dir, "app", "build"))
+	bootBuildAfter, _ := os.ReadDir(bootBase)
+	appBuildAfter, _ := os.ReadDir(appBase)
 	if len(bootBuildAfter) == 0 {
 		t.Fatalf("clean --unit app should NOT clean upstream boot build dir")
 	}

@@ -26,10 +26,10 @@ func (k pkgKey) buildKey() string {
 	return key
 }
 
-func makeLocalPkgDirs(scriptDir string, key pkgKey) *api.PkgDirs {
+func makeLocalPkgDirs(projectDir, pkgName, scriptDir string, key pkgKey) *api.PkgDirs {
 	return &api.PkgDirs{
 		RecipeDir: scriptDir,
-		BuildDir:  filepath.Join(scriptDir, "build", build.KeyDir(key.buildKey())),
+		BuildDir:  build.LocalBuildDir(projectDir, pkgName, key.buildKey()),
 	}
 }
 

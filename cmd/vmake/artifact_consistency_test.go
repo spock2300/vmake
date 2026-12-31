@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/spock2300/vmake/pkg/build"
 )
 
 func TestFinalOutputBinding(t *testing.T) {
@@ -111,9 +113,14 @@ func Main(p *api.Package) {
 			if out, stderr, code := runBuildCommand(t, dir, "build"); code != 0 {
 				t.Fatalf("%s %s", out, stderr)
 			}
-			read := func(root, name string) string {
+			prodPkg := "//"
+			if tc.scope != "local" {
+				prodPkg = "//prod"
+			}
+			read := func(pkg, name string) string {
 				t.Helper()
-				matches, err := filepath.Glob(filepath.Join(root, "build", "*", name))
+				base := build.LocalBuildBase(dir, pkg)
+				matches, err := filepath.Glob(filepath.Join(base, "*", name))
 				if err != nil || len(matches) != 1 {
 					t.Fatalf("%s: %v %v", name, matches, err)
 				}
@@ -124,7 +131,7 @@ func Main(p *api.Package) {
 				return string(data)
 			}
 			for _, name := range []string{"firmware.bin", "firmware.hex", "native.bin", "native.hex"} {
-				if read(dir, "read-"+name) != read(prod, name) {
+				if read("//", "read-"+name) != read(prodPkg, name) {
 					t.Errorf("wrong artifact: %s", name)
 				}
 			}

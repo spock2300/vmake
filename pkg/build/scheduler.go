@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	subdirObjects   = "object"
+	subdirObjects   = "obj"
 	subdirGenerated = "generated"
 )
 
@@ -26,6 +26,7 @@ type ResolvedTarget struct {
 	AllDefines                  []string
 	AllCFlags                   []string
 	AllCxxFlags                 []string
+	PrefixMaps                  []string
 	AllLdFlags                  []string
 	AllLinks                    []string
 	DepArtifacts                []string

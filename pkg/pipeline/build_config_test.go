@@ -343,26 +343,28 @@ func TestResolveWithDefault(t *testing.T) {
 
 func TestMakeLocalPkgDirsLayout(t *testing.T) {
 	layout, err := layoutFor(layoutInput{
-		Local:     true,
-		RecipeDir: "/script",
-		CCKey:     "/usr/bin/gcc@13",
-		AxesKey:   "opt=0;dbg=on;assert=on",
-		Options:   map[string]any{"x": 1},
-		Facts:     LayoutFacts{FlagsHash: "gh"},
-		Ready:     true,
+		Local:      true,
+		ProjectDir: "/proj",
+		PkgName:    "//sub",
+		RecipeDir:  "/proj/sub",
+		CCKey:      "/usr/bin/gcc@13",
+		AxesKey:    "opt=0;dbg=on;assert=on",
+		Options:    map[string]any{"x": 1},
+		Facts:      LayoutFacts{FlagsHash: "gh"},
+		Ready:      true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	dirs := &layout.Dirs
-	if dirs.RecipeDir != "/script" {
+	if dirs.RecipeDir != "/proj/sub" {
 		t.Errorf("SourceDir = %q", dirs.RecipeDir)
 	}
 	if dirs.StagingDir != "" {
 		t.Errorf("local pkgs should not have InstallDir, got %q", dirs.StagingDir)
 	}
-	if !stringsContains(dirs.BuildDir, filepath.FromSlash("/script/build/")) {
-		t.Errorf("BuildDir should be under /script/build/: got %q", dirs.BuildDir)
+	if !stringsContains(dirs.BuildDir, filepath.FromSlash("/proj/build/_pkgs/")) {
+		t.Errorf("BuildDir should be under /proj/build/_pkgs/: got %q", dirs.BuildDir)
 	}
 }
 

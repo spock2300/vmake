@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/build"
@@ -14,6 +15,8 @@ import (
 
 type layoutInput struct {
 	Local      bool
+	ProjectDir string
+	PkgName    string
 	RecipeDir  string
 	OutputBase string
 	CCKey      string
@@ -45,7 +48,11 @@ func layoutFor(in layoutInput) (build.PackageLayout, error) {
 	}
 	dirs := api.PkgDirs{RecipeDir: recipeDir}
 	if in.Local {
-		dirs.BuildDir = build.BuildPath(recipeDir, buildKey, "")
+		base := in.ProjectDir
+		if base == "" {
+			base = recipeDir
+		}
+		dirs.BuildDir = build.LocalBuildDir(base, in.PkgName, buildKey)
 	} else {
 		output := filepath.Join(in.OutputBase, build.KeyDir(buildKey))
 		dirs.BuildDir = filepath.Join(output, "build")
@@ -153,6 +160,33 @@ type resolvedPackageLayout struct {
 	ActiveSourceDir string
 }
 
+func projectRootForLocal(ctx *RuntimeContext, node *resolver.PackageNode) string {
+	if ctx != nil {
+		if ctx.Paths != nil && ctx.Paths.ProjectDir != "" {
+			return ctx.Paths.ProjectDir
+		}
+		if ctx.WorkDir != "" {
+			return ctx.WorkDir
+		}
+		if ctx.DepGraph != nil {
+			if c := ctx.DepGraph.Containers[api.LocalContainerID]; c != nil && c.Dir != "" {
+				return c.Dir
+			}
+		}
+	}
+	if node != nil && node.IsLocal() && node.Source != nil && node.Source.Dir != "" {
+		cleanDir := filepath.Clean(node.Source.Dir)
+		if node.RelPath == "" {
+			return cleanDir
+		}
+		suffix := string(filepath.Separator) + filepath.FromSlash(node.RelPath)
+		if strings.HasSuffix(cleanDir, suffix) {
+			return strings.TrimSuffix(cleanDir, suffix)
+		}
+	}
+	return ""
+}
+
 func resolvePackageLayout(req packageLayoutRequest) (resolvedPackageLayout, error) {
 	if req.Node == nil || req.Node.Source == nil {
 		return resolvedPackageLayout{}, fmt.Errorf("package %s has no source", req.Name)
@@ -164,6 +198,8 @@ func resolvePackageLayout(req packageLayoutRequest) (resolvedPackageLayout, erro
 	ready := req.HasTools && src.Ready
 	in := layoutInput{
 		Local:      req.Node.IsLocal(),
+		ProjectDir: projectRootForLocal(req.Ctx, req.Node),
+		PkgName:    req.Name,
 		RecipeDir:  src.RecipeDir,
 		OutputBase: src.OutputBase,
 		Platform:   req.Platform,

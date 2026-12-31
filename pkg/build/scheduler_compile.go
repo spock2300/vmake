@@ -112,13 +112,14 @@ func (s *Scheduler) compileSourceChanged(ctx context.Context, resolved *Resolved
 	}
 	objRel := pkgInfo.OutputPath(object)
 	opts := &CompileOptions{
-		Includes: resolved.AllIncludes,
-		Defines:  resolved.AllDefines,
-		CFlags:   resolved.AllCFlags,
-		CxxFlags: resolved.AllCxxFlags,
-		Language: sourceLanguage(src),
-		clang:    prof.compiler.clangCC,
-		rspDir:   resolveWorkPath(workDir, pkgInfo.RspDir()),
+		Includes:   resolved.AllIncludes,
+		Defines:    resolved.AllDefines,
+		CFlags:     resolved.AllCFlags,
+		CxxFlags:   resolved.AllCxxFlags,
+		PrefixMaps: resolved.PrefixMaps,
+		Language:   sourceLanguage(src),
+		clang:      prof.compiler.clangCC,
+		rspDir:     resolveWorkPath(workDir, pkgInfo.RspDir()),
 	}
 	planner := *prof.compiler
 	planner.targetOS = s.targetOS(resolved.Node.PkgName)

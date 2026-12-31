@@ -123,7 +123,10 @@ func TestHostLinkCommandHoistsWholeArgv(t *testing.T) {
 	workDir := t.TempDir()
 	rspDir := filepath.Join(workDir, "build", "state", "rsp")
 	command := commandSpec{Program: "cc", Args: []string{"-o", "app", "a.o", "b.o", "-lm"}}
-	hoisted := linkCommandForHost("windows", workDir, rspDir, command)
+	hoisted, err := linkCommandForHost("windows", workDir, rspDir, command)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if hoisted.response == nil || len(hoisted.Args) != 1 || !strings.HasPrefix(hoisted.Args[0], "@build/") {
 		t.Fatalf("link command was not folded into a response file: %v", hoisted.Args)
 	}
@@ -132,12 +135,15 @@ func TestHostLinkCommandHoistsWholeArgv(t *testing.T) {
 			t.Fatalf("response file lost argument %q: %q", arg, hoisted.response.content)
 		}
 	}
-	again := linkCommandForHost("windows", workDir, rspDir, command)
+	again, err := linkCommandForHost("windows", workDir, rspDir, command)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if again.response.path != hoisted.response.path {
 		t.Fatal("identical link commands did not share one response file")
 	}
-	if inline := linkCommandForHost("linux", workDir, rspDir, command); inline.response != nil {
-		t.Fatal("non-Windows hosts must keep the direct command")
+	if inline, err := linkCommandForHost("linux", workDir, rspDir, command); err != nil || inline.response != nil {
+		t.Fatalf("non-Windows hosts must keep the direct command: err=%v rsp=%v", err, inline.response)
 	}
 }
 

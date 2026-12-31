@@ -249,14 +249,15 @@ int main(void) {
 	if runtime.GOOS == "linux" {
 		if nmBin, err := exec.LookPath("nm"); err == nil {
 			var mergedObj string
-			_ = filepath.Walk(filepath.Join(dir, "core", "build"), func(p string, info os.FileInfo, err error) error {
+			coreBase := build.LocalBuildBase(dir, "//core")
+			_ = filepath.Walk(coreBase, func(p string, info os.FileInfo, err error) error {
 				if err == nil && !info.IsDir() && info.Name() == "merged.o" {
 					mergedObj = p
 				}
 				return nil
 			})
 			if mergedObj == "" {
-				t.Fatalf("expected merged.o under core/build")
+				t.Fatalf("expected merged.o under %s", coreBase)
 			}
 			nmOut, err := exec.Command(nmBin, mergedObj).CombinedOutput()
 			if err != nil {

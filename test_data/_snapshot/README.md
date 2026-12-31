@@ -45,7 +45,7 @@ Per project (`build --install`):
 
 ## What is NOT Snapshotted
 
-- `build/<keyDir>/object/<objDir>/*.o` and `*.o.d` — redundant with `compile_commands.json`.
+- `build/<keyDir>/obj/<objDir>/*.o`, `build/_pkgs/<slug>/<keyDir>/obj/<objDir>/*.o`, and `*.o.d` — redundant with `compile_commands.json`.
 - `manifest.json` itself is captured via the redacted field, not as a file.
 
 ## Excluded Projects

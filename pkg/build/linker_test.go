@@ -38,11 +38,19 @@ func TestLinkStatic_RemovesStaleMembers(t *testing.T) {
 	objA := mkObj("a", "a")
 	objB := mkObj("b", "b")
 
-	if err := linker.execute(t.Context(), linker.staticCommand([]string{objA, objB}, archive, dir), archive, dir, true); err != nil {
+	cmd1, err := linker.staticCommand([]string{objA, objB}, archive, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := linker.execute(t.Context(), cmd1, archive, dir, true); err != nil {
 		t.Fatalf("first LinkStatic: %v", err)
 	}
 
-	if err := linker.execute(t.Context(), linker.staticCommand([]string{objA}, archive, dir), archive, dir, true); err != nil {
+	cmd2, err := linker.staticCommand([]string{objA}, archive, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := linker.execute(t.Context(), cmd2, archive, dir, true); err != nil {
 		t.Fatalf("second LinkStatic: %v", err)
 	}
 

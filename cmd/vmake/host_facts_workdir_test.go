@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/spock2300/vmake/pkg/build"
 )
 
 func TestHostFactsAndPerUnitKConfigArtifacts(t *testing.T) {
@@ -55,7 +57,8 @@ func Main(p *api.Package) {
 		t.Fatalf("multi-unit build failed code=%d stdout=%s stderr=%s", code, out, stderr)
 	}
 	for _, unit := range []string{"alpha", "beta"} {
-		reports, err := filepath.Glob(filepath.Join(root, unit, "build", "*", "report.txt"))
+		unitBase := build.LocalBuildBase(root, "//"+unit)
+		reports, err := filepath.Glob(filepath.Join(unitBase, "*", "report.txt"))
 		if err != nil || len(reports) != 1 {
 			t.Fatalf("%s reports = %v err=%v", unit, reports, err)
 		}
@@ -69,7 +72,7 @@ func Main(p *api.Package) {
 				t.Fatalf("%s report missing %q:\n%s", unit, want, text)
 			}
 		}
-		artifacts, err := filepath.Glob(filepath.Join(root, unit, "build", "*", "kconfig", "config.txt"))
+		artifacts, err := filepath.Glob(filepath.Join(unitBase, "*", "kconfig", "config.txt"))
 		if err != nil || len(artifacts) != 1 {
 			t.Fatalf("%s kconfig artifacts = %v err=%v", unit, artifacts, err)
 		}
@@ -133,8 +136,9 @@ func Main(p *api.Package) {
 	if code != 0 {
 		t.Fatalf("build failed code=%d stdout=%s stderr=%s", code, out, stderr)
 	}
+	libBase := build.LocalBuildBase(root, "//lib")
 	for _, name := range []string{"generated.txt", "second"} {
-		paths, err := filepath.Glob(filepath.Join(root, "lib", "build", "*", name))
+		paths, err := filepath.Glob(filepath.Join(libBase, "*", name))
 		if err != nil || len(paths) != 1 {
 			t.Fatalf("%s: paths=%v err=%v", name, paths, err)
 		}

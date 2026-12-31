@@ -673,13 +673,16 @@ func TestInspectBuildStateAndPackageDirs(t *testing.T) {
 		for _, want := range []struct {
 			pkg  string
 			base string
-		}{{"//", project}, {"//dep", filepath.Join(project, "dep")}} {
+		}{
+			{"//", filepath.Join(project, "build")},
+			{"//dep", build.LocalBuildBase(project, "//dep")},
+		} {
 			pkg := inspectPackageNamed(t, data, want.pkg)
 			if !pkg.Needed || pkg.BuildDir == "" || !filepath.IsAbs(pkg.BuildDir) {
 				t.Fatalf("%s buildDir = %q (needed %v)", want.pkg, pkg.BuildDir, pkg.Needed)
 			}
-			if !strings.HasPrefix(pkg.BuildDir, filepath.Join(want.base, "build")+string(filepath.Separator)) {
-				t.Fatalf("%s buildDir = %q, want a path under %s", want.pkg, pkg.BuildDir, filepath.Join(want.base, "build"))
+			if !strings.HasPrefix(pkg.BuildDir, want.base+string(filepath.Separator)) {
+				t.Fatalf("%s buildDir = %q, want a path under %s", want.pkg, pkg.BuildDir, want.base)
 			}
 			if pkg.BuildKey == "" || build.KeyDir(pkg.BuildKey) != filepath.Base(pkg.BuildDir) {
 				t.Fatalf("%s buildKey = %q, buildDir = %q", want.pkg, pkg.BuildKey, pkg.BuildDir)

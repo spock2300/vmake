@@ -2,8 +2,6 @@ package repo
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -145,27 +143,7 @@ func NativeMemberSourceKey(name string) string {
 }
 
 func canonicalSegment(rel string) string {
-	rel = strings.Trim(filepath.ToSlash(rel), "/")
-	if rel == "." {
-		rel = ""
-	}
-	sum := sha256.Sum256([]byte(rel))
-	if rel == "" {
-		rel = "root"
-	}
-	var b strings.Builder
-	for _, r := range rel {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('-')
-		}
-	}
-	prefix := b.String()
-	if len(prefix) > 24 {
-		prefix = prefix[:24]
-	}
-	return prefix + "-" + hex.EncodeToString(sum[:8])
+	return pathseg.CompactSlug(rel, "root")
 }
 
 func (s *SourceStore) scopedDir(area, key string) (string, error) {
@@ -410,7 +388,7 @@ func (s *SourceStore) ListMaterialized() ([]string, error) {
 
 // OwnerRefFromSourceKey extracts the top-level "<repo>/<owner>" package or
 // container reference from a package/container ID or CanonicalSourceKey. It
-// strips only canonical "__<slug>-<16hex>" member suffixes so owner names
+// strips only canonical "__<slug>-<12hex>" member suffixes so owner names
 // containing "__" remain intact, and rejects local "//..." or "local/..." keys.
 func OwnerRefFromSourceKey(raw string) (string, bool) {
 	if raw == "" || strings.HasPrefix(raw, "//") || strings.HasPrefix(raw, "local/") {
@@ -441,7 +419,7 @@ func stripCanonicalMemberSuffix(seg string) string {
 	}
 	suffix := seg[idx+2:]
 	dash := strings.LastIndexByte(suffix, '-')
-	if dash <= 0 || len(suffix)-dash-1 != 16 {
+	if dash <= 0 || len(suffix)-dash-1 != pathseg.CompactSlugDigestHex {
 		return seg
 	}
 	for _, r := range suffix[dash+1:] {

@@ -46,14 +46,14 @@
 
 - `RecipeDir`：`build.go` 所在目录，也是所有脚本回调的固定逻辑工作目录及裸相对声明路径（`AddFiles`、`AddIncludes`、`AddInputs`、`AddPatches`、`AddInstalls` 源路径等）的唯一基准。
 - `SourceDir`：物化上游源码树根。普通原地包等于 `RecipeDir`；`pkg link` 包指向链接树；所有 `SetGit`（含本地 `SetGit` 与原生根/子包 `SetGit`）及 registry 包统一指向 `.vmake_deps/src/<canonical-key>/src`，绝不在本地包目录创建 `src` 软链。
-- `BuildDir`：构建键隔离目录。本地包为 `<RecipeDir>/build/<keyDir>`，远程包为 `.vmake_deps/out/<canonical-key>/<keyDir>/build`（`<keyDir>` 取完整 `BuildKey` 前 16 位十六进制以控制 Windows `MAX_PATH` 深度）。`AddOutputs`、`AddNamedOutput`、`WriteBuildFile`、`GenerateFile` 的相对路径统一锚定到 `BuildDir`。
+- `BuildDir`：构建键隔离目录。根本地构建包 `//` 为 `<project>/build/<keyDir>`，非根本地构建包 `//<rel>` 统一收拢为 `<project>/build/_pkgs/<slug-12hex>/<keyDir>`（解耦包目录深度且保持源码目录零污染），远程构建包为 `.vmake_deps/out/<canonical-key>/<keyDir>/build`（`<keyDir>` 取完整 `BuildKey` 前 16 位十六进制以控制 Windows `MAX_PATH` 深度）。`AddOutputs`、`AddNamedOutput`、`WriteBuildFile`、`GenerateFile` 的相对路径统一锚定到 `BuildDir`。
 - `StagingDir`：外部构建系统（CMake/Make/Configure）的包级暂存安装前缀（远程包为 `.../<keyDir>/install`，本地包默认 `<BuildDir>/staging`，可由 `SetStagingDir` 覆盖），供 `AddProvidedLibs`、`SetPrebuilt` 与头文件边界审计消费。
 
 ### BuildKey 与动作签名的边界
 
 - **`BuildKey`（决定 `BuildDir` 轮换）**：唯一来源于 `pipeline.LayoutFacts`（构建期与巡检期布局求值严格共享同一组输入），覆盖格式版本、工具链身份（含工具可执行文件指纹）、构建轴（`opt`/`dbg`/`assert`）、包有效选项、有序全局 flags、物化源码 commit，以及 `SetBuildConfigPath` 的有效 Kconfig 输入；**远程包**额外包含版本号与补丁集哈希。配置文件名、`description` 与 `build.go` 文本不进入 `BuildKey`。
 - **补丁与源码恢复**：补丁仅应用于 `.vmake_deps/src/<canonical-key>/src` 托管工作树（普通本地包、`pkg link` 与本地路径容器拒绝打补丁）。同一锁定 commit 下补丁集变化执行本地 `git checkout --force --detach` + `git clean -fdx` 后重打补丁，并在 `state.json` 记录 `patchesApplied`；本地 `SetGit` 包补丁变化会重置源码树但不轮换本地 `BuildDir`。
-- **编译/链接与 `TargetVoid` 签名**：记录有序命令、工具身份与有效环境（含 `VMAKE_ENV_EXTRA`）。源文件、`.d` 头文件、链接脚本、`AddPostLinkDeps` 按**内容 SHA-256** 校验；`.o`、依赖库、包内 prebuilt 源与输出按 `size/mtime/mode` 校验。`object/<objDir>` 按 `(target, source)` 摘要前 16 位隔离；Windows GNU 长参数使用 `state/rsp/rsp-<hash>.rsp`。链接与全部 `AddPostLink*` 作为单一原子动作提交（有后处理的 prebuilt 先复制再改写）。`TargetVoid` 默认每会话执行一次（`CMakeConfigure` 由 `.vmake_configure.json` 指纹缓存）；同时声明 `AddInputs`/`UseTargetOutput`/`AddActionInput` + `AddOutputs`/`AddNamedOutput` 时启用 VMake 增量并记录去注释 AST 摘要 `ScriptDigest`（`--explain` 区分脚本变更与输入变更）。
+- **编译/链接与 `TargetVoid` 签名**：记录有序命令、工具身份与有效环境（含 `VMAKE_ENV_EXTRA`）。目标解析期默认对工程根及位于工程根外的容器工作树/源码/配方/构建根注入互不为前缀的 `-ffile-prefix-map=<root>=.` 以消除机器绝对路径对 `__FILE__` 与 DWARF 的污染；Windows 工具路径统一保持 `workDir` 子树内（`IsLocal`）正斜杠相对、跨树正斜杠绝对并对工具输出、头文件搜索目录、路径标志、响应文件、链接输入输出与后处理路径执行 `< 260` UTF-16 单元 `MAX_PATH` 预检。源文件、`.d` 头文件、链接脚本、`AddPostLinkDeps` 按**内容 SHA-256** 校验；`.o`、依赖库、包内 prebuilt 源与输出按 `size/mtime/mode` 校验。`obj/<objDir>` 按 `(target, source)` 摘要前 12 位隔离；Windows GNU 长参数使用 `state/rsp/<12hex>.rsp`。链接与全部 `AddPostLink*` 作为单一原子动作提交（有后处理的 prebuilt 先复制再改写）。`TargetVoid` 默认每会话执行一次（`CMakeConfigure` 由 `.vmake_configure.json` 指纹缓存）；同时声明 `AddInputs`/`UseTargetOutput`/`AddActionInput` + `AddOutputs`/`AddNamedOutput` 时启用 VMake 增量并记录去注释 AST 摘要 `ScriptDigest`（`--explain` 区分脚本变更与输入变更）。
 
 ## 4. 存储布局、锁层级与并发隔离
 
@@ -87,7 +87,7 @@ $VMAKE_HOME/
 │   ├── _kconfig/edit.json         # 外部 menuconfig 中断保护记录（含原文件 Base64 与 SHA-256）
 │   └── _locks/                    # project.lock 与 install-*.lock
 ├── .vmake_deps/                   # 自动 gitignore：src/<canonical-key>/{src,state.json} 与 out/<canonical-key>/<keyDir>/
-├── build/                         # compile_commands.json、vmake-{build,test}.json 与本地包（根包时）<keyDir>/
+├── build/                         # compile_commands.json、vmake-{build,test}.json、根包 <keyDir>/ 与非根本地构建包 _pkgs/<slug-12hex>/<keyDir>/
 └── install/                       # 默认安装前缀（含 manifest.json；工程外 --prefix 在父目录旁使用隐藏 .<base>.vmake-* 锁与暂存）
 ```
 

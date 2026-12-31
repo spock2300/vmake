@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spock2300/vmake/pkg/build"
 	"github.com/spock2300/vmake/pkg/config"
 )
 
@@ -121,19 +122,25 @@ func Main(p *api.Package){ `+requires+` p.OnBuild(func(c *api.BuildContext){c.Ta
 		if out, err := extensionCommand(t, state, project, "build", "-c", name); err != nil {
 			t.Fatalf("build %s: %v\n%s", name, err, out)
 		}
-		matches, err := filepath.Glob(filepath.Join(project, name, "build", "*", "*.a"))
+		matches, err := filepath.Glob(filepath.Join(build.LocalBuildBase(project, "//"+name), "*", "*.a"))
 		if err != nil || len(matches) != 1 {
 			t.Fatalf("expected one %s archive before clean: %v (%v)", name, matches, err)
 		}
 	}
-	subMatches, err := filepath.Glob(filepath.Join(project, "alpha", "sub", "build", "*", "*.a"))
+	subBase := build.LocalBuildBase(project, "//alpha/sub")
+	subMatches, err := filepath.Glob(filepath.Join(subBase, "*", "*.a"))
 	if err != nil || len(subMatches) != 1 {
 		t.Fatalf("expected one alpha/sub archive before clean: %v (%v)", subMatches, err)
 	}
 	nested := filepath.Join(project, "vendor", "independent")
 	writeExtensionFile(t, filepath.Join(nested, "build.go"), "package main")
 	writeExtensionFile(t, filepath.Join(nested, "vmake.json"), "{}")
-	saved := []string{filepath.Join(nested, "build", "1234567890abcdef", "out"), filepath.Join(project, "alpha", "build", "notes", "keep")}
+	alphaBase := build.LocalBuildBase(project, "//alpha")
+	saved := []string{
+		filepath.Join(nested, "build", "1234567890abcdef", "out"),
+		filepath.Join(alphaBase, "notes", "keep"),
+		filepath.Join(project, "alpha", "build", "notes", "keep"),
+	}
 	for _, p := range saved {
 		writeExtensionFile(t, p, "keep")
 	}
@@ -143,10 +150,10 @@ func Main(p *api.Package){ `+requires+` p.OnBuild(func(c *api.BuildContext){c.Ta
 	if out, err := extensionCommand(t, state, project, "clean", "--all", "-c", "beta"); err != nil {
 		t.Fatalf("clean: %v\n%s", err, out)
 	}
-	for _, rel := range []string{"alpha", filepath.Join("alpha", "sub"), "beta"} {
-		matches, err := filepath.Glob(filepath.Join(project, rel, "build", "*", "*.a"))
+	for _, pkg := range []string{"//alpha", "//alpha/sub", "//beta"} {
+		matches, err := filepath.Glob(filepath.Join(build.LocalBuildBase(project, pkg), "*", "*.a"))
 		if err != nil || len(matches) > 0 {
-			t.Fatalf("%s leftover archives: %v (%v)", rel, matches, err)
+			t.Fatalf("%s leftover archives: %v (%v)", pkg, matches, err)
 		}
 	}
 	for _, p := range saved {

@@ -35,7 +35,7 @@ func TestCompilerSourcePaths(t *testing.T) {
 		{"leaves and reenters package", "windows", "c", dir, "../package/local.c", "local.c", false},
 		{"internal source", "windows", "c", dir, filepath.Join(dir, "a.c"), "a.c", false},
 		{"dot-prefixed component", "windows", "c", dir, "..vendor/a.c", "..vendor/a.c", false},
-		{"Unix source", "linux", "c", dir, "../vendor/source file.c", "../vendor/source file.c", false},
+		{"Unix source", "linux", "c", dir, "../vendor/source file.c", src, false},
 	}
 	if relErr == nil {
 		cases = append(cases, example{"relative working directory", "windows", "c", relativeDir, "../vendor/source file.c", filepath.ToSlash(src), false})
@@ -48,7 +48,7 @@ func TestCompilerSourcePaths(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &Compiler{ccPath: "cc", cxxPath: "c++", clangCC: tc.clang, targetOS: "none"}
-			opts := &CompileOptions{Language: tc.language, Includes: []string{"../public"}, rspDir: filepath.Join(dir, "rsp")}
+			opts := &CompileOptions{Language: tc.language, Includes: []string{"include", "../public"}, rspDir: filepath.Join(dir, "rsp")}
 			plan, err := c.planCompileHost(tc.host, tc.src, out, opts, tc.dir)
 			if err != nil {
 				t.Fatal(err)
@@ -58,8 +58,9 @@ func TestCompilerSourcePaths(t *testing.T) {
 					t.Fatalf("source = %q, want %q", got, tc.want)
 				}
 			}
-			if !slices.Contains(plan.Display.Args, "-I../public") || !slices.Contains(plan.Display.Args, commandPathFor(tc.host, tc.dir, out)) {
-				t.Fatalf("package-relative include or original output changed: %v", plan.Display.Args)
+			wantPublicInc := "-I" + commandPathFor(tc.host, tc.dir, "../public")
+			if !slices.Contains(plan.Display.Args, "-Iinclude") || !slices.Contains(plan.Display.Args, wantPublicInc) || !slices.Contains(plan.Display.Args, commandPathFor(tc.host, tc.dir, out)) {
+				t.Fatalf("package-local include, external include or output mismatch: %v", plan.Display.Args)
 			}
 			if tc.clang {
 				as := plan.Commands[1].Args

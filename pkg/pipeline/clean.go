@@ -223,7 +223,12 @@ func CleanAllPackages(ctx *RuntimeContext) error {
 			entries = append(entries, PkgCleanEntry{Dir: path, Name: entry.Name})
 		}
 	}
+	CleanAllBuildDirs(root, api.LocalContainerID)
+	cleanCentralizedSubpkgBuildDirs(root, entries)
 	for _, pkg := range entries {
+		if pkg.Dir == root {
+			continue
+		}
 		CleanAllBuildDirs(pkg.Dir, pkg.Name)
 	}
 	if store := ctx.sourceStore(); store != nil {
@@ -239,6 +244,55 @@ func cleanPackageBuildDir(node *resolver.PackageNode, name, buildDir string) {
 		dir = filepath.Dir(buildDir)
 	}
 	CleanDir(dir, name, filepath.Base(dir))
+	if node != nil && node.IsLocal() {
+		pruneEmptySubpkgDirs(dir)
+	}
+}
+
+func pruneEmptySubpkgDirs(keyDirPath string) {
+	pkgBase := filepath.Dir(keyDirPath)
+	pkgsRoot := filepath.Dir(pkgBase)
+	if filepath.Base(pkgsRoot) != build.LocalPackagesBuildRoot {
+		return
+	}
+	_ = os.Remove(pkgBase)
+	_ = os.Remove(pkgsRoot)
+}
+
+func cleanCentralizedSubpkgBuildDirs(projectRoot string, entries []PkgCleanEntry) {
+	pkgsRoot := filepath.Join(projectRoot, "build", build.LocalPackagesBuildRoot)
+	pkgDirs, err := os.ReadDir(pkgsRoot)
+	if err != nil {
+		return
+	}
+	nameBySlug := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		if rel, ok := api.LocalRelPath(entry.Name); ok && rel != "" {
+			nameBySlug[build.LocalPkgDir(rel)] = entry.Name
+		}
+	}
+	for _, pkgEntry := range pkgDirs {
+		if !pkgEntry.IsDir() {
+			continue
+		}
+		slug := pkgEntry.Name()
+		pkgName := nameBySlug[slug]
+		if pkgName == "" {
+			pkgName = api.LocalContainerID + slug
+		}
+		pkgBase := filepath.Join(pkgsRoot, slug)
+		keyEntries, err := os.ReadDir(pkgBase)
+		if err != nil {
+			continue
+		}
+		for _, keyEntry := range keyEntries {
+			if keyEntry.IsDir() && build.IsBuildKeyDir(keyEntry.Name()) {
+				CleanDir(filepath.Join(pkgBase, keyEntry.Name()), pkgName, keyEntry.Name())
+			}
+		}
+		_ = os.Remove(pkgBase)
+	}
+	_ = os.Remove(pkgsRoot)
 }
 
 func localPackageIDForRel(rel string) string {
@@ -270,6 +324,7 @@ func RemainingBuildDirectories(ctx *RuntimeContext, dirsFor func(name string) *a
 			active[parent][key] = true
 		}
 	}
+	projectRoot := projectRootForLocal(ctx, nil)
 	for _, name := range ctx.Resolver.GetOrder() {
 		node := ctx.DepGraph.Packages[name]
 		if node == nil || node.Source == nil {
@@ -280,11 +335,20 @@ func RemainingBuildDirectories(ctx *RuntimeContext, dirsFor func(name string) *a
 			dirs = dirsFor(name)
 		}
 		if node.IsLocal() {
+			root := projectRoot
+			if root == "" {
+				root = projectRootForLocal(ctx, node)
+			}
+			if projectRoot == "" {
+				projectRoot = root
+			}
 			key := ""
+			parent := build.LocalBuildBase(root, name)
 			if dirs != nil && dirs.BuildDir != "" {
 				key = filepath.Base(dirs.BuildDir)
+				parent = filepath.Dir(dirs.BuildDir)
 			}
-			mark(filepath.Join(node.Source.Dir, "build"), key)
+			mark(parent, key)
 			continue
 		}
 		if dirs == nil || dirs.BuildDir == "" {
@@ -292,6 +356,17 @@ func RemainingBuildDirectories(ctx *RuntimeContext, dirsFor func(name string) *a
 		}
 		keyDir := filepath.Dir(dirs.BuildDir)
 		mark(filepath.Dir(keyDir), filepath.Base(keyDir))
+	}
+	if projectRoot != "" {
+		mark(filepath.Join(projectRoot, "build"), "")
+		pkgsRoot := filepath.Join(projectRoot, "build", build.LocalPackagesBuildRoot)
+		if entries, err := os.ReadDir(pkgsRoot); err == nil {
+			for _, entry := range entries {
+				if entry.IsDir() {
+					mark(filepath.Join(pkgsRoot, entry.Name()), "")
+				}
+			}
+		}
 	}
 
 	total := 0

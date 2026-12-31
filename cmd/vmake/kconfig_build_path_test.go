@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/spock2300/vmake/pkg/build"
 )
 
 func TestSharedPackageBuildConfigIdentity(t *testing.T) {
@@ -139,7 +141,8 @@ func Main(p *api.Package) {
 		if out, stderr, code := runCLI(t, root, state, nil, "build"); code != 0 {
 			t.Fatal(out, stderr)
 		}
-		reports, err := filepath.Glob(filepath.Join(root, "lib", "build", "*", "report"))
+		libBase := build.LocalBuildBase(root, "//lib")
+		reports, err := filepath.Glob(filepath.Join(libBase, "*", "report"))
 		if err != nil || len(reports) != 1 {
 			t.Fatal(reports, err)
 		}

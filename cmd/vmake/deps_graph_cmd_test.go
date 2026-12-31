@@ -975,7 +975,7 @@ func Main(p *api.Package) {
 			t.Fatalf("build with public staging header failed, exit %d: %s\n%s", code, stdout, stderr)
 		}
 		appBuildDir := filepath.Join(dir, filepath.FromSlash(dirs["//app"]))
-		depFiles, err := filepath.Glob(filepath.Join(appBuildDir, "object", "*", "*.d"))
+		depFiles, err := filepath.Glob(filepath.Join(appBuildDir, "obj", "*", "*.d"))
 		if err != nil || len(depFiles) != 1 {
 			t.Fatalf("expected one compiler .d under %s, got %v (err=%v)", appBuildDir, depFiles, err)
 		}

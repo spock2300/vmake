@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/spock2300/vmake/internal/fs"
@@ -291,9 +292,58 @@ func (s *Scheduler) resolveTarget(node *BuildNode) (*ResolvedTarget, error) {
 	resolved.SymbolBinding = node.Target.SymbolBinding()
 
 	resolved.AllIncludes = unique(resolved.AllIncludes)
+	resolved.PrefixMaps = s.targetPrefixMaps(resolved, pkgInfo, spec)
 	resolved.Placement = placement
 
 	return resolved, nil
+}
+
+func (s *Scheduler) targetPrefixMaps(resolved *ResolvedTarget, pkgInfo *PkgInfo, spec PackageSpec) []string {
+	workDir := pkgInfo.RecipeDir
+	dirs := []string{
+		s.rootDir,
+		spec.WorkspaceDir,
+		workDir,
+		spec.SourceDir,
+		resolveWorkPath(workDir, pkgInfo.EffectiveBuildDir()),
+		pkgInfo.StagingDir,
+	}
+	cleanRoot := ""
+	if s.rootDir != "" {
+		cleanRoot = filepath.Clean(s.rootDir)
+	}
+	var externalIncludes []string
+	for _, inc := range resolved.AllIncludes {
+		absInc := filepath.Clean(resolveWorkPath(workDir, inc))
+		if cleanRoot == "" || !hasPathPrefix(absInc, cleanRoot) {
+			externalIncludes = append(externalIncludes, absInc)
+		}
+	}
+	if len(externalIncludes) > 0 {
+		for depPkgName := range resolved.DeclaredDepPkgs {
+			depSpec := s.packages[depPkgName]
+			candidates := []string{depSpec.WorkspaceDir, depSpec.SourceDir}
+			if depInfo := s.pkgInfo(depPkgName); depInfo != nil {
+				candidates = append(candidates, depInfo.RecipeDir, resolveWorkPath(depInfo.RecipeDir, depInfo.EffectiveBuildDir()), depInfo.StagingDir)
+			}
+			for _, cand := range candidates {
+				if cand == "" {
+					continue
+				}
+				cleanCand := filepath.Clean(cand)
+				if cleanRoot != "" && hasPathPrefix(cleanCand, cleanRoot) {
+					continue
+				}
+				for _, inc := range externalIncludes {
+					if hasPathPrefix(inc, cleanCand) {
+						dirs = append(dirs, cleanCand)
+						break
+					}
+				}
+			}
+		}
+	}
+	return compilePrefixMapsFor(runtime.GOOS, dirs...)
 }
 
 func matchTargetSourceFiles(target *api.Target, sourceDir, buildDir string, ignoreErrors bool) ([]string, error) {
@@ -412,7 +462,7 @@ func objectPathForPackage(target, src, workDir, srcCodeDir, buildDir string) (st
 
 	hash := sha256.Sum256([]byte(target + "\x00" + key))
 	name := strings.TrimSuffix(baseName, filepath.Ext(baseName)) + ".o"
-	return filepath.Join(subdirObjects, digestDir(hex.EncodeToString(hash[:])), name), nil
+	return filepath.Join(subdirObjects, shortDigestDir(hex.EncodeToString(hash[:])), name), nil
 }
 
 func (s *Scheduler) checkLibDependencies(resolved *ResolvedTarget) {

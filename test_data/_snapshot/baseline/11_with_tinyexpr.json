@@ -25,7 +25,7 @@
       {
         "name": "official",
         "source": "registry",
-        "url": "git@github.com:spock2300/vmake_repo.git",
+        "url": "https://github.com/spock2300/vmake_repo.git",
         "ref": "511d6395f77953a804b426d06b8d3f5fe813e608"
       }
     ]
@@ -40,8 +40,8 @@
   "build_files": [
     {
       "path": "compile_commands.json",
-      "size": 2835,
-      "hash": "c7820224cfd5c371c4130dc7350d3af663e6f3d45fff49dc42d2c289a033bc9f"
+      "size": 3186,
+      "hash": "dae1bc2df2a4a5a90b19dee9ec2f53c5dfe04d0269b00e77a5569749deac8dc3"
     }
   ],
   "source_tree_hash": "d8bcb5b6a65625f8691b78185010571f922cd6a2286c16bf248f33258aedcf6a",

@@ -68,7 +68,7 @@ func TestLocalSetGitSingleTreeStableLink(t *testing.T) {
 	if err := s.selectPackageSource("//app"); err != nil {
 		t.Fatal(err)
 	}
-	s.pkgDirs["//app"] = makeLocalPkgDirs(node.Source.Dir, localPkgKeyFromParts("cc-key", s.cfg.axesKey(), nil, "", s.sourceCommits["//app"]))
+	s.pkgDirs["//app"] = makeLocalPkgDirs(s.ctx.Paths.ProjectDir, "//app", node.Source.Dir, localPkgKeyFromParts("cc-key", s.cfg.axesKey(), nil, "", s.sourceCommits["//app"]))
 	if err := s.preparePackageWorkspace("//app"); err != nil {
 		t.Fatal(err)
 	}

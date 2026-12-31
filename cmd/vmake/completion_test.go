@@ -178,7 +178,7 @@ func TestCompletionHelpersAndCandidates(t *testing.T) {
 
 	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "native", "pkg", "src", "build.go"), "package main\n")
 	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "src", "owner", "dep", "src", "vmake.json"), "{}\n")
-	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "out", "cached", "lib__member-0123456789abcdef", "0123456789abcdef", "build", "x.o"), "x")
+	writeExtensionFile(t, filepath.Join(project, ".vmake_deps", "out", filepath.FromSlash(repo.CanonicalSourceKey("cached/lib/member")), "0123456789abcdef", "build", "x.o"), "x")
 	writeExtensionFile(t, filepath.Join(project, ".vmake", "local.json"), `{"links":{"native/linked":"/tmp/linked-mod"}}`)
 	t.Chdir(project)
 	catalogRefs, _ := app.completeCatalogPkgRef(nil, nil, "")

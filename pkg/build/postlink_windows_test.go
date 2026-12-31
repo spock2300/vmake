@@ -41,7 +41,7 @@ func TestPostLinkPrefixedWindowsOutput(t *testing.T) {
 	}
 	node := graph.Nodes["p:firmware"]
 	resolved := &ResolvedTarget{Node: node, OutputPath: output}
-	dirs := &api.PkgDirs{SourceDir: dir, BuildDir: buildDir}
+	dirs := &api.PkgDirs{RecipeDir: dir, BuildDir: buildDir}
 	scheduler := &Scheduler{
 		ctx:      context.Background(),
 		packages: map[string]PackageSpec{"p": {Info: &PkgInfo{PkgDirs: *dirs}}},
