@@ -17,6 +17,12 @@ func EvalSource(i *interp.Interpreter, source string) error {
 	return err
 }
 
+func EvalPath(i *interp.Interpreter, importPath string) error {
+	defer scriptwatch.Enter()()
+	_, err := i.EvalPath(importPath)
+	return err
+}
+
 func New(extra, filesystem interp.Exports) (*interp.Interpreter, error) {
 	return NewWithOptions(interp.Options{Stderr: io.Discard}, extra, filesystem)
 }

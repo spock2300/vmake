@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -68,30 +69,39 @@ func MergeGoSources(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("list go files: %w", err)
 	}
+	merged, _, err := MergeGoFiles(dir, goFiles)
+	return merged, err
+}
+
+func MergeGoFiles(dir string, goFiles []string) (string, string, error) {
 	if len(goFiles) == 0 {
-		return "", fmt.Errorf("no .go files found in %s", dir)
+		return "", "", fmt.Errorf("no .go files found in %s", dir)
 	}
 
-	slices.Sort(goFiles)
+	sorted := slices.Clone(goFiles)
+	slices.Sort(sorted)
 
 	fset := token.NewFileSet()
 	imports := make(map[string]string)
 	var body bytes.Buffer
-	pkgName := "main"
+	pkgName := ""
 
-	for _, goFile := range goFiles {
+	for _, goFile := range sorted {
 		srcBytes, err := os.ReadFile(goFile)
 		if err != nil {
-			return "", fmt.Errorf("read %s: %w", goFile, err)
+			return "", "", fmt.Errorf("read %s: %w", goFile, err)
 		}
 		f, err := parser.ParseFile(fset, filepath.Base(goFile), srcBytes, parser.AllErrors)
 		if err != nil {
-			return "", fmt.Errorf("parse %s: %w", goFile, err)
+			return "", "", fmt.Errorf("parse %s: %w", goFile, err)
 		}
 		if err := CheckScriptFile(fset, f); err != nil {
-			return "", err
+			return "", "", err
 		}
 		if f.Name.Name != "" {
+			if pkgName != "" && pkgName != f.Name.Name {
+				return "", "", fmt.Errorf("found packages %s and %s in %s", pkgName, f.Name.Name, dir)
+			}
 			pkgName = f.Name.Name
 		}
 
@@ -99,13 +109,16 @@ func MergeGoSources(dir string) (string, error) {
 			if genDecl, ok := decl.(*ast.GenDecl); ok && genDecl.Tok == token.IMPORT {
 				for _, spec := range genDecl.Specs {
 					imp := spec.(*ast.ImportSpec)
-					pathVal := strings.Trim(imp.Path.Value, `"`)
+					pathVal, err := strconv.Unquote(imp.Path.Value)
+					if err != nil {
+						return "", "", fmt.Errorf("unquote import %s in %s: %w", imp.Path.Value, goFile, err)
+					}
 					alias := ""
 					if imp.Name != nil {
 						alias = imp.Name.Name
 					}
 					if existing, exists := imports[pathVal]; exists && existing != alias {
-						return "", fmt.Errorf("conflicting import aliases for %q: %q vs %q in %s",
+						return "", "", fmt.Errorf("conflicting import aliases for %q: %q vs %q in %s",
 							pathVal, existing, alias, goFile)
 					}
 					imports[pathVal] = alias
@@ -117,6 +130,10 @@ func MergeGoSources(dir string) (string, error) {
 				body.WriteString("\n\n")
 			}
 		}
+	}
+
+	if pkgName == "" {
+		pkgName = "main"
 	}
 
 	var sb strings.Builder
@@ -135,5 +152,5 @@ func MergeGoSources(dir string) (string, error) {
 	}
 
 	sb.WriteString(body.String())
-	return sb.String(), nil
+	return sb.String(), pkgName, nil
 }

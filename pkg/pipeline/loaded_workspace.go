@@ -31,6 +31,7 @@ type LoadedWorkspace struct {
 
 	staticCollected bool
 	kconfigSeeded   map[string]bool
+	timings         *workspaceScriptTimings
 }
 
 type EvaluateOptions struct {
@@ -248,11 +249,14 @@ func (ws *LoadedWorkspace) prepareUnitContexts(opts EvaluateOptions) (*config.Re
 			uCtx.peerUnits = unitsByName
 			uCtx.availUnitNames = avail
 		}
+		pass := ws.beginTimingPass("OnConfigureDeps")
 		var err error
 		cg, err = seedMultiUnitCrossConfig(resolved, unitsByName, opts.RequestedUnits)
 		if err != nil {
+			pass.discard()
 			return nil, nil, crossUnitGraph{}, err
 		}
+		pass.emit("", "cross-unit", "callbacks", false)
 	}
 	return resolved, unitsByName, cg, nil
 }

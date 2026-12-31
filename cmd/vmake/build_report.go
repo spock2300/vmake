@@ -60,10 +60,11 @@ func isVisibilityRejection(err error) bool {
 
 func reportFacts(ctx *pipeline.RuntimeContext, result *pipeline.BuildResult) buildreport.Facts {
 	facts := buildreport.Facts{
-		ConfigPath:   ctx.ConfigPath,
-		ConfigDigest: ctx.ConfigDigest,
-		Toolchain:    pipeline.ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain),
-		Global:       pipeline.ReportGlobalValues(ctx),
+		ConfigPath:    ctx.ConfigPath,
+		ConfigDigest:  ctx.ConfigDigest,
+		Toolchain:     pipeline.ResolveToolchainName(ctx.Config, ctx.ToolchainOverride, ctx.PreferredToolchain),
+		Global:        pipeline.ReportGlobalValues(ctx),
+		ScriptTimings: reportScriptTimings(ctx.ScriptTimings()),
 	}
 	if result == nil {
 		facts.Axes = api.ResolveBuildAxes(facts.Global)
@@ -105,6 +106,33 @@ func reportPackageValues(contexts map[string]*api.BuildContext) map[string]map[s
 		_, values[name] = api.BindBuildContextConfig(bc)
 	}
 	return values
+}
+
+func reportScriptTimings(st *pipeline.ScriptTimings) *buildreport.ScriptTimings {
+	if st == nil {
+		return nil
+	}
+	slow := make([]buildreport.ScriptCallbackTiming, len(st.Slowest))
+	for i, s := range st.Slowest {
+		slow[i] = buildreport.ScriptCallbackTiming{
+			Phase:      s.Phase,
+			Unit:       s.Unit,
+			Package:    s.Package,
+			DurationMs: s.DurationMs,
+		}
+	}
+	return &buildreport.ScriptTimings{
+		PackagesLoaded:    st.PackagesLoaded,
+		ResolveMs:         st.ResolveMs,
+		ImportCheckMs:     st.ImportCheckMs,
+		DigestMs:          st.DigestMs,
+		CompileMs:         st.CompileMs,
+		MainMs:            st.MainMs,
+		OnConfigMs:        st.OnConfigMs,
+		OnConfigureDepsMs: st.OnConfigureDepsMs,
+		OnBuildMs:         st.OnBuildMs,
+		Slowest:           slow,
+	}
 }
 
 func reportTestFacts(tests []pipeline.TestResult) []buildreport.TestFacts {

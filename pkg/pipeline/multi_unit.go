@@ -358,9 +358,12 @@ func PrepareBuild(ctx *RuntimeContext, opts BuildOptions) (_ *PreparedBuild, err
 	}
 
 	decl := plan.newDeclarator(declaratorOptions{})
+	preflightPass := ctx.beginScriptTimingPass("OnBuild")
 	if err := plan.selectActiveUnits(decl); err != nil {
+		preflightPass.discard()
 		return nil, err
 	}
+	preflightPass.emit("", "preflight", "packages", false)
 	if err := plan.checkPackageVisibility(); err != nil {
 		return nil, err
 	}

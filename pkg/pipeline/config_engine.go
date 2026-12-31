@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
@@ -305,6 +306,7 @@ func collectNodeConfigureDeps(
 		}
 		return targetUnit, targetPkg, true, nil
 	}
+	evalStart := time.Now()
 	defs, err := api.BindEvalConfigureDeps(api.BindConfigureDepsInput{
 		Facts:           phaseFacts,
 		RecipeDir:       srcDir,
@@ -328,6 +330,9 @@ func collectNodeConfigureDeps(
 		},
 		RequireUnit: validateRequiredUnit,
 	})
+	if !ctx.isDraftTrial() {
+		ctx.Workspace().ensureTimings().recordPhaseCallback("OnConfigureDeps", ctx.timingUnitLabel(), name, time.Since(evalStart))
+	}
 	if err != nil {
 		return nil, nil, nil, err
 	}

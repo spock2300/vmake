@@ -67,3 +67,40 @@ func TestBindRendersFacts(t *testing.T) {
 		t.Fatal("ConfigFile is empty")
 	}
 }
+
+func TestBindAndPartialCloneScriptTimings(t *testing.T) {
+	root := t.TempDir()
+	r, err := Begin(root, CommandBuild, "")
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	slow := []ScriptCallbackTiming{
+		{Phase: "Main", Package: "//app", DurationMs: 42},
+	}
+	facts := Facts{
+		ConfigPath:   "configs/default.json",
+		ConfigDigest: "sha",
+		Toolchain:    "host",
+		Global:       map[string]any{"optimization": "2"},
+		ScriptTimings: &ScriptTimings{
+			PackagesLoaded:    3,
+			ResolveMs:         55,
+			CompileMs:         10,
+			MainMs:            42,
+			OnConfigMs:        2,
+			OnConfigureDepsMs: 1,
+			OnBuildMs:         4,
+			Slowest:           slow,
+		},
+	}
+	if err := r.Bind(facts); err != nil {
+		t.Fatalf("Bind: %v", err)
+	}
+	slow[0].Package = "//mutated"
+	if r.ScriptTimings == nil || r.ScriptTimings.PackagesLoaded != 3 || r.ScriptTimings.MainMs != 42 {
+		t.Fatalf("report.ScriptTimings = %+v", r.ScriptTimings)
+	}
+	if len(r.ScriptTimings.Slowest) != 1 || r.ScriptTimings.Slowest[0].Package != "//app" {
+		t.Fatalf("ScriptTimings.Slowest aliased caller slice: %+v", r.ScriptTimings.Slowest)
+	}
+}

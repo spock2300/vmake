@@ -262,20 +262,36 @@ type Resolver struct {
 	configPins         map[string]string
 	sourceLinks        map[string]string
 	trustChecker       buildscript.ScriptTrustChecker
+	scriptSession      *buildscript.Session
 	repoLocks          map[string]*flock.FileLock
 	rootExactOverrides map[string]string
 }
 
 func NewResolver(repoMgr *repo.RepoManager, depsDir string) *Resolver {
 	return &Resolver{
-		ctx:         context.Background(),
-		sources:     make(map[string]*buildscript.Source),
-		graph:       NewGraph(),
-		repoMgr:     repoMgr,
-		depsDir:     depsDir,
-		sourceLinks: make(map[string]string),
-		repoLocks:   make(map[string]*flock.FileLock),
+		ctx:           context.Background(),
+		sources:       make(map[string]*buildscript.Source),
+		graph:         NewGraph(),
+		repoMgr:       repoMgr,
+		depsDir:       depsDir,
+		sourceLinks:   make(map[string]string),
+		scriptSession: buildscript.NewSession(),
+		repoLocks:     make(map[string]*flock.FileLock),
 	}
+}
+
+func (r *Resolver) ensureScriptSession() *buildscript.Session {
+	if r.scriptSession == nil {
+		r.scriptSession = buildscript.NewSession()
+	}
+	return r.scriptSession
+}
+
+func (r *Resolver) ScriptLoadTimings() []buildscript.PackageLoadTiming {
+	if r == nil || r.scriptSession == nil {
+		return nil
+	}
+	return r.scriptSession.LoadTimings()
 }
 
 func (r *Resolver) SetContext(ctx context.Context) {
@@ -402,6 +418,7 @@ const maxConstraintRestarts = 64
 func (r *Resolver) resetGraph() {
 	r.sources = make(map[string]*buildscript.Source)
 	r.graph = NewGraph()
+	r.scriptSession = buildscript.NewSession()
 }
 
 func resolveEffectiveRoots(projectDir string, manifest *buildscript.Manifest, overrides []string) ([]string, error) {
@@ -459,6 +476,7 @@ func (r *Resolver) ResolveProject(projectDir string, rootOverrides []string) err
 
 	succeeded := false
 	defer func() {
+		r.ensureScriptSession().ReleaseLoadCaches()
 		if !succeeded {
 			r.Close()
 		}
@@ -649,13 +667,14 @@ func (r *Resolver) loadPackageSource(container *ContainerNode, pkgID, relPath st
 }
 
 func (r *Resolver) PreparePackage(src *buildscript.Source) (*api.Package, error) {
+	sess := r.ensureScriptSession()
 	if r.lockPolicy.ReadOnly || r.lockPolicy.ReadOnlyScripts {
 		if r.lockPolicy.ReadOnly || r.lockPolicy.QuietScripts {
-			return buildscript.InspectBuildScript(src, r.trustChecker)
+			return sess.Inspect(src, r.trustChecker)
 		}
-		return buildscript.InspectBuildScriptWithOutput(src, r.trustChecker, os.Stdout)
+		return sess.InspectWithOutput(src, r.trustChecker, os.Stdout)
 	}
-	return buildscript.LoadBuildScript(src, r.trustChecker)
+	return sess.Load(src, r.trustChecker)
 }
 
 func (r *Resolver) validateLinkedPatches(id string, src *buildscript.Source, pkg *api.Package) error {

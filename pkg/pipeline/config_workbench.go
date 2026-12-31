@@ -701,6 +701,7 @@ func bindDraftWorkspace(work *RuntimeContext, strictDraft bool) {
 	ws.draftCheck = true
 	ws.strictDraft = strictDraft
 	ws.ephemeralOverrides = nil
+	ws.timings = nil
 	facts := cloneStaticFacts(static.staticFacts)
 	facts.kconfigs = make(map[string][]*api.KConfigEntry, len(static.staticFacts.kconfigs))
 	for pkg, entries := range static.staticFacts.kconfigs {

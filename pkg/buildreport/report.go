@@ -43,6 +43,35 @@ type Artifact struct {
 	SHA256      string `json:"sha256"`
 }
 
+type ScriptCallbackTiming struct {
+	Phase      string `json:"phase"`
+	Unit       string `json:"unit,omitempty"`
+	Package    string `json:"package"`
+	DurationMs int64  `json:"durationMs"`
+}
+
+type ScriptTimings struct {
+	PackagesLoaded    int                    `json:"packagesLoaded"`
+	ResolveMs         int64                  `json:"resolveMs"`
+	ImportCheckMs     int64                  `json:"importCheckMs"`
+	DigestMs          int64                  `json:"digestMs"`
+	CompileMs         int64                  `json:"compileMs"`
+	MainMs            int64                  `json:"mainMs"`
+	OnConfigMs        int64                  `json:"onConfigMs"`
+	OnConfigureDepsMs int64                  `json:"onConfigureDepsMs"`
+	OnBuildMs         int64                  `json:"onBuildMs"`
+	Slowest           []ScriptCallbackTiming `json:"slowest,omitempty"`
+}
+
+func cloneScriptTimings(st *ScriptTimings) *ScriptTimings {
+	if st == nil {
+		return nil
+	}
+	cp := *st
+	cp.Slowest = slices.Clone(st.Slowest)
+	return &cp
+}
+
 type Summary struct {
 	DurationMs         int64    `json:"durationMs"`
 	TargetsTotal       int      `json:"targetsTotal"`
@@ -111,6 +140,7 @@ type Report struct {
 	Error           string                    `json:"error"`
 	Diagnostics     []Diagnostic              `json:"diagnostics"`
 	Summary         *Summary                  `json:"summary,omitempty"`
+	ScriptTimings   *ScriptTimings            `json:"scriptTimings,omitempty"`
 	ConfigFile      string                    `json:"configFile"`
 	ConfigSHA256    string                    `json:"configSha256"`
 	Global          map[string]any            `json:"global,omitempty"`
@@ -321,6 +351,7 @@ type Facts struct {
 	Stats          build.StatsSnapshot
 	ExternalStages int
 	InstallFiles   []build.InstalledFile
+	ScriptTimings  *ScriptTimings
 }
 
 func (r *Report) applyConfigFacts(facts Facts) {
@@ -328,6 +359,9 @@ func (r *Report) applyConfigFacts(facts Facts) {
 	r.Toolchain = facts.Toolchain
 	r.Global = facts.Global
 	r.setBuildAxes(api.ResolveBuildAxes(r.Global))
+	if facts.ScriptTimings != nil {
+		r.ScriptTimings = cloneScriptTimings(facts.ScriptTimings)
+	}
 }
 
 // Stage records resolved configuration identity in memory without persisting
@@ -369,6 +403,9 @@ func (r *Report) Partial(facts Facts, err error) {
 	r.setBuildAxes(facts.Axes)
 	r.setCompileDatabase()
 	r.Packages = maps.Clone(facts.Packages)
+	if facts.ScriptTimings != nil {
+		r.ScriptTimings = cloneScriptTimings(facts.ScriptTimings)
+	}
 	r.Summary = NewSummary(facts, 0)
 	r.Summary.TargetsFailed = failedTargetCount(err)
 	r.Summary.NoOp = false
@@ -515,6 +552,9 @@ func (r *Report) Complete(facts Facts) error {
 		return cmp.Or(strings.Compare(a.BuildPath, b.BuildPath), strings.Compare(a.InstallPath, b.InstallPath))
 	})
 	r.Summary = NewSummary(facts, len(r.Artifacts))
+	if facts.ScriptTimings != nil {
+		r.ScriptTimings = cloneScriptTimings(facts.ScriptTimings)
+	}
 	r.Completed = true
 	return nil
 }

@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"time"
+
 	"github.com/spock2300/vmake/internal/buildruntime"
 	"github.com/spock2300/vmake/pkg/api"
 	"github.com/spock2300/vmake/pkg/config"
@@ -83,6 +85,7 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 	if err != nil {
 		return nil, err
 	}
+	evalStart := time.Now()
 	res, err := api.BindEvalBuild(api.BindBuildInput{
 		DraftCheck:     ctx.ws != nil && ctx.ws.draftCheck,
 		WorkDir:        dirs.RecipeDir,
@@ -94,6 +97,9 @@ func ActivatePackage(ctx *RuntimeContext, name string, dirs api.PkgDirs, tc *too
 		Callbacks:      opts.Callbacks,
 		Facts:          phaseFacts,
 	})
+	if !ctx.isDraftTrial() {
+		ctx.Workspace().ensureTimings().recordPhaseCallback("OnBuild", ctx.timingUnitLabel(), name, time.Since(evalStart))
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -50,6 +50,9 @@ func prepareInspectUnitWithKeyPolicy(ctx *RuntimeContext, opts InspectOptions, d
 }
 
 func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, access toolchainAccess, validate func(*RuntimeContext, NeededSet) error) (*buildPrelude, error) {
+	pass := ctx.beginScriptTimingPass("OnConfigureDeps")
+	defer pass.discard()
+
 	var needed NeededSet
 	var err error
 	if filterDeps {
@@ -70,10 +73,20 @@ func evalUnitPrelude(ctx *RuntimeContext, filterDeps, logFilter, sealDeps bool, 
 		if err := validate(ctx, needed); err != nil {
 			return nil, err
 		}
-		return finishFilteredUnitPrelude(ctx, needed, access)
+		out, err := finishFilteredUnitPrelude(ctx, needed, access)
+		if err != nil {
+			return nil, err
+		}
+		pass.emit(ctx.timingUnitLabel(), "", "callbacks", false)
+		return out, nil
 	}
 	ResolveActiveChipForDisplay(ctx)
-	return finishResolvedUnitPrelude(ctx, pre, needed, access)
+	out, err := finishResolvedUnitPrelude(ctx, pre, needed, access)
+	if err != nil {
+		return nil, err
+	}
+	pass.emit(ctx.timingUnitLabel(), "", "callbacks", false)
+	return out, nil
 }
 
 func finishFilteredUnitPrelude(ctx *RuntimeContext, needed NeededSet, access toolchainAccess) (*buildPrelude, error) {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/spock2300/vmake/internal/scriptcall"
 	"github.com/spock2300/vmake/pkg/api"
@@ -57,22 +58,50 @@ func Require(ctx *RuntimeContext) (err error) {
 	vlog.Info("")
 	vlog.Info("Resolving dependencies...")
 
+	resolveStart := time.Now()
 	if err := r.ResolveProject(projectRoot, configRootOverrides(ctx)); err != nil {
 		return err
 	}
+	resolveDur := time.Since(resolveStart)
 
 	graph := r.Graph()
 	ctx.Resolver, ctx.DepGraph = r, graph
 	committed = true
 
-	for _, name := range graph.Order {
-		node := graph.Packages[name]
-		if node.IsLocal() {
-			vlog.Verbose("  %s (local)", name)
-		} else {
-			vlog.Verbose("  %s", name)
+	loads := r.ScriptLoadTimings()
+	loadByPkg := make(map[string]struct{ compileMs, mainMs int64 }, len(loads))
+	var importMs, digestMs, compileMs, mainMs time.Duration
+	for _, ld := range loads {
+		importMs += ld.ImportCheck
+		digestMs += ld.Digest
+		compileMs += ld.Compile
+		mainMs += ld.Main
+		loadByPkg[ld.Package] = struct{ compileMs, mainMs int64 }{
+			compileMs: ld.Compile.Milliseconds(),
+			mainMs:    ld.Main.Milliseconds(),
 		}
 	}
+	scriptDur, slowLoads := ctx.Workspace().ensureTimings().recordResolve(resolveDur, loads)
+
+	for _, name := range graph.Order {
+		node := graph.Packages[name]
+		suffix := ""
+		if node.IsLocal() {
+			suffix = " (local)"
+		}
+		if ld, ok := loadByPkg[name]; ok && ld.compileMs+ld.mainMs >= 5 {
+			vlog.Verbose("  %s%s [compile %dms, Main %dms]", name, suffix, ld.compileMs, ld.mainMs)
+		} else {
+			vlog.Verbose("  %s%s", name, suffix)
+		}
+	}
+	emitScriptTimingLine(
+		fmt.Sprintf("resolve=%dms (packages=%d, script=%dms: compile=%dms, Main=%dms, digest=%dms, imports=%dms)",
+			resolveDur.Milliseconds(), len(loads), scriptDur.Milliseconds(),
+			compileMs.Milliseconds(), mainMs.Milliseconds(), digestMs.Milliseconds(), importMs.Milliseconds()),
+		scriptDur,
+		formatTopCallbacks(slowLoads, true, maxConsoleSlowScriptCallbacks),
+	)
 
 	return nil
 }
@@ -173,10 +202,13 @@ func ApplyConfigured(ctx *RuntimeContext) (err error) {
 	if err := validateConfigVisibility(ctx); err != nil {
 		return err
 	}
+	pass := ctx.beginScriptTimingPass("OnConfigureDeps")
+	defer pass.discard()
 	resolvePreviewDerivedOptions(ctx)
 	if err := applyAllConfigCallbacks(ctx); err != nil {
 		return err
 	}
+	pass.emit(ctx.timingUnitLabel(), "", "callbacks", false)
 	return setGlobalMacroDefines(ctx, preliminaryGlobalValues(ctx))
 }
 
@@ -218,6 +250,9 @@ func anyUnitMissingKConfigText(ctx *RuntimeContext, pkgName string) bool {
 }
 
 func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) error {
+	pass := ws.beginTimingPass("OnConfig")
+	defer pass.discard()
+
 	facts := newStaticPackageFacts()
 	ctx.staticFacts = facts
 	ws.staticFacts = facts
@@ -232,7 +267,9 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 		}
 		if node.SourceOnly {
 			if node.Pkg != nil && api.BindPackageInfo(node.Pkg).HasConditionalSourceRequires {
+				evalStart := time.Now()
 				res, err := api.BindEvalConfigIn(node.Pkg, name, pkgDirs[name].RecipeDir, ctx.toolchains())
+				ws.ensureTimings().recordPhaseCallback("OnConfig", "", name, time.Since(evalStart))
 				if err != nil {
 					return err
 				}
@@ -253,9 +290,15 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 
 		var opts map[string]*api.Option
 		var entries []*api.KConfigEntry
+		var pkgDur time.Duration
+		evaluated := false
 		if node.Pkg != nil {
+			evalStart := time.Now()
 			res, err := api.BindEvalConfigIn(node.Pkg, name, pkgDirs[name].RecipeDir, ctx.toolchains())
+			pkgDur += time.Since(evalStart)
+			evaluated = true
 			if err != nil {
+				ws.ensureTimings().recordPhaseCallback("OnConfig", "", name, pkgDur)
 				return err
 			}
 			ctx.facts().configGlobalFlags[name] = res.Flags
@@ -294,6 +337,9 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 
 		if len(entries) > 0 {
 			if isLocalSourceLink(node) {
+				if evaluated {
+					ws.ensureTimings().recordPhaseCallback("OnConfig", "", name, pkgDur)
+				}
 				return fmt.Errorf("linked package %s declares KConfig; linked sources do not support KConfig", name)
 			}
 			sourceDir := pkgDirs[name].RecipeDir
@@ -310,7 +356,9 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 					api.BindKConfigSource(e, filepath.Join(sourceDir, spec.SrcDir))
 				}
 				if needsSeed {
+					seedStart := time.Now()
 					api.BindKConfigSeedText(e)
+					pkgDur += time.Since(seedStart)
 				}
 			}
 			if needsSeed {
@@ -319,7 +367,12 @@ func collectAllOptionsAndKConfigs(ctx *RuntimeContext, ws *LoadedWorkspace) erro
 			ctx.facts().kconfigs[name] = entries
 			vlog.Verbose("  %s: %d kconfig(s)", name, len(entries))
 		}
+
+		if evaluated {
+			ws.ensureTimings().recordPhaseCallback("OnConfig", "", name, pkgDur)
+		}
 	}
+	pass.emit("", "", "packages", true)
 	return nil
 }
 

@@ -21,7 +21,7 @@ func (r *Resolver) preResolveScriptImports(
 	if len(scriptImports) == 0 {
 		return nil, nil
 	}
-	hasExternal, err := buildscript.HasUnresolvedExternalImports(src.Dir, src.Script.ModulePath)
+	hasExternal, err := r.ensureScriptSession().HasUnresolvedExternalImports(src.Dir, src.Script.ModulePath, src.Script.ModuleRoot)
 	if err != nil {
 		return nil, fmt.Errorf("scan imports for %s: %w", pkgID, err)
 	}

@@ -63,6 +63,11 @@ func IsQuiet() bool {
 	return level <= Quiet
 }
 
+// IsVerbose reports whether verbose detail output (-v / -V) is enabled.
+func IsVerbose() bool {
+	return level >= VerboseLevel
+}
+
 func writeLine(w io.Writer, format string, args ...any) {
 	mu.Lock()
 	defer mu.Unlock()

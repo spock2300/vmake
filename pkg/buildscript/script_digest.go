@@ -22,13 +22,16 @@ type scriptDigestEntry struct {
 	fullPath string
 }
 
-func computeScriptDigest(src Source, allowedPkgs map[string]allowedScriptPkg) (string, error) {
+func computeScriptDigest(src Source, rootFiles []string, allowedPkgs map[string]allowedScriptPkg, cache map[string][]byte) (string, error) {
 	if src.Dir == "" {
 		return "", nil
 	}
-	rootFiles, err := gosrc.ListGoFiles(src.Dir)
-	if err != nil {
-		return "", fmt.Errorf("list go files in %s: %w", src.Dir, err)
+	if rootFiles == nil {
+		var err error
+		rootFiles, err = gosrc.ListGoFiles(src.Dir)
+		if err != nil {
+			return "", fmt.Errorf("list go files in %s: %w", src.Dir, err)
+		}
 	}
 
 	rootPkgPath := cmp.Or(src.Name, ".")
@@ -67,25 +70,37 @@ func computeScriptDigest(src Source, allowedPkgs map[string]allowedScriptPkg) (s
 		Tabwidth: 8,
 	}
 	for _, e := range entries {
-		srcBytes, err := os.ReadFile(e.fullPath)
-		if err != nil {
-			return "", fmt.Errorf("read %s for script digest: %w", e.fullPath, err)
+		cacheKey := filepath.Clean(e.fullPath) + "\x00" + e.relFile
+		var printed []byte
+		var ok bool
+		if cache != nil {
+			printed, ok = cache[cacheKey]
 		}
-		fset := token.NewFileSet()
-		parsed, err := parser.ParseFile(fset, e.relFile, srcBytes, 0)
-		if err != nil {
-			return "", fmt.Errorf("parse %s for script digest: %w", e.fullPath, err)
+		if !ok {
+			srcBytes, err := os.ReadFile(e.fullPath)
+			if err != nil {
+				return "", fmt.Errorf("read %s for script digest: %w", e.fullPath, err)
+			}
+			fset := token.NewFileSet()
+			parsed, err := parser.ParseFile(fset, e.relFile, srcBytes, 0)
+			if err != nil {
+				return "", fmt.Errorf("parse %s for script digest: %w", e.fullPath, err)
+			}
+			if err := gosrc.CheckScriptFile(fset, parsed); err != nil {
+				return "", err
+			}
+			parsed.Comments = nil
+			buf.Reset()
+			if err := cfg.Fprint(&buf, token.NewFileSet(), parsed); err != nil {
+				return "", fmt.Errorf("print %s for script digest: %w", e.fullPath, err)
+			}
+			printed = bytes.Clone(buf.Bytes())
+			if cache != nil {
+				cache[cacheKey] = printed
+			}
 		}
-		if err := gosrc.CheckScriptFile(fset, parsed); err != nil {
-			return "", err
-		}
-		parsed.Comments = nil
-		buf.Reset()
-		if err := cfg.Fprint(&buf, token.NewFileSet(), parsed); err != nil {
-			return "", fmt.Errorf("print %s for script digest: %w", e.fullPath, err)
-		}
-		fmt.Fprintf(h, "pkg:%s\x00file:%s\x00len:%d\x00", e.pkgPath, e.relFile, buf.Len())
-		h.Write(buf.Bytes())
+		fmt.Fprintf(h, "pkg:%s\x00file:%s\x00len:%d\x00", e.pkgPath, e.relFile, len(printed))
+		h.Write(printed)
 		h.Write([]byte{0})
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil

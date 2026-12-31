@@ -17,6 +17,9 @@ func (s *declareStage) executeOnBuild() error {
 	vlog.Info("")
 	vlog.Info("Executing OnBuild...")
 
+	pass := s.rc.ctx.beginScriptTimingPass("OnBuild")
+	defer pass.discard()
+
 	s.allTargets = make(map[string]map[string]*api.Target)
 	s.buildCtxs = make(map[string]*api.BuildContext)
 
@@ -33,6 +36,7 @@ func (s *declareStage) executeOnBuild() error {
 		return err
 	}
 
+	pass.emit(s.rc.ctx.timingUnitLabel(), "", "packages", true)
 	return nil
 }
 
